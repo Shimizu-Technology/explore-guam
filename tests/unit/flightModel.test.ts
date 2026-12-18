@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FLIGHT_CANOPY_CLEARANCE_M,
+  FLIGHT_CANOPY_RAMP_SLOPE,
   FLIGHT_CLIMB_MPS,
   FLIGHT_EDGE_MARGIN_M,
   FLIGHT_LIFTOFF_AGL_M,
@@ -357,6 +358,23 @@ describe('FlightModel safe street landing', () => {
 });
 
 describe('FlightModel measured canopy clearance and smooth look-ahead', () => {
+  it('keeps the climb towards every canopy-limited grid point gradual on each approach', () => {
+    const flight = new FlightModel(data);
+    const { minE, minN, maxE, maxN } = data.manifest.bounds;
+    let maxRise = 0;
+    for (let n = minN; n <= maxN; n++) {
+      for (let e = minE; e <= maxE; e++) {
+        const floor = flight.minAltitudeAt(e, n);
+        if (floor.kind !== 'canopy') continue;
+        for (const [de, dn] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          maxRise = Math.max(maxRise, floor.minAlt - flight.minAltitudeAt(e + de, n + dn).minAlt);
+        }
+      }
+    }
+    expect(maxRise).toBeGreaterThan(0);
+    expect(maxRise).toBeLessThanOrEqual(FLIGHT_CANOPY_RAMP_SLOPE / Math.SQRT2 + 1e-4);
+  }, 30_000);
+
   it('enforces >= 1 m clearance above the tallest 16 m measured canopy cluster, reports canopy limit on descent, and climbs out cleanly', () => {
     const flight = new FlightModel(data);
     const walk = new WalkModel(data);
@@ -380,6 +398,18 @@ describe('FlightModel measured canopy clearance and smooth look-ahead', () => {
     const floor = flight.minAltitudeAt(maxE, maxN);
     expect(floor.kind).toBe('canopy');
     expect(floor.minAlt).toBeGreaterThanOrEqual(g + maxH + FLIGHT_CANOPY_CLEARANCE_M - 1e-4);
+
+    // A lift through foliage shows only the two safe endpoints, even
+    // when the walk and flight camera share the same horizontal position.
+    const from = { e: maxE, n: maxN, heading: 45, pitch: 0, alt: g + EYE_HEIGHT_M };
+    const to = flight.takeoffFrom(from, from.alt);
+    const obstructed = flight.hasCanopyAt(maxE, maxN);
+    expect(obstructed).toBe(true);
+    expect(flight.hasCanopyAt(data.manifest.start.e, data.manifest.start.n)).toBe(false);
+    expect(sampleModeTransition(from, to, 0.25, obstructed).pose).toEqual(from);
+    expect(sampleModeTransition(from, to, 0.5, obstructed).opacity).toBe(0);
+    expect(sampleModeTransition(from, to, 0.75, obstructed).pose).toEqual(to);
+    expect(to.alt).toBeGreaterThanOrEqual(floor.minAlt);
 
     // Descent stops cleanly at the canopy floor and signals 'canopy'.
     expect(flight.setPose(maxE, maxN, floor.minAlt + 12, 180, -30)).toBe(true);

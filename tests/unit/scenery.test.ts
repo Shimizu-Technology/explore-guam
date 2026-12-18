@@ -1,4 +1,4 @@
-import { BufferGeometry, DirectionalLight, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3 } from 'three';
+import { BufferGeometry, DirectionalLight, InstancedMesh, Matrix4, Mesh, Ray, Raycaster, Vector3 } from 'three';
 import { afterAll, describe, expect, it } from 'vitest';
 import { FLIGHT_GROUND_CLEARANCE_M, FlightModel } from '../../src/detail/flightModel';
 import { buildStreetScene, MAX_PLANT_HEIGHT_M, type StreetScene } from '../../src/detail/streetScene';
@@ -407,6 +407,13 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
     let minFlightGap = Infinity;
     let minRoadGap = Infinity;
     const touchedCells = new Set<number>();
+    const seen = new Set<number>();
+    let minBuildingGap = Infinity;
+    let minJunctionGap = Infinity;
+    const top = new Float32Array(decoded.heights.length);
+    const underside = new Float32Array(decoded.heights.length);
+    const ray = new Ray(new Vector3(), new Vector3(0, -1, 0));
+    const a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
 
     for (let k = 0; k < triVertCount; k += 3) {
       let maxY = -Infinity;
@@ -423,10 +430,13 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
         sumE += e;
         sumN += n;
         if (vy > maxY) maxY = vy;
-        const rGap = roadEdgeDistance(manifest, e, n);
-        if (rGap < minRoadGap) minRoadGap = rGap;
-        for (const j of manifest.junctions) {
-          expect(Math.hypot(e - j.e, n - j.n)).toBeGreaterThanOrEqual(5.95);
+        if (seen.has(vi)) continue;
+        seen.add(vi);
+        minRoadGap = Math.min(minRoadGap, roadEdgeDistance(manifest, e, n));
+        for (const j of manifest.junctions) minJunctionGap = Math.min(minJunctionGap, Math.hypot(e - j.e, n - j.n));
+        for (const building of manifest.buildings) {
+          if (!building.ring.some(([x, y]) => Math.abs(x - e) < 50 && Math.abs(y - n) < 50)) continue;
+          minBuildingGap = Math.min(minBuildingGap, pointInRing(e, n, building.ring) ? 0 : distanceToRing(e, n, building.ring));
         }
       }
       const ce = sumE / 3;
@@ -455,6 +465,16 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
       }
       expect(nearOccupied, `triangle rendered in empty/gap cell (${col}, ${row})`).toBe(true);
 
+      // Intersect the rendered triangles at the survey cell centre. Winding
+      // separates the sunlit top from the underside a trunk must reach.
+      const index = row * decoded.cols + col;
+      ray.origin.set(decoded.e0 + col + 0.5 - frame.originE, 500, frame.originN - decoded.n0 - row - 0.5);
+      a.fromBufferAttribute(pos, idx ? idx.getX(k) : k);
+      b.fromBufferAttribute(pos, idx ? idx.getX(k + 1) : k + 1);
+      c.fromBufferAttribute(pos, idx ? idx.getX(k + 2) : k + 2);
+      if (ray.intersectTriangle(a, b, c, true, hit)) top[index] = Math.max(top[index]!, hit.y);
+      if (ray.intersectTriangle(c, b, a, true, hit)) underside[index] = Math.max(underside[index]!, hit.y);
+
       // Every triangle stays >= 1 m below FlightModel.minAltitudeAt across its 3 corners and centroid.
       for (const [e, n] of triEN) {
         const floor = flight.minAltitudeAt(e, n).minAlt;
@@ -463,6 +483,20 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
       minFlightGap = Math.min(minFlightGap, flight.minAltitudeAt(ce, cn).minAlt - maxY);
     }
 
+    decoded.heights.forEach((height, i) => {
+      if (!height) return;
+      const e = decoded.e0 + i % decoded.cols + 0.5;
+      const n = decoded.n0 + Math.floor(i / decoded.cols) + 0.5;
+      expect(top[i]! - surfaceAt(view, e, n)).toBeCloseTo(height, 3);
+    });
+    for (const trunk of view.canopyTrunks) {
+      const i = Math.floor(trunk.n - decoded.n0) * decoded.cols + Math.floor(trunk.e - decoded.e0);
+      expect(underside[i]).toBeGreaterThan(trunk.ground);
+      expect(trunk.top).toBeGreaterThan(underside[i]!);
+      expect(trunk.top).toBeLessThan(top[i]!);
+    }
+    expect(minBuildingGap).toBeGreaterThanOrEqual(0.25 - 1e-4);
+    expect(minJunctionGap).toBeGreaterThanOrEqual(6 - 1e-4);
     expect(touchedCells.size).toBe(canopy.clipping.keptCells);
     expect(minRoadGap).toBeGreaterThanOrEqual(0.2);
     expect(minFlightGap).toBeGreaterThanOrEqual(1.0);

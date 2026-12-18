@@ -144,8 +144,7 @@ function validateCanopy(canopy: unknown): string | null {
       return 'Measured canopy route extends outside sample bounds';
     }
   }
-  if (!isNum(c.e0) || !isNum(c.n0) || !isNum(c.cell) || c.cell <= 0 || c.cell > 5
-    || !isNum(c.unit) || c.unit <= 0 || c.unit > 1
+  if (!Number.isInteger(c.e0) || !Number.isInteger(c.n0) || c.cell !== 1 || c.unit !== 0.2
     || !Number.isInteger(c.cols) || (c.cols as number) < 1 || (c.cols as number) > 1024
     || !Number.isInteger(c.rows) || (c.rows as number) < 1 || (c.rows as number) > 1024
     || !Array.isArray(c.heights) || c.heights.length < 2 || c.heights.length % 2 !== 0) {
@@ -191,6 +190,8 @@ function validateCanopy(canopy: unknown): string | null {
     || !Number.isInteger(cl.buildingClipped) || !Number.isInteger(cl.roadClipped)
     || !Number.isInteger(cl.junctionClipped) || !Number.isInteger(cl.rawGroups)
     || !Number.isInteger(cl.renderedGroups)
+    || (cl.rawCells as number) > cols * rows || keptCount === 0
+    || (cl.buildingClipped as number) < 0 || (cl.roadClipped as number) < 0 || (cl.junctionClipped as number) < 0
     || (cl.keptCells as number) !== keptCount
     || (cl.rawCells as number) !== (cl.keptCells as number) + (cl.buildingClipped as number) + (cl.roadClipped as number) + (cl.junctionClipped as number)
     || (cl.renderedGroups as number) < 0 || (cl.renderedGroups as number) > (cl.rawGroups as number)) {
@@ -285,6 +286,11 @@ export function validateDetailManifest(payload: unknown): string | null {
   if (m.canopy !== undefined) {
     const canopyErr = validateCanopy(m.canopy);
     if (canopyErr) return canopyErr;
+    const route = (m.canopy as { route: EN[] }).route;
+    const matches = (m.roads as { sourceNames: string[]; path: EN[] }[]).some((road) =>
+      road.sourceNames.includes('Lirio Ave') && road.path.length === route.length &&
+      road.path.every(([e, n], i) => e === route[i]![0] && n === route[i]![1]));
+    if (m.roads.length && !matches) return 'Measured canopy route must match the Lirio road';
   }
   const start = m.start as Record<string, unknown> | undefined;
   if (!start || !isNum(start.e) || !isNum(start.n) || !isNum(start.heading)

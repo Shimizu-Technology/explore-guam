@@ -128,7 +128,7 @@ const CANOPY_SIDE_DARK = new Color('#365a2a');
 const CANOPY_UNDER_DARK = new Color('#294320');
 
 function trunkGeometry(lite: boolean): BufferGeometry {
-  const geom = new CylinderGeometry(0.65, 1, 1, lite ? 4 : 6, 1, true);
+  const geom = new CylinderGeometry(0.30, 1, 1, lite ? 4 : 6, 1, true);
   geom.translate(0, 0.5, 0);
   const count = geom.getAttribute('position').count;
   const col = new Float32Array(count * 3);
@@ -157,7 +157,6 @@ export function buildMeasuredCanopyMeshes(
   const cw = cols + 1;
   const ch = rows + 1;
   const cCount = cw * ch;
-  const cornerUsed = new Uint8Array(cCount);
   const topE = new Float64Array(cCount);
   const topN = new Float64Array(cCount);
   const topY = new Float64Array(cCount);
@@ -191,7 +190,6 @@ export function buildMeasuredCanopyMeshes(
       }
       if (occ === 0) continue;
       const idx = cy * cw + cx;
-      cornerUsed[idx] = occ;
       const avgH = sumH / occ;
       const avgBase = sumBase / occ;
       const pLen = Math.hypot(pullE, pullN);
@@ -202,8 +200,8 @@ export function buildMeasuredCanopyMeshes(
       // and never cross cleared building, road, or gap boundaries.
       const jitter = hash(cx * 131 + cy * 257);
       const topPull = occ === 4 ? 0 : occ === 1 ? 0.24 + jitter * 0.08 : occ === 2 ? 0.14 + jitter * 0.06 : 0.06;
-      const midPull = occ === 4 ? 0 : occ === 1 ? 0.12 + jitter * 0.05 : occ === 2 ? 0.05 + jitter * 0.04 : 0.02;
-      const underPull = occ === 4 ? 0 : occ === 1 ? 0.30 : occ === 2 ? 0.20 : 0.10;
+      const midPull = occ === 4 ? 0 : 0.01 + jitter * 0.08;
+      const underPull = occ === 4 ? 0 : occ === 1 ? 0.48 : occ === 2 ? 0.32 : 0.13;
 
       const te = rawE + inE * topPull * cell;
       const tn = rawN + inN * topPull * cell;
@@ -219,8 +217,8 @@ export function buildMeasuredCanopyMeshes(
       // Keep every crown vertex at or below its measured adjacent cell heights.
       const undulate = (hash(cx * 73 + cy * 199) - 1) * 0.28;
       const edgeDrop = occ === 4 ? 0 : occ === 1 ? Math.min(1.4, (avgH - avgBase) * 0.42) : occ === 2 ? Math.min(0.95, (avgH - avgBase) * 0.26) : Math.min(0.45, (avgH - avgBase) * 0.12);
-      const clampedH = Math.max(avgBase + 0.25, Math.min(minH, avgH) - edgeDrop + undulate);
-      const baseH = Math.min(clampedH - 0.2, avgBase);
+      const clampedH = Math.max(minH * 0.72, minH - edgeDrop + undulate);
+      const baseH = Math.min(minH * 0.65, clampedH - 0.2, avgBase);
 
       topE[idx] = te;
       topN[idx] = tn;
@@ -281,33 +279,50 @@ export function buildMeasuredCanopyMeshes(
       const ce = e0 + (c + 0.5) * cell;
       const cn = n0 + (r + 0.5) * cell;
       const tc = topColor(ce, cn, h, seed);
-      const tcSW = tc.clone().multiplyScalar(cornerUsed[iSW]! < 4 ? 0.9 : 1.0);
-      const tcSE = tc.clone().multiplyScalar(cornerUsed[iSE]! < 4 ? 0.9 : 1.0);
-      const tcNE = tc.clone().multiplyScalar(cornerUsed[iNE]! < 4 ? 0.9 : 1.0);
-      const tcNW = tc.clone().multiplyScalar(cornerUsed[iNW]! < 4 ? 0.9 : 1.0);
-
-      // Top canopy surface (CCW in Three.js X-east, Z-south -> normal +Y).
-      // In local coords: SW = (-x, +z), SE = (+x, +z), NE = (+x, -z), NW = (-x, -z).
-      // So (SW, SE, NE) has cross((+1,0,0), (0,0,-1)) = (0, +1, 0) = UP!
-      if (!lite) {
-        const gMid = groundAt(ce, cn);
-        const avgCornerY = (topY[iSW]! + topY[iSE]! + topY[iNE]! + topY[iNW]!) * 0.25;
-        const domeLift = Math.min(0.28, (h - crownBaseOffset(h)) * 0.12) * (0.65 + hash(seed + 7) * 0.35);
-        const cy = Math.min(gMid + h, Math.max(avgCornerY, avgCornerY + domeLift));
-        const tcCenter = tc.clone().multiplyScalar(1.06);
-        pushTri(topE[iSW]!, topN[iSW]!, topY[iSW]!, tcSW, topE[iSE]!, topN[iSE]!, topY[iSE]!, tcSE, ce, cn, cy, tcCenter);
-        pushTri(topE[iSE]!, topN[iSE]!, topY[iSE]!, tcSE, topE[iNE]!, topN[iNE]!, topY[iNE]!, tcNE, ce, cn, cy, tcCenter);
-        pushTri(topE[iNE]!, topN[iNE]!, topY[iNE]!, tcNE, topE[iNW]!, topN[iNW]!, topY[iNW]!, tcNW, ce, cn, cy, tcCenter);
-        pushTri(topE[iNW]!, topN[iNW]!, topY[iNW]!, tcNW, topE[iSW]!, topN[iSW]!, topY[iSW]!, tcSW, ce, cn, cy, tcCenter);
-      } else {
-        pushTri(topE[iSW]!, topN[iSW]!, topY[iSW]!, tcSW, topE[iSE]!, topN[iSE]!, topY[iSE]!, tcSE, topE[iNE]!, topN[iNE]!, topY[iNE]!, tcNE);
-        pushTri(topE[iSW]!, topN[iSW]!, topY[iSW]!, tcSW, topE[iNE]!, topN[iNE]!, topY[iNE]!, tcNE, topE[iNW]!, topN[iNW]!, topY[iNW]!, tcNW);
+      // Form a rounded shoulder around each survey sample. A simple fan
+      // makes steep changes between neighbouring samples look like spikes.
+      // Both modes keep the centre at exactly the measured height.
+      const cy = groundAt(ce, cn) + h;
+      const center = tc.clone().multiplyScalar(1.07);
+      const corners = [iSW, iSE, iNE, iNW];
+      const bevel = !lite || corners.some(i => cy - topY[i]! > 1.45);
+      const rim = bevel ? corners.map(i => {
+        const t = 0.58 + hash(i + seed) * 0.15;
+        const drop = cy - topY[i]!;
+        return {
+          e: ce + (topE[i]! - ce) * t,
+          n: cn + (topN[i]! - cn) * t,
+          y: cy - Math.min(0.25, drop * 0.3),
+          color: tc.clone().multiplyScalar(0.85 + hash(i * 19 + seed) * 0.24),
+        };
+      }) : null;
+      for (let k = 0; k < 4; k++) {
+        const j = (k + 1) % 4;
+        const a = corners[k]!, b = corners[j]!;
+        if (!rim) {
+          pushTri(topE[a]!, topN[a]!, topY[a]!, tc, topE[b]!, topN[b]!, topY[b]!, tc, ce, cn, cy, center);
+          continue;
+        }
+        const u = rim[k]!, v = rim[j]!;
+        pushTri(topE[a]!, topN[a]!, topY[a]!, tc, topE[b]!, topN[b]!, topY[b]!, tc, v.e, v.n, v.y, v.color);
+        pushTri(topE[a]!, topN[a]!, topY[a]!, tc, v.e, v.n, v.y, v.color, u.e, u.n, u.y, u.color);
+        pushTri(u.e, u.n, u.y, u.color, v.e, v.n, v.y, v.color, ce, cn, cy, center);
       }
 
       // Shaded underside cap (normal -Y): reversed winding (SW, NE, SE) & (SW, NW, NE).
       const uc = underColor(seed);
-      pushTri(underE[iSW]!, underN[iSW]!, underY[iSW]!, uc, underE[iNE]!, underN[iNE]!, underY[iNE]!, uc, underE[iSE]!, underN[iSE]!, underY[iSE]!, uc);
-      pushTri(underE[iSW]!, underN[iSW]!, underY[iSW]!, uc, underE[iNW]!, underN[iNW]!, underY[iNW]!, uc, underE[iNE]!, underN[iNE]!, underY[iNE]!, uc);
+      if (lite) {
+        pushTri(underE[iSW]!, underN[iSW]!, underY[iSW]!, uc, underE[iNE]!, underN[iNE]!, underY[iNE]!, uc, underE[iSE]!, underN[iSE]!, underY[iSE]!, uc);
+        pushTri(underE[iSW]!, underN[iSW]!, underY[iSW]!, uc, underE[iNW]!, underN[iNW]!, underY[iNW]!, uc, underE[iNE]!, underN[iNE]!, underY[iNE]!, uc);
+      } else {
+        // Round the shadowed underside down towards the branches, without
+        // dropping below the ground in a shallow shrub.
+        const bottom = (underY[iSW]! + underY[iSE]! + underY[iNE]! + underY[iNW]!) / 4;
+        const belly = Math.max(groundAt(ce, cn) + 0.25, bottom - 0.18);
+        for (const [a, b] of [[iSW, iNW], [iNW, iNE], [iNE, iSE], [iSE, iSW]] as const) {
+          pushTri(underE[a]!, underN[a]!, underY[a]!, uc, underE[b]!, underN[b]!, underY[b]!, uc, ce, cn, belly, uc);
+        }
+      }
 
       // Boundary skirts wherever a cardinal neighbour is open.
       // Edge order (a -> b) follows CCW cell perimeter so outward normal points away from cell:
@@ -319,31 +334,25 @@ export function buildMeasuredCanopyMeshes(
         [iNW, iSW, c - 1, r],
       ];
       const scTop = sideColor(tc, 0.25);
-      const scMid = sideColor(tc, 0.55);
+      const scMid = sideColor(tc, 0.30 + hash(seed + 2) * 0.28);
       const scBot = sideColor(tc, 0.85);
       for (const [ia, ib, nc, nr] of edges) {
         if (at(nc, nr) > 0) continue;
-        if (!lite) {
-          // Upper rounded shoulder: top -> mid
-          pushTri(topE[ia]!, topN[ia]!, topY[ia]!, scTop, midE[ia]!, midN[ia]!, midY[ia]!, scMid, midE[ib]!, midN[ib]!, midY[ib]!, scMid);
-          pushTri(topE[ia]!, topN[ia]!, topY[ia]!, scTop, midE[ib]!, midN[ib]!, midY[ib]!, scMid, topE[ib]!, topN[ib]!, topY[ib]!, scTop);
-          // Lower tucked underside: mid -> under
-          pushTri(midE[ia]!, midN[ia]!, midY[ia]!, scMid, underE[ia]!, underN[ia]!, underY[ia]!, scBot, underE[ib]!, underN[ib]!, underY[ib]!, scBot);
-          pushTri(midE[ia]!, midN[ia]!, midY[ia]!, scMid, underE[ib]!, underN[ib]!, underY[ib]!, scBot, midE[ib]!, midN[ib]!, midY[ib]!, scMid);
-        } else {
-          // Simplified single-band skirt in lite mode: top -> under
-          pushTri(topE[ia]!, topN[ia]!, topY[ia]!, scTop, underE[ia]!, underN[ia]!, underY[ia]!, scBot, underE[ib]!, underN[ib]!, underY[ib]!, scBot);
-          pushTri(topE[ia]!, topN[ia]!, topY[ia]!, scTop, underE[ib]!, underN[ib]!, underY[ib]!, scBot, topE[ib]!, topN[ib]!, topY[ib]!, scTop);
-        }
+        // Upper rounded shoulder: top -> mid
+        pushTri(topE[ia]!, topN[ia]!, topY[ia]!, scTop, midE[ia]!, midN[ia]!, midY[ia]!, scMid, midE[ib]!, midN[ib]!, midY[ib]!, scMid);
+        pushTri(topE[ia]!, topN[ia]!, topY[ia]!, scTop, midE[ib]!, midN[ib]!, midY[ib]!, scMid, topE[ib]!, topN[ib]!, topY[ib]!, scTop);
+        // Lower tucked underside: mid -> under
+        pushTri(midE[ia]!, midN[ia]!, midY[ia]!, scMid, underE[ia]!, underN[ia]!, underY[ia]!, scBot, underE[ib]!, underN[ib]!, underY[ib]!, scBot);
+        pushTri(midE[ia]!, midN[ia]!, midY[ia]!, scMid, underE[ib]!, underN[ib]!, underY[ib]!, scBot, midE[ib]!, midN[ib]!, midY[ib]!, scMid);
       }
     }
   }
 
-  // Place grounded trunks per 8-connected kept component so no canopy group ever floats.
+  // Place grounded trunks per edge-connected component so no canopy group ever floats.
   const trunks: CanopyTrunk[] = [];
   const shadeSpots: { e: number; n: number; r: number; k: number }[] = [];
   const visited = new Uint8Array(cols * rows);
-  const trunkSpacing = lite ? 5.8 : 4.5;
+  const trunkSpacing = 4.5;
 
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < cols; c += 1) {
@@ -357,7 +366,7 @@ export function buildMeasuredCanopyMeshes(
         cells.push([cc, cr, heights[cr * cols + cc]!]);
         for (let dr = -1; dr <= 1; dr += 1) {
           for (let dc = -1; dc <= 1; dc += 1) {
-            if (dc === 0 && dr === 0) continue;
+            if (Math.abs(dc) + Math.abs(dr) !== 1) continue;
             const nc = cc + dc;
             const nr = cr + dr;
             if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
@@ -383,13 +392,15 @@ export function buildMeasuredCanopyMeshes(
         const iSE = cr * cw + (cc + 1);
         const iNE = (cr + 1) * cw + (cc + 1);
         const iNW = (cr + 1) * cw + cc;
-        const cellTopCap = Math.min(topY[iSW]!, topY[iSE]!, topY[iNE]!, topY[iNW]!) - 0.2;
+        // Use the actual underside. A low neighbour can pull one corner
+        // down well below the underside at the centre of this cell.
+        const underside = Math.max(underY[iSW]!, underY[iSE]!, underY[iNE]!, underY[iNW]!);
         const radius = Math.min(0.32, 0.14 + h * 0.014);
         trunks.push({
           e,
           n,
           ground: g,
-          top: Math.max(g + 0.55, Math.min(cellTopCap, g + Math.max(crownBaseOffset(h) + 0.35, h * 0.62))),
+          top: Math.min(g + h - 0.5, Math.max(underside + 0.15, g + h * 0.62)),
           radius,
           yaw: hash(cc * 41 + cr * 97) * Math.PI * 2,
         });

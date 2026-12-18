@@ -306,7 +306,7 @@ describe('Street data validation and bad data', () => {
     expect(canopy.gaps).toHaveLength(20);
     expect(canopy.clipping.rawGroups).toBe(46);
     expect(canopy.clipping.renderedGroups).toBe(41);
-    expect(canopy.clipping.keptCells).toBe(3268);
+    expect(canopy.clipping.keptCells).toBe(3262);
     expect(canopy.clipping.rawCells).toBe(
       canopy.clipping.keptCells + canopy.clipping.buildingClipped + canopy.clipping.roadClipped + canopy.clipping.junctionClipped,
     );
@@ -316,6 +316,11 @@ describe('Street data validation and bad data', () => {
       { ...canopy, corridorCaps: 'round' },
       { ...canopy, route: [[264300, 1492000]] },
       { ...canopy, e0: 263900 },
+      { ...canopy, n0: canopy.n0 + 0.1 },
+      { ...canopy, cell: 0.5 },
+      { ...canopy, unit: 0.1 },
+      { ...canopy, route: canopy.route.slice(1) },
+      { ...canopy, clipping: { ...canopy.clipping, junctionClipped: -1, roadClipped: 127 } },
       { ...canopy, heights: [0, 1] },
       { ...canopy, heights: [200, canopy.cols * canopy.rows] },
       { ...canopy, gaps: [{ side: 'north', from: 0, to: 10 }] },

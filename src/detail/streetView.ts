@@ -56,6 +56,7 @@ export interface StreetViewModule {
 }
 
 interface ModeTransition {
+  readonly obstructed?: boolean;
   readonly kind: 'to-fly' | 'to-walk';
   readonly from: FlightPose;
   readonly to: FlightPose;
@@ -201,7 +202,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
 
   const cameraFrame = (now: number) => {
     if (transition) {
-      return sampleModeTransition(transition.from, transition.to, (now - transition.startedAt) / transition.durationMs);
+      return sampleModeTransition(transition.from, transition.to, (now - transition.startedAt) / transition.durationMs, transition.obstructed);
     }
     const pose = mode === 'fly' ? flight.getPose() : { ...walk.getPose(), alt: walk.eyeHeight() };
     return { pose, opacity: 1 };
@@ -362,7 +363,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       mode = 'fly';
       transition = reducedMotion
         ? null
-        : { kind: 'to-fly', from, to: target, startedAt: now, durationMs: MODE_TRANSITION_MS };
+        : { kind: 'to-fly', from, to: target, startedAt: now, durationMs: MODE_TRANSITION_MS,
+            obstructed: flight.hasCanopyAt(from.e, from.n) };
     } else {
       const landing = flight.planLanding(walk, from);
       mode = 'walk';

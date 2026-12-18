@@ -229,12 +229,13 @@ def r1(v: float) -> float:
     return round(v * 10) / 10
 
 
-def clip_segment(p, q):
-    """Liang-Barsky clip of segment p-q to the sample square."""
+def clip_segment(p, q, bounds=(MIN_E, MAX_E, MIN_N, MAX_N)):
+    """Liang-Barsky clip of segment p-q to a rectangle."""
+    west, east, south, north = bounds
     x0, y0 = p
     dx, dy = q[0] - x0, q[1] - y0
     t0, t1 = 0.0, 1.0
-    for pp, qq in ((-dx, x0 - MIN_E), (dx, MAX_E - x0), (-dy, y0 - MIN_N), (dy, MAX_N - y0)):
+    for pp, qq in ((-dx, x0 - west), (dx, east - x0), (-dy, y0 - south), (dy, north - y0)):
         if pp == 0:
             if qq < 0:
                 return None
@@ -695,15 +696,25 @@ def _kerb_radius(road: dict) -> float:
     return half + max(0.0, min(0.5, road["minBuildingClearance"] - half - 0.05))
 
 
-def _path_dist(px: float, py: float, path: list[list[float]]) -> float:
-    return min(seg_dist((px, py), tuple(a), tuple(b)) for a, b in zip(path, path[1:]))
+def _cell_distance(point, bounds):
+    x, y = point
+    west, east, south, north = bounds
+    return math.hypot(max(west - x, 0, x - east), max(south - y, 0, y - north))
 
 
-def _ring_dist(px: float, py: float, ring: list[list[float]]) -> float:
-    ring_t = [(p[0], p[1]) for p in ring]
-    if point_in_ring((px, py), ring_t):
-        return 0.0
-    return min(seg_dist((px, py), ring_t[i], ring_t[(i + 1) % len(ring_t)]) for i in range(len(ring_t)))
+def _near_cell(path, bounds, margin):
+    """Disjoint segments are closest at an endpoint of one or the other."""
+    west, east, south, north = bounds
+    corners = ((west, south), (east, south), (east, north), (west, north))
+    if any(_cell_distance(p, bounds) < margin for p in path):
+        return True
+    for a, b in zip(path, path[1:]):
+        if (min(a[0], b[0]) >= east + margin or max(a[0], b[0]) <= west - margin
+                or min(a[1], b[1]) >= north + margin or max(a[1], b[1]) <= south - margin):
+            continue
+        if clip_segment(a, b, bounds) or any(seg_dist(p, a, b) < margin for p in corners):
+            return True
+    return False
 
 
 def _rle_encode(values: bytes | bytearray) -> list[int]:
@@ -796,24 +807,24 @@ def attach_survey_canopy(
             x0 = e0 + col * cell
             x1 = x0 + cell
             xm = x0 + 0.5 * cell
-            pts = ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (xm, ym))
+            bounds = (x0, x1, y0, y1)
 
             hit_bldg = False
             for ring, bx0, bx1, by0, by1, margin in bldg_boxes:
                 if xm < bx0 or xm > bx1 or ym < by0 or ym > by1:
                     continue
-                if any(_ring_dist(px, py, ring) < margin for px, py in pts):
+                if point_in_ring((xm, ym), ring) or _near_cell(ring + ring[:1], bounds, margin):
                     hit_bldg = True
                     break
             if hit_bldg:
                 bldg_clipped += 1
                 continue
 
-            if any(_path_dist(px, py, rpath) - krad < CANOPY_ROAD_KERB_MARGIN_M for px, py in pts for rpath, krad in road_info):
+            if any(_near_cell(path, bounds, radius + CANOPY_ROAD_KERB_MARGIN_M) for path, radius in road_info):
                 road_clipped += 1
                 continue
 
-            if any(math.hypot(px - je, py - jn) < CANOPY_JUNCTION_CLEAR_M for px, py in pts for je, jn in junc_pts):
+            if any(_cell_distance(junction, bounds) < CANOPY_JUNCTION_CLEAR_M for junction in junc_pts):
                 junc_clipped += 1
                 continue
 
