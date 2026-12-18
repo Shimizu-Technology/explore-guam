@@ -199,16 +199,26 @@ export function mountStreetViewHost(
     stateEl.innerHTML = '';
   };
 
-  const updateProgress = () => {
-    const { loaded, total } = session.getState().progress;
+  const showLoading = () => {
+    setHostState('loading');
+    if (!stateEl.querySelector('[data-testid="street-loading"]')) showCard('loading');
+    const { progress: { loaded, total }, status } = session.getState();
     const bar = stateEl.querySelector<HTMLElement>('.street-progress-bar');
     const text = stateEl.querySelector<HTMLElement>('[data-testid="street-progress-text"]');
     const meter = stateEl.querySelector<HTMLElement>('[data-testid="street-progress"]');
     if (!bar || !text || !meter) return;
-    const pct = total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
+    let pct = 0;
+    if (status === 'ready') {
+      pct = 100;
+      text.textContent = 'Preparing street view…';
+    } else if (total > 0) {
+      pct = Math.min(100, Math.round((loaded / total) * 100));
+      text.textContent = `${Math.round(loaded / 1024)} of ${Math.round(total / 1024)} KB`;
+    } else {
+      text.textContent = 'Starting…';
+    }
     bar.style.transform = `scaleX(${pct / 100})`;
     meter.setAttribute('aria-valuenow', String(pct));
-    text.textContent = total > 0 ? `${Math.round(loaded / 1024)} of ${Math.round(total / 1024)} KB` : 'Starting…';
   };
 
   async function startView(): Promise<void> {
@@ -216,8 +226,7 @@ export function mountStreetViewHost(
     if (!dataset) return;
     const generation = ++importGeneration;
     destroyView();
-    setHostState('loading');
-    showCard('loading');
+    showLoading();
     let mod: StreetViewModule;
     try {
       mod = viewModule ?? (await importView());
@@ -262,9 +271,7 @@ export function mountStreetViewHost(
   session.subscribe((s) => {
     if (!controller.getState().streetView) return;
     if (s.status === 'loading') {
-      setHostState('loading');
-      if (!stateEl.querySelector('[data-testid="street-loading"]')) showCard('loading');
-      updateProgress();
+      showLoading();
     } else if (s.status === 'ready') {
       void startView();
     } else if (s.status === 'empty' || s.status === 'error') {
@@ -282,8 +289,7 @@ export function mountStreetViewHost(
     enterStarted = performance.now();
     layer.hidden = false;
     for (const el of atlasParts) el.inert = true;
-    setHostState('loading');
-    showCard('loading');
+    showLoading();
     islandBtn.focus();
     // A cached dataset can mount synchronously. Let the island release its context first.
     queueMicrotask(() => {
@@ -305,8 +311,16 @@ export function mountStreetViewHost(
   const isWalkEntry = () => window.history.state?.exploreGuam === 'walk';
   // Reload always starts at the island, even when the browser retained a walk entry.
   if (!controller.getState().streetView && isWalkEntry()) window.history.replaceState(null, '');
+  const pushWalkEntry = () => window.history.pushState({ exploreGuam: 'walk' }, '');
+  let returningToIsland = false;
   const onHistoryChange = () => {
     const state = controller.getState();
+    if (returningToIsland) {
+      returningToIsland = false;
+      // A newer Walk can open before the browser finishes the previous exit.
+      if (state.streetView && !isWalkEntry()) pushWalkEntry();
+      return;
+    }
     if (isWalkEntry() === state.streetView) return;
     if (state.sourcesOpen) controller.closeSources();
     if (!isWalkEntry()) {
@@ -321,12 +335,15 @@ export function mountStreetViewHost(
   const onMapState = (state: MapSessionState) => {
     if (state.streetView && !wasStreetView) {
       wasStreetView = true;
-      if (!isWalkEntry()) window.history.pushState({ exploreGuam: 'walk' }, '');
+      if (!returningToIsland && !isWalkEntry()) pushWalkEntry();
       open();
     } else if (!state.streetView && wasStreetView) {
       wasStreetView = false;
       // Island and Escape consume the same entry as browser Back.
-      if (isWalkEntry()) window.history.back();
+      if (!returningToIsland && isWalkEntry()) {
+        returningToIsland = true;
+        window.history.back();
+      }
       const hadFocus = layer.contains(document.activeElement);
       close();
       if (hadFocus || document.activeElement === document.body) {

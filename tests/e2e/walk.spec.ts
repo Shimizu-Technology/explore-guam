@@ -421,15 +421,46 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     expect(blocked).toEqual([]);
   });
 
+  test('keeps a new walk open when Island navigation is still pending', async ({ page }, testInfo) => {
+    await enforceLocalOnly(page);
+    await page.goto('/');
+    await enterStreetView(page, testInfo);
+    await waitReady(page);
+    // Run all three actions in one task, before the asynchronous Back event.
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      window.addEventListener('popstate', () => resolve(), { once: true });
+      for (const id of ['street-island-btn', 'target-barrigada-heights', 'walk-btn']) {
+        document.querySelector<HTMLElement>('[data-testid="' + id + '"]')!.click();
+      }
+    }));
+    expect(await page.evaluate(() => history.state?.exploreGuam)).toBe('walk');
+    await waitReady(page);
+    await page.goBack();
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
+    await expect(page.getByTestId('street-view')).toBeHidden();
+  });
+
   test('retries a missing street module without leaving the page', async ({ page }, testInfo) => {
     await enforceLocalOnly(page);
     let attempts = 0;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
     await page.route('**/assets/streetView-*.js*', async (route) => {
-      if (++attempts === 1) await route.fulfill({ status: 503, body: 'Unavailable' });
-      else await route.fallback();
+      if (++attempts === 1) {
+        await held;
+        await route.fulfill({ status: 503, body: 'Unavailable' });
+      } else await route.fallback();
     });
     await page.goto('/');
-    await enterStreetView(page, testInfo);
+    const importing = page.waitForRequest('**/assets/streetView-*.js*');
+    try {
+      await enterStreetView(page, testInfo);
+      await importing;
+      await expect(page.getByTestId('street-progress')).toHaveAttribute('aria-valuenow', '100', { timeout: 1500 });
+      await expect(page.getByTestId('street-progress-text')).toHaveText('Preparing street view…');
+    } finally {
+      release();
+    }
     await expect(page.getByTestId('street-error')).toContainText('couldn’t start');
     await activate(page.getByTestId('street-retry-btn'), testInfo);
     await expect(page.getByTestId('street-view')).toHaveAttribute('data-state', 'ready');

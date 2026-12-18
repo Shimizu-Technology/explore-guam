@@ -142,6 +142,10 @@ describe('Street data validation and bad data', () => {
     for (const key of ['roads', 'buildings', 'junctions']) {
       expect(validateDetailManifest({ ...good, [key]: [null] })).toBeTruthy();
     }
+    for (const minBuildingClearance of [undefined, NaN, 0, 1]) {
+      const road = { ...good.roads[0], minBuildingClearance };
+      expect(validateDetailManifest({ ...good, roads: [road] })).toBe('Malformed road');
+    }
     for (const field of ['e', 'n', 'label', 'id', 'reference', 'ground']) {
       const bad = { ...good.junctions[0], [field]: null };
       expect(validateDetailManifest({ ...good, junctions: [bad] })).toMatch(/junction/);

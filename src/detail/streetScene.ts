@@ -220,7 +220,9 @@ function disc(frame: LocalFrame, grid: HeightGrid, centre: EN, radius: number, l
 function roadsGeometry(frame: LocalFrame, grid: HeightGrid, roads: readonly DetailRoad[], extraWidth: number, lift: number): BufferGeometry {
   const pos: number[] = [];
   for (const road of roads) {
-    const w = road.width + extraWidth;
+    // Fit the kerb inside the nearest footprint clearance, allowing 5 cm for rounding.
+    const roomPerSide = Math.max(0, road.minBuildingClearance - road.width / 2 - 0.05);
+    const w = road.width + Math.min(extraWidth, 2 * roomPerSide);
     ribbon(frame, grid, road.path, w, lift, pos);
     disc(frame, grid, road.path[0]!, w / 2, lift, pos);
     disc(frame, grid, road.path[road.path.length - 1]!, w / 2, lift, pos);

@@ -1,9 +1,30 @@
 import { Mesh } from 'three';
 import { expect, it } from 'vitest';
 import { buildStreetScene } from '../../src/detail/streetScene';
+import { distanceToPath } from '../../src/detail/walkModel';
 import { loadShippedDetail } from './detailFixture';
 
 const data = loadShippedDetail();
+
+it('fits the narrow road and its kerbs between buildings', () => {
+  const { manifest } = data;
+  const road = manifest.roads.find((r) => r.id === 'road-15')!;
+  const view = buildStreetScene({ ...data, manifest: { ...manifest, roads: [road] } });
+  try {
+    const edges = view.scene.getObjectByName('road-edges') as Mesh;
+    const points = edges.geometry.getAttribute('position');
+    let radius = 0;
+    for (let i = 0; i < points.count; i++) {
+      const e = manifest.origin.e + points.getX(i);
+      const n = manifest.origin.n - points.getZ(i);
+      radius = Math.max(radius, distanceToPath(e, n, road.path));
+    }
+    expect(radius).toBeGreaterThan(road.width / 2);
+    expect(radius).toBeLessThan(road.minBuildingClearance);
+  } finally {
+    view.dispose();
+  }
+});
 
 it('renders the roofs of the shipped buildings from above', () => {
   const view = buildStreetScene(data);
