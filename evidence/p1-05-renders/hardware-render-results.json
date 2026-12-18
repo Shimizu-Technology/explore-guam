@@ -1,0 +1,762 @@
+[
+ {
+  "pose": "start",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "start-back",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "junction-route16",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "junction-carinoso",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556254,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "junction-lirio",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556254,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "route16-split",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-sample",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-low",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-junction-route16",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "edge-west",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "edge-east",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556254,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "edge-north",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "edge-south",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556254,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "holes-west",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555958,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-east",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555726,
+  "calls": 18,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-north",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555726,
+  "calls": 18,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-south",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555726,
+  "calls": 18,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-corner-sw",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555726,
+  "calls": 18,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-corner-ne",
+  "quality": "full",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555726,
+  "calls": 18,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "start",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "start-back",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "junction-route16",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "junction-carinoso",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301738,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "junction-lirio",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301738,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "route16-split",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-sample",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-low",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-junction-route16",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "edge-west",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "edge-east",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301738,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "edge-north",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "edge-south",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301738,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "holes-west",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301442,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-east",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301210,
+  "calls": 18,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-north",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301210,
+  "calls": 18,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-south",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301210,
+  "calls": 18,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-corner-sw",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301210,
+  "calls": 18,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-corner-ne",
+  "quality": "lite",
+  "viewport": "desktop-1280",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301210,
+  "calls": 18,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "start",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "start-back",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "junction-route16",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "junction-carinoso",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301738,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "junction-lirio",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301738,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "route16-split",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-sample",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-low",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301738,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-junction-route16",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "edge-west",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301738,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "edge-east",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301738,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "edge-north",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301970,
+  "calls": 20,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "edge-south",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301738,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": null
+ },
+ {
+  "pose": "holes-west",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301442,
+  "calls": 19,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-east",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301210,
+  "calls": 18,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-north",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301210,
+  "calls": 18,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-south",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301210,
+  "calls": 18,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-corner-sw",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301210,
+  "calls": 18,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-corner-ne",
+  "quality": "lite",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 301210,
+  "calls": 18,
+  "plants": 1893,
+  "magenta": 0
+ },
+ {
+  "pose": "start",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "start-back",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "junction-route16",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "junction-carinoso",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556254,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "junction-lirio",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556254,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "route16-split",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-sample",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-low",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556254,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "aerial-junction-route16",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "edge-west",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556254,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "edge-east",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556254,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "edge-north",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556486,
+  "calls": 20,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "edge-south",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 556254,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": null
+ },
+ {
+  "pose": "holes-west",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555958,
+  "calls": 19,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-east",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555726,
+  "calls": 18,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-north",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555726,
+  "calls": 18,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-south",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555726,
+  "calls": 18,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-corner-sw",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555726,
+  "calls": 18,
+  "plants": 3792,
+  "magenta": 0
+ },
+ {
+  "pose": "holes-corner-ne",
+  "quality": "full",
+  "viewport": "mobile-390",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "triangles": 555726,
+  "calls": 18,
+  "plants": 3792,
+  "magenta": 0
+ }
+]

@@ -1,0 +1,14 @@
+{
+  "project": "mobile-touch",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "traversal": "Start → Route 16 junction → Route 16 and back → Carinoso and back → Lirio and back, running",
+  "traversalMs": 259085,
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+  "gpuMode": "software",
+  "medianFrameMs": 50,
+  "p90FrameMs": 250.1,
+  "frames": 2788
+}
