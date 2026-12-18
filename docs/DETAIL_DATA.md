@@ -74,7 +74,7 @@ The script stops if the DEM is not EPSG:8693 LZW float32 PixelIsPoint, if a quer
 
 ## Runtime behaviour
 
-- The island and street scenes share Three.js. The street module and its data load locally after **Walk**. A return visit reuses them until reload.
+- The island and street scenes share Three.js. The street module and its data load locally after **Walk** or **Fly**. A return visit reuses them until reload.
 - The loader rejects data whose bounds differ from 264000–264500 E and 1492000–1492500 N, whose grid does not cover the sample, or whose roads, buildings or start are malformed. A ground file of the wrong length is rejected. Visitors see **Street view unavailable** with Retry and Island and no technical detail.
 - Data with no roads or buildings shows **No street data found** with Retry and Island.
 - **Island** during loading aborts both requests. A late response is ignored.
@@ -95,9 +95,9 @@ The streetscape is generated in the browser from the same data. No art, textures
 ### Planting
 
 - Coconut palms, round broadleaf trees, flame trees (about a third in bloom), shrubs (a quarter flowering) and, outside the sample, low-detail canopy clumps. A smooth noise field leaves open lawns between groves. Near buildings, palms and shrubs are more common.
-- **Clearances.** Every part of every plant in the sample stays at least 0.5 m outside the drawn kerb, more than its full reach (1.2 radii, plus a palm's lean) from each road edge. No plant stands within 14 m of a mapped junction or 15 m of the walk start. Trunks stay 1.2 m from walls, or a crown's radius plus 0.4 m when it would reach the roof. Backdrop plants stay 12 m outside the sample, off the stitched edge, and out of a 14 m corridor beyond each road that leaves the sample.
+- **Clearances.** Every part of every plant in the sample stays at least 0.5 m outside the drawn kerb, more than its full reach (1.2 radii, plus a palm's lean) from each road edge. No plant stands within 14 m of a mapped junction or 15 m of the walk start. Both planting passes keep the full crown reach, including palm lean, plus 0.42 m for projecting eaves and hoods, clear of every footprint. Backdrop plants stay 12 m outside the sample, off the stitched edge, and out of a 14 m corridor beyond each road that leaves the sample.
 - **Maximum plant height: 11 m above the ground at the trunk** (`MAX_PLANT_HEIGHT_M`, exported from `streetScene.ts` for flight safety bounds). The tallest palms reach 10.1 m, broadleaf trees 8.3 m, flame trees 5.5 m and backdrop clumps 8.7 m.
-- Full quality draws 1,797 plants in the sample and 1,995 in the backdrop, about 558,000 triangles for the whole scene. The `lite` quality is used for software graphics and coarse-pointer (touch) devices. It draws 982 and 911 plants with simpler shapes, about 301,000 triangles.
+- Full quality draws 1,670 plants in the sample and 1,979 in the backdrop. Software graphics and coarse-pointer devices use simpler shapes and draw 919 and 903 plants respectively.
 
 ### Light and shadow
 
@@ -109,12 +109,12 @@ The streetscape is generated in the browser from the same data. No art, textures
 
 - The 10 m backdrop leaves out every cell within 10 m of the sample. A stitched strip joins the ground's 1,000 edge vertices (every 2 m, exact heights, colours and normals) to the backdrop posts 10 m outside, so there is no step, gap or seam. The soil skirt below the edge remains as a second guard.
 - Beyond the 1.5 km backdrop, an apron runs 2.6 km further. Its first row copies the backdrop edge exactly. Later rows smooth those heights along the edge, ease them to their average with a slight fall, and fade toward the haze colour. These distant heights are estimated.
-- Roads end flush with the sample edge. They follow the drawn ground mesh, so no road is buried or floats. The orange boundary fence still marks the limit, and the backdrop is a muted colour so the edge stays legible.
+- Roads end flush with the sample edge. Each segment, rounded join and stripe is clipped at terrain rows, columns and triangle diagonals. The kerb, asphalt and paint follow the same planes as the ground with lifts of 5, 10 and 13 cm respectively. The orange boundary fence still marks the limit, and the backdrop is a muted colour so the edge stays legible.
 
 ### Checks
 
 `tests/unit/scenery.test.ts` checks the built geometry: every roof and fitting under its solid's top, the projection limits, wall bottoms below the drawn surface at every outline vertex, a watertight surface from the ground to the apron (only the outermost apron ring is open), every terrain triangle facing up, no backdrop inside the sample, the edge strip at the ground's exact heights, roads draped 5–13 cm above the drawn ground inside the sample, plant heights and ground contact per instance, and every plant vertex off the kerbs. `scripts/render-scenery.mjs` renders `tests/visual/scenery.html` (a local Vite page that is never built) from ground, aerial and edge poses. It also renders all four edges and two corners from above against a magenta background and counts background pixels below the horizon.
 
-## Kept for later
+## Walking and flight
 
-The solids (`buildings[].ring`, `base`, `top`) and the collision model (`src/detail/walkModel.ts`: `isFree`, `teleport`, `insideWalkable`) are written to serve flight landing (#5) without changing the controls. Trees have no collision: they never stand on a street, and walking off the street can pass through a trunk.
+Landing and walking share the same building solids. Off-road walkers can pass through trunks. The flight floor is 13 m above ground. To check sloping ground under a canopy, the tests compare each plant triangle’s highest point with the lowest elevation post in the 1 m cells under its bounding box plus the flight floor. They also measure each road triangle at all three corners, edge midpoints and the centre.

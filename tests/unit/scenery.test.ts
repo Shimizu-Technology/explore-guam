@@ -1,5 +1,6 @@
 import { BufferGeometry, DirectionalLight, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3 } from 'three';
 import { afterAll, describe, expect, it } from 'vitest';
+import { FLIGHT_GROUND_CLEARANCE_M } from '../../src/detail/flightModel';
 import { buildStreetScene, MAX_PLANT_HEIGHT_M, type StreetScene } from '../../src/detail/streetScene';
 import { MAX_PROJECTION_M, MIN_PROJECTION_HEIGHT_M, planBuilding } from '../../src/detail/scenery/architecture';
 import { drawnHeight, GROUND_STRIDE } from '../../src/detail/scenery/landscape';
@@ -115,6 +116,23 @@ function instanceVertices(m: InstancedMesh, i: number): Vector3[] {
   return out;
 }
 
+// A bilinear ground sample cannot fall below its four surrounding posts.
+// Bound each triangle separately so the uphill tip of a sloping palm frond
+// is not compared with terrain under the far end of another frond.
+function flightClearance(a: Vector3, b: Vector3, c: Vector3): number {
+  const col = (x: number) => (frame.originE + x - ground.minE) / ground.step;
+  const row = (z: number) => (frame.originN - z - ground.minN) / ground.step;
+  const x0 = Math.max(0, Math.floor(col(Math.min(a.x, b.x, c.x))));
+  const x1 = Math.min(ground.cols - 1, Math.ceil(col(Math.max(a.x, b.x, c.x))));
+  const y0 = Math.max(0, Math.floor(row(Math.max(a.z, b.z, c.z))));
+  const y1 = Math.min(ground.rows - 1, Math.ceil(row(Math.min(a.z, b.z, c.z))));
+  let lowest = Infinity;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) lowest = Math.min(lowest, ground.heights[y * ground.cols + x]!);
+  }
+  return lowest + FLIGHT_GROUND_CLEARANCE_M - Math.max(a.y, b.y, c.y);
+}
+
 const KINDS: Record<string, Plant['kind'][]> = {
   'palm-trunks': ['palm'],
   'palm-crowns': ['palm'],
@@ -129,11 +147,12 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
   const view = scenes[quality];
   const plants = view.plants;
 
-  it('stays below the published plant height and on the ground', { timeout: 60_000 }, () => {
+  it('roots plants on the ground and keeps every canopy below the flight floor', { timeout: 60_000 }, () => {
     for (const p of plants) {
       expect(p.top - p.ground).toBeLessThanOrEqual(MAX_PLANT_HEIGHT_M);
       if (p.inSample) expect(p.ground).toBeCloseTo(drawnHeight(ground, GROUND_STRIDE, p.e, p.n), 5);
     }
+    let clearance = Infinity;
     const veg = view.scene.getObjectByName('vegetation')!;
     for (const child of veg.children) {
       const m = child as InstancedMesh;
@@ -144,6 +163,11 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
       for (let i = 0; i < m.count; i += 1) {
         const p = ordered[i]!;
         const verts = instanceVertices(m, i);
+        const index = m.geometry.getIndex();
+        const vertex = (k: number) => verts[index ? index.getX(k) : k]!;
+        for (let k = 0; k < (index?.count ?? verts.length); k += 3) {
+          clearance = Math.min(clearance, flightClearance(vertex(k), vertex(k + 1), vertex(k + 2)));
+        }
         const top = Math.max(...verts.map((v) => v.y));
         const bottom = Math.min(...verts.map((v) => v.y));
         expect(top, `${m.name} ${i}`).toBeLessThanOrEqual(p.top + 0.02);
@@ -159,6 +183,8 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
         }
       }
     }
+    expect(Number.isFinite(clearance)).toBe(true);
+    expect(clearance).toBeGreaterThan(0);
     expect(Math.max(...plants.map((p) => p.top - p.ground))).toBeGreaterThan(8);
   });
 
@@ -254,11 +280,13 @@ describe('landscape continuity', () => {
         b.fromBufferAttribute(p, idx.getX(t + 1));
         c.fromBufferAttribute(p, idx.getX(t + 2));
         const ny = b.clone().sub(a).cross(c.clone().sub(a)).y;
-        expect(ny, `${name} triangle ${t / 3}`).toBeGreaterThan(0);
+        if (!(ny > 0)) throw new Error(`${name} triangle ${t / 3} faces down or is degenerate`);
         if (name === 'backdrop') {
           for (const v of [a, b, c]) {
             const [e, n] = toEN(v.x, v.z);
-            expect(e > bounds.minE && e < bounds.maxE && n > bounds.minN && n < bounds.maxN).toBe(false);
+            if (e > bounds.minE && e < bounds.maxE && n > bounds.minN && n < bounds.maxN) {
+              throw new Error(`Backdrop inside sample at ${e}, ${n}`);
+            }
           }
         }
       }

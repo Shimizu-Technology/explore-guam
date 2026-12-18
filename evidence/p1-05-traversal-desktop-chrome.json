@@ -4,11 +4,11 @@
     "width": 1280,
     "height": 800
   },
-  "traversal": "Start → Route 16 junction → Route 16 and back → Carinoso and back → Lirio and back, running",
-  "traversalMs": 188230,
-  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
-  "gpuMode": "software",
-  "medianFrameMs": 83.3,
-  "p90FrameMs": 266.6,
-  "frames": 1780
+  "traversal": "Start → Route 16 → west exit → first carriageway → north exit → second carriageway → N Sabana → Carinoso and back → Lirio and back, running",
+  "traversalMs": 152878,
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "gpuMode": "hardware",
+  "medianFrameMs": 16.7,
+  "p90FrameMs": 16.7,
+  "frames": 9172
 }
