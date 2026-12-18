@@ -30,6 +30,7 @@ export function localToEpsg8693(
 }
 
 export interface SharedRendererOptions {
+  readonly view?: 'island' | 'street';
   readonly antialias?: boolean;
   readonly maxPixelRatio?: number;
   readonly shadows?: boolean;
@@ -57,8 +58,9 @@ export function createSharedWebGLRenderer(
   }
 
   const canvas = document.createElement('canvas');
-  canvas.className = 'island-canvas';
-  canvas.setAttribute('data-testid', 'island-3d-canvas');
+  const street = options.view === 'street';
+  canvas.className = street ? 'street-canvas' : 'island-canvas';
+  canvas.dataset.testid = street ? 'street-canvas' : 'island-3d-canvas';
 
   let context: WebGL2RenderingContext | null = null;
   try {
@@ -97,8 +99,10 @@ export function createSharedWebGLRenderer(
   const maxPixelRatio = options.maxPixelRatio ?? 2;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  if (!street) {
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+  }
 
   if (options.shadows ?? true) {
     renderer.shadowMap.enabled = true;

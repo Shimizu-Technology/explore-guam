@@ -1,0 +1,385 @@
+import './detail.css';
+import type { MapSessionController, MapSessionState } from '../state/mapSession';
+import { iconAlert, iconRefresh, iconResetView, iconSources } from '../ui/icons';
+import { escapeHtml } from '../ui/escapeHtml';
+import { DetailSession } from './detailSession';
+import type { DetailLoaderFn } from './detailData';
+import {
+  compassSvg,
+  iconArrowDown,
+  iconArrowUp,
+  iconIsland,
+  iconRun,
+  iconTurnAround,
+  iconTurnLeft,
+  iconTurnRight,
+  iconWalk,
+} from './icons';
+import type { StreetViewHandle, StreetViewModule } from './streetView';
+
+/**
+ * Markup for the Barrigada Heights card: the second tap into street view, or why
+ * street view is unavailable without WebGL 2.
+ */
+export function renderWalkEntry(state: MapSessionState): string {
+  if (state.graphicsStatus === 'webgl2') {
+    return `<div class="walk-entry">
+      <button type="button" class="control-btn control-btn--primary walk-entry-btn" data-testid="walk-btn">
+        ${iconWalk()}<span>Walk N Sabana</span>
+      </button>
+    </div>`;
+  }
+  const choseMap = state.choseStaticMap;
+  let note = 'Open the 3D map to walk N Sabana.';
+  if (state.graphicsStatus === 'checking') {
+    note = 'Checking 3D graphics…';
+  } else if (!choseMap) {
+    note = `Street view needs 3D graphics (WebGL 2) to draw the ground, roads and buildings. ${state.graphicsReason} The map stays available.`;
+  }
+  return `<div class="walk-entry${choseMap ? '' : ' walk-entry--unsupported'}" data-testid="${choseMap ? 'walk-open-map' : 'walk-unsupported'}">
+    <p class="${choseMap ? 'floating-card-body' : 'walk-entry-note'}">${escapeHtml(note)}</p>
+    <button type="button" class="control-btn walk-entry-btn" data-testid="walk-retry-graphics-btn">
+      ${iconRefresh()}<span>${choseMap ? 'Open 3D map' : 'Retry graphics'}</span>
+    </button>
+  </div>`;
+}
+
+export function bindWalkEntry(container: HTMLElement, controller: MapSessionController): void {
+  container.querySelector<HTMLButtonElement>('[data-testid="walk-btn"]')?.addEventListener('click', () => {
+    controller.enterStreetView();
+  });
+  const retry = container.querySelector<HTMLButtonElement>('[data-testid="walk-retry-graphics-btn"]');
+  retry?.addEventListener('click', () => {
+    controller.retryGraphics();
+    // The card re-renders; keep focus on whichever control replaced this one.
+    queueMicrotask(() => {
+      (container.querySelector<HTMLButtonElement>('[data-testid="walk-btn"], [data-testid="walk-retry-graphics-btn"]'))?.focus();
+    });
+  });
+}
+
+export interface StreetViewHostOptions {
+  readonly loadDetail?: DetailLoaderFn;
+  readonly importView?: () => Promise<StreetViewModule>;
+}
+
+type HostState = 'hidden' | 'loading' | 'ready' | 'empty' | 'error' | 'unsupported';
+
+/**
+ * Full-screen street view layer bound to the shared map session. Only one WebGL
+ * view exists at a time: the renderer is created on entry and disposed on exit.
+ */
+export function mountStreetViewHost(
+  shell: HTMLElement,
+  controller: MapSessionController,
+  options: StreetViewHostOptions = {},
+): () => void {
+  const session = new DetailSession(options.loadDetail);
+  const importView = options.importView ?? (() => import('./streetView'));
+  const layer = document.createElement('section');
+  layer.className = 'street-layer';
+  layer.hidden = true;
+  layer.dataset.testid = 'street-view';
+  layer.dataset.state = 'hidden';
+  layer.setAttribute('aria-label', 'Barrigada Heights street view');
+  layer.innerHTML = `
+    <div class="street-viewport" data-testid="street-viewport" tabindex="0"
+      aria-label="Street view of N Sabana Barrigada Drive. Use the arrow keys or W, A, S and D to walk, and drag to look around."></div>
+    <header class="street-topbar">
+      <div class="street-status">
+        <span class="street-mode" data-testid="street-mode">${iconWalk()}<span>Walking</span></span>
+        <span class="street-location" data-testid="street-location">Barrigada Heights</span>
+      </div>
+      <nav class="street-controls" aria-label="Street view controls">
+        <button type="button" class="control-btn" data-testid="street-reset-btn" aria-label="Reset to the starting street">
+          ${iconResetView()}<span class="street-btn-label">Reset</span>
+        </button>
+        <button type="button" class="control-btn" data-testid="street-sources-btn" aria-haspopup="dialog">
+          ${iconSources()}<span class="street-btn-label">Sources</span>
+        </button>
+        <button type="button" class="control-btn control-btn--primary" data-testid="street-island-btn" aria-label="Island: return to the full Guam overview">
+          ${iconIsland()}<span class="street-btn-label">Island</span>
+        </button>
+      </nav>
+    </header>
+    <div class="street-compass" data-testid="street-compass" role="img" aria-label="North">${compassSvg()}</div>
+    <p class="street-limit" data-testid="street-limit" aria-live="polite"></p>
+    <div class="street-bottom">
+      <p class="street-hints" data-testid="street-hints">
+        <span class="hints-keys">W or ↑ walk · S or ↓ back · ← → turn · A D step · R F look · Shift run · drag to look · Esc island</span>
+        <span class="hints-touch">Hold an arrow to walk · drag the view to look</span>
+      </p>
+      <div class="street-pad" data-testid="street-pad" role="group" aria-label="Movement">
+        <button type="button" class="pad-btn" data-move="turn-left" aria-label="Turn left">${iconTurnLeft()}</button>
+        <button type="button" class="pad-btn" data-move="forward" aria-label="Walk forward">${iconArrowUp()}</button>
+        <button type="button" class="pad-btn" data-move="turn-right" aria-label="Turn right">${iconTurnRight()}</button>
+        <button type="button" class="pad-btn" data-move="turn-around" aria-label="Turn around">${iconTurnAround()}</button>
+        <button type="button" class="pad-btn" data-move="back" aria-label="Walk back">${iconArrowDown()}</button>
+        <button type="button" class="pad-btn" data-move="run" aria-label="Run" aria-pressed="false">${iconRun()}</button>
+      </div>
+    </div>
+    <div class="street-state" data-testid="street-state" hidden></div>
+  `;
+  shell.appendChild(layer);
+
+  const q = <T extends HTMLElement>(id: string) => layer.querySelector<T>(`[data-testid="${id}"]`)!;
+  const viewport = q<HTMLElement>('street-viewport');
+  const stateEl = q<HTMLElement>('street-state');
+  const resetBtn = q<HTMLButtonElement>('street-reset-btn');
+  const sourcesBtn = q<HTMLButtonElement>('street-sources-btn');
+  const islandBtn = q<HTMLButtonElement>('street-island-btn');
+  const atlasParts = ['.atlas-topbar', '.atlas-stage', '.atlas-legend', '.atlas-panels']
+    .map((sel) => shell.querySelector<HTMLElement>(sel))
+    .filter((el): el is HTMLElement => !!el);
+
+  let view: StreetViewHandle | null = null;
+  let viewModule: StreetViewModule | null = null;
+  let enterStarted = 0;
+  let importGeneration = 0;
+  let wasStreetView = false;
+  let wasSourcesOpen = false;
+
+  const setHostState = (next: HostState) => {
+    layer.dataset.state = next;
+    resetBtn.hidden = next !== 'ready';
+  };
+
+  const destroyView = () => {
+    view?.dispose();
+    view = null;
+  };
+
+  const showCard = (kind: 'loading' | 'empty' | 'error' | 'unsupported', text = '') => {
+    stateEl.hidden = false;
+    const focusWasInside = stateEl.contains(document.activeElement);
+    if (kind === 'loading') {
+      stateEl.innerHTML = `<div class="state-card street-card" role="status" data-testid="street-loading">
+        <h2 class="state-card-heading"><span class="spinner" aria-hidden="true"></span><span>Loading Barrigada Heights</span></h2>
+        <p class="state-card-text">Loading ground, roads and buildings for the 500 m sample.</p>
+        <div class="street-progress" role="progressbar" aria-label="Street data loaded" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-testid="street-progress">
+          <span class="street-progress-bar"></span>
+        </div>
+        <p class="street-progress-text" data-testid="street-progress-text">Starting…</p>
+        <div class="state-card-actions">
+          <button type="button" class="control-btn" data-testid="street-cancel-btn">${iconIsland()}<span>Cancel and return to Island</span></button>
+        </div>
+      </div>`;
+      q('street-cancel-btn').addEventListener('click', goIsland);
+      return;
+    }
+    const copies: Record<'empty' | 'error' | 'unsupported', [string, string]> = {
+      empty: ['No street data found', 'The street data loaded but holds no roads or buildings to walk. Try loading it again, or return to the island.'],
+      error: ['Street view unavailable', text || 'We couldn’t open the Barrigada Heights street data. Try loading it again, or return to the island.'],
+      unsupported: ['Street view needs 3D graphics', 'Street view draws the ground, roads and buildings with WebGL 2, and this browser couldn’t start it. Try enabling hardware acceleration, then retry. The island map still works.'],
+    };
+    const copy = copies[kind];
+    stateEl.innerHTML = `<div class="state-card street-card" role="alert" data-testid="street-${kind}">
+      <h2 class="state-card-heading">${iconAlert()}<span>${copy[0]}</span></h2>
+      <p class="state-card-text">${escapeHtml(copy[1])}</p>
+      <div class="state-card-actions">
+        <button type="button" class="control-btn control-btn--primary" data-testid="street-retry-btn">${iconRefresh()}<span>Retry</span></button>
+        <button type="button" class="control-btn" data-testid="street-card-island-btn">${iconIsland()}<span>Island</span></button>
+      </div>
+    </div>`;
+    stateEl.querySelector<HTMLButtonElement>('[data-testid="street-retry-btn"]')!.addEventListener('click', () => {
+      if (kind === 'unsupported') {
+        void startView();
+      } else {
+        void session.retry();
+      }
+    });
+    stateEl.querySelector<HTMLButtonElement>('[data-testid="street-card-island-btn"]')!.addEventListener('click', goIsland);
+    if (focusWasInside || layer.contains(document.activeElement) || document.activeElement === document.body) {
+      stateEl.querySelector<HTMLButtonElement>('[data-testid="street-retry-btn"]')!.focus();
+    }
+  };
+
+  const hideCard = () => {
+    stateEl.hidden = true;
+    stateEl.innerHTML = '';
+  };
+
+  const showLoading = () => {
+    setHostState('loading');
+    if (!stateEl.querySelector('[data-testid="street-loading"]')) showCard('loading');
+    const { progress: { loaded, total }, status } = session.getState();
+    const bar = stateEl.querySelector<HTMLElement>('.street-progress-bar');
+    const text = stateEl.querySelector<HTMLElement>('[data-testid="street-progress-text"]');
+    const meter = stateEl.querySelector<HTMLElement>('[data-testid="street-progress"]');
+    if (!bar || !text || !meter) return;
+    let pct = 0;
+    if (status === 'ready') {
+      pct = 100;
+      text.textContent = 'Preparing street view…';
+    } else if (total > 0) {
+      pct = Math.min(100, Math.round((loaded / total) * 100));
+      text.textContent = `${Math.round(loaded / 1024)} of ${Math.round(total / 1024)} KB`;
+    } else {
+      text.textContent = 'Starting…';
+    }
+    bar.style.transform = `scaleX(${pct / 100})`;
+    meter.setAttribute('aria-valuenow', String(pct));
+  };
+
+  async function startView(): Promise<void> {
+    const dataset = session.getState().dataset;
+    if (!dataset) return;
+    const generation = ++importGeneration;
+    destroyView();
+    showLoading();
+    let mod: StreetViewModule;
+    try {
+      mod = viewModule ?? (await importView());
+      viewModule = mod;
+    } catch (error) {
+      if (generation !== importGeneration || !controller.getState().streetView) return;
+      console.warn('Street view code failed to load', error);
+      setHostState('error');
+      showCard('error', 'The street view couldn’t start. Try again, or return to the island.');
+      return;
+    }
+    if (generation !== importGeneration || !controller.getState().streetView) return;
+    try {
+      view = mod.createStreetView(viewport, dataset, {
+        layer,
+        software: controller.getState().softwareGraphics,
+        location: q('street-location'),
+        compass: q('street-compass'),
+        limit: q('street-limit'),
+        pad: q('street-pad'),
+        onContextLost: () => {
+          destroyView();
+          setHostState('unsupported');
+          showCard('unsupported');
+        },
+      });
+    } catch (error) {
+      console.warn('Street view graphics failed', error);
+      destroyView();
+      setHostState('unsupported');
+      showCard('unsupported');
+      return;
+    }
+    hideCard();
+    setHostState('ready');
+    layer.dataset.enterMs = String(Math.round(performance.now() - enterStarted));
+    layer.dataset.detailBytes = String(dataset.bytes);
+    if (layer.contains(document.activeElement) || document.activeElement === document.body) viewport.focus();
+    view.setPaused(controller.getState().sourcesOpen);
+  }
+
+  session.subscribe((s) => {
+    if (!controller.getState().streetView) return;
+    if (s.status === 'loading') {
+      showLoading();
+    } else if (s.status === 'ready') {
+      void startView();
+    } else if (s.status === 'empty' || s.status === 'error') {
+      destroyView();
+      setHostState(s.status);
+      showCard(s.status);
+    }
+  });
+
+  function goIsland(): void {
+    controller.resetView();
+  }
+
+  const open = () => {
+    enterStarted = performance.now();
+    layer.hidden = false;
+    for (const el of atlasParts) el.inert = true;
+    showLoading();
+    islandBtn.focus();
+    // A cached dataset can mount synchronously. Let the island release its context first.
+    queueMicrotask(() => {
+      if (wasStreetView) void session.open();
+    });
+  };
+
+  const close = () => {
+    importGeneration += 1;
+    session.close();
+    destroyView();
+    hideCard();
+    setHostState('hidden');
+    layer.hidden = true;
+    for (const el of atlasParts) el.inert = false;
+  };
+
+  // One same-document entry per visit. Never put coordinates or a pose in history.
+  const isWalkEntry = () => window.history.state?.exploreGuam === 'walk';
+  // Reload always starts at the island, even when the browser retained a walk entry.
+  if (!controller.getState().streetView && isWalkEntry()) window.history.replaceState(null, '');
+  const pushWalkEntry = () => window.history.pushState({ exploreGuam: 'walk' }, '');
+  let returningToIsland = false;
+  const onHistoryChange = () => {
+    const state = controller.getState();
+    if (returningToIsland) {
+      returningToIsland = false;
+      // A newer Walk can open before the browser finishes the previous exit.
+      if (state.streetView && !isWalkEntry()) pushWalkEntry();
+      return;
+    }
+    if (isWalkEntry() === state.streetView) return;
+    if (state.sourcesOpen) controller.closeSources();
+    if (!isWalkEntry()) {
+      goIsland();
+    } else if (state.dataset && state.graphicsStatus === 'webgl2') {
+      controller.selectTarget(state.dataset.pilotTarget.id);
+      controller.enterStreetView();
+    }
+  };
+  window.addEventListener('popstate', onHistoryChange);
+
+  const onMapState = (state: MapSessionState) => {
+    if (state.streetView && !wasStreetView) {
+      wasStreetView = true;
+      if (!returningToIsland && !isWalkEntry()) pushWalkEntry();
+      open();
+    } else if (!state.streetView && wasStreetView) {
+      wasStreetView = false;
+      // Island and Escape consume the same entry as browser Back.
+      if (!returningToIsland && isWalkEntry()) {
+        returningToIsland = true;
+        window.history.back();
+      }
+      const hadFocus = layer.contains(document.activeElement);
+      close();
+      if (hadFocus || document.activeElement === document.body) {
+        // The island is mounted by the next session listener.
+        queueMicrotask(() => {
+          if (controller.getState().streetView || controller.getState().sourcesOpen) return;
+          shell.querySelector<HTMLElement | SVGElement>('[data-testid="target-barrigada-heights"]')?.focus();
+        });
+      }
+    }
+    if (state.streetView && state.sourcesOpen !== wasSourcesOpen) {
+      layer.inert = state.sourcesOpen;
+      view?.setPaused(state.sourcesOpen);
+      // Closing Sources returns to the control that opened it, inside street view.
+      if (!state.sourcesOpen) sourcesBtn.focus();
+    }
+    if (!state.streetView) layer.inert = false;
+    wasSourcesOpen = state.sourcesOpen;
+  };
+
+  resetBtn.addEventListener('click', () => {
+    view?.reset();
+  });
+  sourcesBtn.addEventListener('click', () => controller.openSources());
+  islandBtn.addEventListener('click', goIsland);
+
+  const unsubscribe = controller.subscribe(onMapState);
+  onMapState(controller.getState());
+
+  return () => {
+    window.removeEventListener('popstate', onHistoryChange);
+    unsubscribe();
+    close();
+    layer.remove();
+  };
+}
+
+/** For tests and records: current host state. */
+export type { HostState };

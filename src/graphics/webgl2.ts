@@ -4,6 +4,11 @@ export interface WebGL2ProbeResult {
   readonly reason: string;
 }
 
+export function rendererName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
+}
+
 /**
  * Checks whether the current browser environment can create a WebGL 2 context.
  * Always cleans up the temporary probe context so GPU resources are not leaked.
@@ -29,8 +34,7 @@ export function detectWebGL2Support(): WebGL2ProbeResult {
     }
 
     // Use the existing probe to choose a lighter renderer on CPU-only WebGL.
-    const info = gl.getExtension('WEBGL_debug_renderer_info');
-    const renderer = gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+    const renderer = rendererName(gl);
     const software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(renderer));
     const loseExt = gl.getExtension('WEBGL_lose_context');
     loseExt?.loseContext();

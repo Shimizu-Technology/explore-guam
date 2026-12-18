@@ -72,6 +72,10 @@ Reference coordinates were projected separately using PROJ (`Transformer.from_cr
 - U.S. Census TIGERweb [secondary roads](https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/6) and [local roads](https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/8) both identify January 1, 2026 as their vintage. Public domain. The card expands Drive and Avenue and retains both names for Route 16.
 - [USA Structures](https://www.arcgis.com/home/item.html?id=0ec8512ad21e4bb987d7e848d14e7e24), Oak Ridge National Laboratory and FEMA Geospatial Response Office, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [feature service](https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0) reports a data edit on October 29, 2026. A geometry-free date check over the square on December 18, 2026 returned 107 records produced July 29, 2026 from July 7, 2026 imagery and four produced April 23, 2019 from November 10, 2018 imagery. No per-building records or attributes go into this atlas.
 
+### Street view (`p1.03`)
+
+The Barrigada Heights street view uses the NOAA ground, both Census road layers and the USA Structures outlines above. [DETAIL_DATA.md](DETAIL_DATA.md) records its inputs, checksums, transformations, estimated features, checks and regeneration steps.
+
 ## Modeled Features & Notices
 
 - The 3D island overview uses real 2020 NOAA elevations at true 1:1 vertical scale, while ocean surface shading, sky/sun lighting, hypsometric land colors, decorative 2D fallback coastal rings, and (as added in later increments) trees, roofs, and building heights are **modeled / illustrative**.

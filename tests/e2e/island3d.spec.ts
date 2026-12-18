@@ -232,7 +232,7 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
     await expect(dialog).toContainText('NOAA 2020');
     await expect(dialog).toContainText('Jan 20 – Jul 14, 2020');
     await expect(dialog).toContainText('GUVD04');
-    await expect(dialog).toContainText('Active in map');
+    await expect(dialog).toContainText('In use');
 
     if (testInfo.project.name === 'mobile-touch') {
       await page.getByTestId('sources-close-btn').tap();
@@ -362,6 +362,12 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
     await expect(page.getByTestId('live-status')).toHaveText('3D map ready.');
     await page.getByTestId('cam-2d').click();
     await expect(page.getByTestId('fallback-status-slot')).toHaveText('Showing the 2D map');
+    await page.getByTestId('target-barrigada-heights').click();
+    const card = page.getByTestId('target-detail-card');
+    await expect(card).not.toContainText('Retry graphics', { timeout: 1500 });
+    await card.getByRole('button', { name: 'Open 3D map' }).click();
+    await expect(page.getByTestId('walk-btn')).toBeFocused();
+    await expect(page.getByTestId('island-3d-canvas')).toBeVisible();
   });
 
   test('recovers from missing 3D terrain via retry and supports deterministic WebGL context loss fallback', async ({

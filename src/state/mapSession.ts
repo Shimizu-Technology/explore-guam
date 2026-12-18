@@ -17,6 +17,8 @@ export interface MapSessionState {
   readonly terrainError: string | null;
   readonly terrain: GuamTerrainDataset | null;
   readonly selectedTargetId: string | null;
+  /** Street view of the selected target (second tap after selection). */
+  readonly streetView: boolean;
   readonly resetVersion: number;
   readonly graphicsStatus: GraphicsStatus;
   readonly softwareGraphics: boolean;
@@ -75,6 +77,7 @@ export class MapSessionController {
       terrainError: null,
       terrain: null,
       selectedTargetId: null,
+      streetView: false,
       resetVersion: 0,
       graphicsStatus: 'checking',
       softwareGraphics: false,
@@ -130,6 +133,7 @@ export class MapSessionController {
       terrain: null,
       terrainError: null,
       selectedTargetId: null,
+      streetView: false,
       dataset: null,
       loadError: null,
       statusMessage: 'Loading Guam shoreline and coordinates…',
@@ -300,6 +304,21 @@ export class MapSessionController {
     });
   }
 
+  /**
+   * Opens street view for the selected target. Requires a prior selectTarget and WebGL 2.
+   */
+  enterStreetView(): void {
+    const { dataset, selectedTargetId, streetView, graphicsStatus } = this.state;
+    if (streetView || !dataset || selectedTargetId !== dataset.pilotTarget.id || graphicsStatus !== 'webgl2') {
+      return;
+    }
+    this.setState({
+      streetView: true,
+      sourcesOpen: false,
+      statusMessage: `Opening ${dataset.pilotTarget.name} street view.`,
+    });
+  }
+
   clearSelection(): void {
     if (this.state.selectedTargetId === null) {
       return;
@@ -307,6 +326,7 @@ export class MapSessionController {
     this.setState({
       activeView: 'island',
       selectedTargetId: null,
+      streetView: false,
       statusMessage: 'Returned to full Guam overview.',
     });
   }
@@ -315,6 +335,7 @@ export class MapSessionController {
     this.setState({
       activeView: 'island',
       selectedTargetId: null,
+      streetView: false,
       resetVersion: this.state.resetVersion + 1,
       statusMessage: 'Returned to full Guam overview.',
     });

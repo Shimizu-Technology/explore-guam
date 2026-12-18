@@ -1,0 +1,601 @@
+#!/usr/bin/env python3
+"""
+Offline preparation for the Barrigada Heights street view (p1.03).
+
+Reads four public inputs that were downloaded once for preparation (see
+docs/DETAIL_DATA.md for the exact URLs and queries), checks them, and writes:
+
+  public/data/barrigada-detail.json   roads, building solids, junctions, metadata
+  public/data/barrigada-ground.bin    Uint16 ground heights (centimetres above a base)
+
+Everything stays in EPSG:8693 (NAD83(MA11) / UTM zone 55N) metres. The NOAA DEM and
+both query results are already in EPSG:8693, so no horizontal reprojection happens.
+Heights are GUVD04 (Geoid12B) metres from the NOAA DEM.
+
+Only the Python 3.10+ standard library is used. Raw inputs are never committed.
+
+Usage:
+  python3 scripts/prepare-barrigada-detail.py DEM.tif roads6.json roads8.json structures.json
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import pathlib
+import struct
+import sys
+
+# Approved sample: NOAA lidar tile 20200123_264000e_1492500n nominal bounds.
+MIN_E, MAX_E = 264000.0, 264500.0
+MIN_N, MAX_N = 1492000.0, 1492500.0
+ORIGIN_E, ORIGIN_N = 264250.0, 1492250.0
+
+# Detail ground: 1 m posts at integer coordinates, 501 x 501.
+DETAIL_STEP = 1.0
+DETAIL_COUNT = 501
+# Backdrop ground: 10 m posts over a 1.5 km square centred on the sample.
+BACK_MIN_E, BACK_MIN_N = 263500.0, 1491500.0
+BACK_STEP = 10.0
+BACK_COUNT = 151
+
+NODATA = -999999.0
+
+# Plain solids. Heights are estimates: the sources give no building heights.
+STOREY_M = 3.2
+PARAPET_M = 0.4
+LARGE_FOOTPRINT_M2 = 600.0
+# Buildings sink below the lowest ground under them so none float on a slope.
+FOUNDATION_M = 0.6
+
+# Walker clearance used for the road corridor check (matches src/detail/walkModel.ts).
+WALKER_RADIUS_M = 0.35
+MIN_CORRIDOR_CLEARANCE_M = 1.0
+
+ROAD_WIDTHS = {"S1200": 7.2, "S1400": 5.6}
+
+
+# --------------------------------------------------------------------------------------
+# GeoTIFF (LZW, float32, tiled, PixelIsPoint) reader using only the standard library.
+# --------------------------------------------------------------------------------------
+
+
+def lzw_decode(data: bytes) -> bytes:
+    out = bytearray()
+    table: list[bytes] = []
+
+    def reset() -> None:
+        table.clear()
+        table.extend(bytes([i]) for i in range(256))
+        table.append(b"")  # 256 clear
+        table.append(b"")  # 257 end of information
+
+    reset()
+    bit_pos = 0
+    n_bits = 9
+    total_bits = len(data) * 8
+    prev: bytes | None = None
+    while bit_pos + n_bits <= total_bits:
+        byte_index = bit_pos >> 3
+        chunk = int.from_bytes(data[byte_index:byte_index + 3].ljust(3, b"\0"), "big")
+        code = (chunk >> (24 - (bit_pos & 7) - n_bits)) & ((1 << n_bits) - 1)
+        bit_pos += n_bits
+        if code == 256:
+            reset()
+            n_bits = 9
+            prev = None
+            continue
+        if code == 257:
+            break
+        if prev is None:
+            entry = table[code]
+            out += entry
+            prev = entry
+            continue
+        if code < len(table):
+            entry = table[code]
+            table.append(prev + entry[:1])
+        else:
+            entry = prev + prev[:1]
+            table.append(entry)
+        out += entry
+        prev = entry
+        # TIFF LZW uses "early change": widen one code before the table fills.
+        if len(table) + 1 >= (1 << n_bits) and n_bits < 12:
+            n_bits += 1
+    return bytes(out)
+
+
+class GeoTiff:
+    def __init__(self, path: pathlib.Path):
+        self.f = path.open("rb")
+        head = self.f.read(8)
+        if head[:2] != b"II" or struct.unpack("<H", head[2:4])[0] != 42:
+            raise ValueError("Expected a little-endian classic TIFF")
+        (ifd,) = struct.unpack("<I", head[4:8])
+        self.tags = self._read_ifd(ifd)
+        self.width = self._scalar(256)
+        self.height = self._scalar(257)
+        if self._scalar(258) != 32 or self._scalar(339) != 3:
+            raise ValueError("Expected float32 samples")
+        if self._scalar(259) != 5:
+            raise ValueError("Expected LZW compression")
+        if 317 in self.tags and self._scalar(317) != 1:
+            raise ValueError("Predictor is not supported")
+        self.tile_w = self._scalar(322)
+        self.tile_h = self._scalar(323)
+        self.offsets = self._values(324)
+        self.counts = self._values(325)
+        scale = self._doubles(33550)
+        tie = self._doubles(33922)
+        keys = self._values(34735)
+        if scale[0] != 1.0 or scale[1] != 1.0:
+            raise ValueError("Expected 1 m pixels")
+        geokeys = {keys[i]: keys[i + 3] for i in range(4, len(keys), 4)}
+        if geokeys.get(3072) != 8693:
+            raise ValueError("Expected EPSG:8693 projected CRS")
+        if geokeys.get(1025) != 2:
+            raise ValueError("Expected PixelIsPoint raster type")
+        # Pixel (col, row) centre = (tie_e + col, tie_n - row).
+        self.tie_e = tie[3] - tie[0]
+        self.tie_n = tie[4] + tie[1]
+        self.tiles_across = math.ceil(self.width / self.tile_w)
+        self._cache: dict[int, tuple[float, ...]] = {}
+
+    def _read_ifd(self, offset: int) -> dict[int, tuple[int, int, bytes]]:
+        self.f.seek(offset)
+        (count,) = struct.unpack("<H", self.f.read(2))
+        tags = {}
+        for _ in range(count):
+            tag, typ, n = struct.unpack("<HHI", self.f.read(8))
+            raw = self.f.read(4)
+            tags[tag] = (typ, n, raw)
+        return tags
+
+    def _payload(self, tag: int) -> tuple[int, int, bytes]:
+        typ, n, raw = self.tags[tag]
+        size = {2: 1, 3: 2, 4: 4, 5: 8, 12: 8}[typ] * n
+        if size <= 4:
+            return typ, n, raw[:size]
+        (off,) = struct.unpack("<I", raw)
+        here = self.f.tell()
+        self.f.seek(off)
+        data = self.f.read(size)
+        self.f.seek(here)
+        return typ, n, data
+
+    def _values(self, tag: int) -> tuple[int, ...]:
+        typ, n, data = self._payload(tag)
+        fmt = {3: "H", 4: "I"}[typ]
+        return struct.unpack(f"<{n}{fmt}", data)
+
+    def _scalar(self, tag: int) -> int:
+        return self._values(tag)[0]
+
+    def _doubles(self, tag: int) -> tuple[float, ...]:
+        _, n, data = self._payload(tag)
+        return struct.unpack(f"<{n}d", data)
+
+    def _tile(self, index: int) -> tuple[float, ...]:
+        if index not in self._cache:
+            self.f.seek(self.offsets[index])
+            raw = lzw_decode(self.f.read(self.counts[index]))
+            expected = self.tile_w * self.tile_h * 4
+            if len(raw) < expected:
+                raise ValueError(f"Tile {index} decoded to {len(raw)} bytes, expected {expected}")
+            self._cache[index] = struct.unpack(f"<{self.tile_w * self.tile_h}f", raw[:expected])
+        return self._cache[index]
+
+    def pixel(self, col: int, row: int) -> float:
+        col = min(max(col, 0), self.width - 1)
+        row = min(max(row, 0), self.height - 1)
+        tile = self._tile((row // self.tile_h) * self.tiles_across + col // self.tile_w)
+        return tile[(row % self.tile_h) * self.tile_w + (col % self.tile_w)]
+
+    def sample(self, e: float, n: float) -> float:
+        """Bilinear ground height at (e, n); nodata neighbours are skipped."""
+        fx = e - self.tie_e
+        fy = self.tie_n - n
+        c0 = math.floor(fx)
+        r0 = math.floor(fy)
+        tx = fx - c0
+        ty = fy - r0
+        total = 0.0
+        weight = 0.0
+        for dc, dr, w in ((0, 0, (1 - tx) * (1 - ty)), (1, 0, tx * (1 - ty)),
+                          (0, 1, (1 - tx) * ty), (1, 1, tx * ty)):
+            v = self.pixel(c0 + dc, r0 + dr)
+            if v > NODATA / 2 and w > 0:
+                total += v * w
+                weight += w
+        if weight == 0:
+            raise ValueError(f"No ground at {e}, {n}")
+        return total / weight
+
+
+# --------------------------------------------------------------------------------------
+# Geometry helpers
+# --------------------------------------------------------------------------------------
+
+
+def r1(v: float) -> float:
+    return round(v * 10) / 10
+
+
+def clip_segment(p, q):
+    """Liang-Barsky clip of segment p-q to the sample square."""
+    x0, y0 = p
+    dx, dy = q[0] - x0, q[1] - y0
+    t0, t1 = 0.0, 1.0
+    for pp, qq in ((-dx, x0 - MIN_E), (dx, MAX_E - x0), (-dy, y0 - MIN_N), (dy, MAX_N - y0)):
+        if pp == 0:
+            if qq < 0:
+                return None
+            continue
+        t = qq / pp
+        if pp < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return None
+    return (x0 + t0 * dx, y0 + t0 * dy), (x0 + t1 * dx, y0 + t1 * dy), t0 > 0, t1 < 1
+
+
+def clip_path(path):
+    """Clip a polyline to the square; returns list of pieces."""
+    pieces = []
+    current = []
+    for p, q in zip(path, path[1:]):
+        res = clip_segment(p, q)
+        if res is None:
+            if current:
+                pieces.append(current)
+                current = []
+            continue
+        a, b, entered, exited = res
+        if not current or entered:
+            if current:
+                pieces.append(current)
+            current = [a]
+        current.append(b)
+        if exited:
+            pieces.append(current)
+            current = []
+    if current:
+        pieces.append(current)
+    out = []
+    for piece in pieces:
+        rounded = []
+        for x, y in piece:
+            pt = (r1(x), r1(y))
+            if not rounded or rounded[-1] != pt:
+                rounded.append(pt)
+        if len(rounded) >= 2:
+            out.append(rounded)
+    return out
+
+
+def path_length(path) -> float:
+    return sum(math.dist(a, b) for a, b in zip(path, path[1:]))
+
+
+def seg_dist(p, a, b) -> float:
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / l2))
+    return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
+
+
+def point_in_ring(p, ring) -> bool:
+    x, y = p
+    inside = False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ring[i]
+        xj, yj = ring[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def ring_area(ring) -> float:
+    s = 0.0
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+        s += x1 * y2 - x2 * y1
+    return s / 2
+
+
+def path_ring_distance(path, ring) -> float:
+    best = math.inf
+    for p in path:
+        if point_in_ring(p, ring):
+            return 0.0
+    for a, b in zip(path, path[1:]):
+        # Sample the centreline every 0.5 m against every edge.
+        steps = max(1, int(math.dist(a, b) / 0.5))
+        for k in range(steps + 1):
+            t = k / steps
+            p = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            if point_in_ring(p, ring):
+                return 0.0
+            for c, d in zip(ring, ring[1:] + ring[:1]):
+                best = min(best, seg_dist(p, c, d))
+    return best
+
+
+# --------------------------------------------------------------------------------------
+# Roads
+# --------------------------------------------------------------------------------------
+
+
+def display_name(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    replacements = {"N Sabana Barrigada Dr": "N Sabana Barrigada Drive", "Lirio Ave": "Lirio Avenue",
+                    "Old Coral Pit Rd": "Old Coral Pit Road", "Daua Ct": "Daua Court"}
+    return replacements.get(raw, raw)
+
+
+def prepare_roads(layer6: dict, layer8: dict):
+    candidates = []
+    for layer, data in ((6, layer6), (8, layer8)):
+        wkid = data.get("spatialReference", {}).get("latestWkid")
+        if wkid != 8693:
+            raise ValueError(f"Layer {layer} is not EPSG:8693")
+        for feature in data["features"]:
+            attrs = feature["attributes"]
+            for path in feature["geometry"]["paths"]:
+                for piece in clip_path([tuple(p) for p in path]):
+                    candidates.append({"layer": layer, "name": attrs.get("NAME"),
+                                       "mtfcc": attrs.get("MTFCC"), "path": piece})
+
+    # Represent each physical segment once: identical paths in either direction merge
+    # and keep every source name as an alias.
+    merged: dict[tuple, dict] = {}
+    for cand in candidates:
+        fwd = tuple(cand["path"])
+        key = min(fwd, tuple(reversed(fwd)))
+        entry = merged.setdefault(key, {"path": list(fwd), "names": [], "layers": set(), "mtfcc": cand["mtfcc"]})
+        if cand["name"] and cand["name"] not in entry["names"]:
+            entry["names"].append(cand["name"])
+        entry["layers"].add(cand["layer"])
+    duplicates_removed = len(candidates) - len(merged)
+
+    # Snap endpoints that stop just short of another road (broken joins).
+    snapped = 0
+    for entry in merged.values():
+        for idx in (0, -1):
+            p = tuple(entry["path"][idx])
+            if p[0] in (MIN_E, MAX_E) or p[1] in (MIN_N, MAX_N):
+                continue
+            others = [v for other in merged.values() if other is not entry for v in other["path"]]
+            nearest = min(others, key=lambda v: math.dist(v, p))
+            gap = math.dist(nearest, p)
+            if 0 < gap <= 1.5:
+                entry["path"][idx] = tuple(nearest)
+                snapped += 1
+
+    roads = []
+    for i, entry in enumerate(sorted(merged.values(), key=lambda e: (-len(e["names"]), e["names"], e["path"][0]))):
+        names = entry["names"]
+        if "Rte 16" in names:
+            label = "Route 16 (Army Drive)"
+        elif names:
+            label = display_name(sorted(names, key=lambda n: (n.endswith("Ave"), n))[0])
+            if label in ("Carinoso St", "Carinoso Ave"):
+                label = "Carinoso"
+            if label in ("Asusena Ave", "Asucena Ave"):
+                label = "Asusena Avenue"
+        else:
+            label = "Unnamed local road"
+        roads.append({
+            "id": f"road-{i + 1:02d}",
+            "label": label,
+            "sourceNames": names,
+            "layer": sorted(entry["layers"]),
+            "class": "secondary" if entry["mtfcc"] == "S1200" else "local",
+            "width": ROAD_WIDTHS.get(entry["mtfcc"], 5.6),
+            "length": round(path_length(entry["path"]), 1),
+            "path": [[r1(x), r1(y)] for x, y in entry["path"]],
+        })
+    return roads, len(candidates), duplicates_removed, snapped
+
+
+# --------------------------------------------------------------------------------------
+# Buildings
+# --------------------------------------------------------------------------------------
+
+
+def prepare_buildings(structures: dict, dem: GeoTiff, roads):
+    wkid = structures.get("spatialReference", {}).get("latestWkid")
+    if wkid != 8693:
+        raise ValueError("Structures are not EPSG:8693")
+    buildings = []
+    min_clearance = {}
+    for feature in structures["features"]:
+        rings = feature["geometry"]["rings"]
+        # Exterior ring only (geometry only; every attribute is discarded).
+        ring = [(r1(x), r1(y)) for x, y in rings[0]]
+        if ring[0] == ring[-1]:
+            ring = ring[:-1]
+        if ring_area(ring) < 0:
+            ring = list(reversed(ring))  # counter-clockwise in E/N
+        area = ring_area(ring)
+        if area <= 1:
+            raise ValueError("Degenerate footprint")
+        xs = [p[0] for p in ring]
+        ys = [p[1] for p in ring]
+        samples = list(ring)
+        cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
+        samples.append((cx, cy))
+        gx = min(xs)
+        while gx <= max(xs):
+            gy = min(ys)
+            while gy <= max(ys):
+                if point_in_ring((gx, gy), ring):
+                    samples.append((gx, gy))
+                gy += 2.0
+            gx += 2.0
+        grounds = [dem.sample(e, n) for e, n in samples]
+        storeys = 2 if area >= LARGE_FOOTPRINT_M2 else 1
+        base = min(grounds) - FOUNDATION_M
+        top = max(grounds) + storeys * STOREY_M + PARAPET_M
+        buildings.append({
+            "ring": [[x, y] for x, y in ring],
+            "base": round(base, 2),
+            "top": round(top, 2),
+            "storeys": storeys,
+            "area": round(area, 1),
+            "centreInside": MIN_E <= cx <= MAX_E and MIN_N <= cy <= MAX_N,
+        })
+        for road in roads:
+            d = path_ring_distance([tuple(p) for p in road["path"]], ring)
+            key = road["id"]
+            min_clearance[key] = min(min_clearance.get(key, math.inf), d)
+    buildings.sort(key=lambda b: (b["ring"][0][0], b["ring"][0][1]))
+    for i, b in enumerate(buildings):
+        b["id"] = f"bldg-{i + 1:03d}"
+    return buildings, min_clearance
+
+
+# --------------------------------------------------------------------------------------
+# Main
+# --------------------------------------------------------------------------------------
+
+
+def grid(dem: GeoTiff, min_e: float, min_n: float, step: float, count: int):
+    values = []
+    for row in range(count):  # row 0 = south edge
+        n = min_n + row * step
+        for col in range(count):
+            values.append(dem.sample(min_e + col * step, n))
+    return values
+
+
+def sha256(path: pathlib.Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 5:
+        print(__doc__)
+        return 2
+    dem_path, r6_path, r8_path, st_path = (pathlib.Path(a) for a in argv[1:])
+    dem = GeoTiff(dem_path)
+    layer6 = json.loads(r6_path.read_text())
+    layer8 = json.loads(r8_path.read_text())
+    structures = json.loads(st_path.read_text())
+
+    if len(structures["features"]) != 111:
+        raise ValueError(f"Expected 111 intersecting outlines, found {len(structures['features'])}")
+
+    detail = grid(dem, MIN_E, MIN_N, DETAIL_STEP, DETAIL_COUNT)
+    backdrop = grid(dem, BACK_MIN_E, BACK_MIN_N, BACK_STEP, BACK_COUNT)
+    base = math.floor(min(min(detail), min(backdrop)))
+    encoded = bytearray()
+    for v in detail + backdrop:
+        cm = round((v - base) * 100)
+        if not 0 <= cm <= 65535:
+            raise ValueError("Height out of Uint16 range")
+        encoded += struct.pack("<H", cm)
+
+    roads, raw_count, dupes, snapped = prepare_roads(layer6, layer8)
+    buildings, clearance = prepare_buildings(structures, dem, roads)
+    for road in roads:
+        gap = clearance[road["id"]]
+        road["minBuildingClearance"] = round(gap, 2)
+        if gap < WALKER_RADIUS_M + MIN_CORRIDOR_CLEARANCE_M:
+            raise ValueError(f"{road['label']} centreline is blocked by a footprint ({gap:.2f} m)")
+        # Keep the painted surface off every wall: narrow a road where a footprint is
+        # closer than half its default width, and record why.
+        limit = math.floor((gap - 0.25) * 2 * 10) / 10
+        if limit < road["width"]:
+            road["widthNote"] = (f"Narrowed from {road['width']} m to {limit} m: a footprint lies "
+                                 f"{gap:.1f} m from the centreline.")
+            road["width"] = limit
+
+    out_dir = pathlib.Path(__file__).resolve().parent.parent / "public" / "data"
+    bin_path = out_dir / "barrigada-ground.bin"
+    bin_path.write_bytes(bytes(encoded))
+
+    junction_refs = [
+        ("route-16", "N Sabana and Route 16", 264018.4, 1492208.1, 125.0),
+        ("carinoso", "N Sabana and Carinoso", 264260.3, 1492225.1, 136.5),
+        ("lirio", "N Sabana and Lirio Avenue", 264442.5, 1492279.6, 155.5),
+    ]
+    junctions = [{"id": jid, "label": label, "e": e, "n": n,
+                  "ground": round(dem.sample(e, n), 2), "reference": ref}
+                 for jid, label, e, n, ref in junction_refs]
+
+    dataset = {
+        "schemaVersion": 1,
+        "id": "barrigada-heights-detail",
+        "crs": "EPSG:8693",
+        "verticalDatum": "GUVD04 (Geoid12B) metres",
+        "bounds": {"minE": MIN_E, "maxE": MAX_E, "minN": MIN_N, "maxN": MAX_N},
+        "origin": {"e": ORIGIN_E, "n": ORIGIN_N},
+        "ground": {
+            "file": "/data/barrigada-ground.bin",
+            "bytes": len(encoded),
+            "sha256": hashlib.sha256(bytes(encoded)).hexdigest(),
+            "encoding": "uint16le centimetres above baseHeight, rows south to north",
+            "baseHeight": base,
+            "detail": {"minE": MIN_E, "minN": MIN_N, "step": DETAIL_STEP, "cols": DETAIL_COUNT, "rows": DETAIL_COUNT},
+            "backdrop": {"minE": BACK_MIN_E, "minN": BACK_MIN_N, "step": BACK_STEP, "cols": BACK_COUNT, "rows": BACK_COUNT},
+        },
+        "roads": roads,
+        "buildings": buildings,
+        "junctions": junctions,
+        "start": {"roadLabel": "N Sabana Barrigada Drive", "e": 264075.0, "n": None, "heading": None},
+        "preparation": {
+            "inputs": {
+                "dem": {"file": dem_path.name, "sha256": sha256(dem_path)},
+                "roadsLayer6": {"sha256": sha256(r6_path), "features": len(layer6["features"])},
+                "roadsLayer8": {"sha256": sha256(r8_path), "features": len(layer8["features"])},
+                "structures": {"sha256": sha256(st_path), "features": len(structures["features"])},
+            },
+            "roadPiecesBeforeMerge": raw_count,
+            "duplicateAliasPathsRemoved": dupes,
+            "endpointsSnapped": snapped,
+            "buildingsWithCentreInside": sum(1 for b in buildings if b["centreInside"]),
+        },
+    }
+
+    # Start pose: on N Sabana 60 m east of its Route 16 end, facing up the hill (east).
+    sabana = next(r for r in roads if r["label"] == "N Sabana Barrigada Drive")
+    path = sabana["path"]
+    if path[0][0] > path[-1][0]:
+        path = list(reversed(path))
+    remaining = 60.0
+    for a, b in zip(path, path[1:]):
+        seg = math.dist(a, b)
+        if seg >= remaining:
+            t = remaining / seg
+            se, sn = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+            heading = math.degrees(math.atan2(b[0] - a[0], b[1] - a[1])) % 360
+            break
+        remaining -= seg
+    dataset["start"] = {"roadLabel": "N Sabana Barrigada Drive", "e": r1(se), "n": r1(sn), "heading": round(heading, 1)}
+
+    json_path = out_dir / "barrigada-detail.json"
+    json_path.write_text(json.dumps(dataset, separators=(",", ":")) + "\n")
+
+    print(f"ground: {len(encoded)} bytes, base {base} m")
+    print(f"roads: {len(roads)} paths from {raw_count} clipped pieces ({dupes} duplicates removed, {snapped} joins snapped)")
+    for road in roads:
+        print(f"  {road['id']} {road['label']:<28} {road['length']:7.1f} m  clearance {road['minBuildingClearance']:5.2f} m  {road['sourceNames']}")
+    print(f"buildings: {len(buildings)} ({dataset['preparation']['buildingsWithCentreInside']} centres inside)")
+    for j in junctions:
+        print(f"  {j['label']}: {j['ground']} m (reference {j['reference']} m)")
+    print(f"start: {dataset['start']}")
+    print(f"json: {json_path.stat().st_size} bytes")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

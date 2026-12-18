@@ -1,0 +1,21 @@
+{
+  "project": "desktop-chrome",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "throttle": "10 Mbps down/up, 100 ms latency, cache disabled",
+  "enterMsFromWalkTap": 2728,
+  "enterMsInPage": 894,
+  "detailDataBytes": 580824,
+  "transferredBytes": {
+    "/data/barrigada-detail.json": 33700,
+    "/data/barrigada-ground.bin": 548078,
+    "/assets/streetView.js": 16932
+  },
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+  "gpuMode": "software",
+  "medianFrameMs": 50.1,
+  "p90FrameMs": 116.6,
+  "frames": 48
+}

@@ -183,13 +183,21 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(dialog).toContainText('Not for navigation');
     await expect(dialog).toContainText('Neither live nor survey-grade');
     await expect(dialog).toContainText('Simulated access does not establish');
-    await expect(dialog).toContainText('trees, vegetation, surface colors, roofs, and building heights');
+    await expect(dialog).toContainText('Road widths, surface colors, roofs, and building heights are estimates');
     await expect(dialog).toContainText('cb_2023_us_state_500k');
     await expect(dialog).toContainText('GNIS Domestic Names');
     await expect(dialog).toContainText('January 1, 2026');
     await expect(dialog).toContainText('November 10, 2018');
     await expect(dialog).toContainText('Oak Ridge National Laboratory');
     await expect(dialog).toContainText('CC BY 4.0');
+
+    const references = dialog.locator('.source-item .source-links a:first-child');
+    const names = (await references.allTextContents()).map((name) => name.trim());
+    expect(new Set(names).size).toBe(5);
+    expect(names).toEqual([
+      'Census shoreline boundaries', 'USGS geographic names', 'NOAA Guam elevation survey',
+      'Census TIGERweb roads', 'USA Structures building outlines',
+    ]);
 
     // External credit links open only on deliberate activation with safe attributes
     const extLinks = dialog.locator('a[href^="https://"]');

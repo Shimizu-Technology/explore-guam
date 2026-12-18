@@ -12,6 +12,7 @@ import {
   iconSources,
 } from './ui/icons';
 import { getFocusableElements, renderSourcesModalMarkup } from './ui/sourcesModal';
+import { bindWalkEntry, mountStreetViewHost, renderWalkEntry } from './detail/entry';
 
 function renderNorthCueSvg(): string {
   return `<svg viewBox="0 0 28 28" width="24" height="24" aria-hidden="true">
@@ -157,6 +158,13 @@ export function mountExploreGuamApp(
   }
 
   function renderStage(state: MapSessionState): void {
+    if (state.streetView) {
+      disposeIslandView();
+      lastRenderedTerrainRef = null;
+      lastRenderedView = null;
+      selectionTrigger = null;
+      return;
+    }
     // Trigger 3D terrain load automatically once map geometry is ready under WebGL 2
     if (
       state.loadStatus === 'ready' &&
@@ -467,8 +475,8 @@ export function mountExploreGuamApp(
           </div>
           <p class="floating-card-body">
             ${road} climbs from ${start} past ${middle} toward ${end}.
-            ${state.graphicsStatus === 'fallback' ? 'Street view requires WebGL 2.' : ''}
           </p>
+          ${renderWalkEntry(state)}
           <details>
             <summary>Map coordinates</summary>
             <div class="target-meta-grid">
@@ -518,6 +526,7 @@ export function mountExploreGuamApp(
 
     const closeTargetBtn = panelsEl.querySelector<HTMLButtonElement>('[data-testid="close-target-btn"]');
     closeTargetBtn?.addEventListener('click', clearSelectionAndRefocus);
+    bindWalkEntry(panelsEl, controller);
 
     const retryGraphicsBtn = panelsEl.querySelector<HTMLButtonElement>(
       '[data-testid="retry-graphics-btn"]',
@@ -585,6 +594,11 @@ export function mountExploreGuamApp(
         controller.closeSources();
         return;
       }
+      if (state.streetView) {
+        event.preventDefault();
+        controller.resetView();
+        return;
+      }
       if (state.selectedTargetId) {
         event.preventDefault();
         clearSelectionAndRefocus();
@@ -614,6 +628,8 @@ export function mountExploreGuamApp(
 
   new ResizeObserver(syncScaleBarWidth).observe(stageEl);
 
+  // Release the street renderer before the island remounts on return.
+  mountStreetViewHost(root.querySelector<HTMLElement>('[data-testid="atlas-shell"]')!, controller);
   controller.subscribe(render);
   render(controller.getState());
   void controller.initialize();

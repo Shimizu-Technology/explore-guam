@@ -3,6 +3,7 @@ import type { SourceCredit } from './types';
 export const SOURCE_CREDITS: readonly SourceCredit[] = [
   {
     id: 'census-shoreline-2023',
+    linkLabel: 'Census shoreline boundaries',
     title: 'Guam Shoreline & Cocos Island Boundary',
     status: 'active',
     vintage: '2023 Cartographic Boundary (1:500,000)',
@@ -15,6 +16,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
   },
   {
     id: 'usgs-gnis',
+    linkLabel: 'USGS geographic names',
     title: 'Guam place names and coastline checks',
     status: 'active',
     vintage: 'GNIS Domestic Names, Guam · November 2, 2026',
@@ -26,6 +28,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
   },
   {
     id: 'noaa-lidar-2020',
+    linkLabel: 'NOAA Guam elevation survey',
     title: 'Guam 3D Ground Elevation & Coastal Bathymetry (NOAA 2020 DEM)',
     status: 'active',
     vintage: '2020 NOAA NGS Topobathy Lidar DEM (surveyed Jan 20 – Jul 14, 2020; published 2021)',
@@ -35,10 +38,11 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     provenance:
       'InPort 64812 (NGS_Guam_topobathy_DEM_2020_9323), 47 1 m GeoTIFF tiles in EPSG:8693 (NAD83(MA11) / UTM zone 55N) and GUVD04 vertical meters. Also defines the 500 m × 500 m Barrigada Heights sample bounds (tile 20200123_264000e_1492500n: 264000–264500 E, 1492000–1492500 N).',
     edits:
-      'Downsampled offline to a 150 m overview grid (268 × 337 samples, 0.1 m Int16 quantization, 15 m node window mean) at true 1:1 vertical scale with no exaggeration. Where the survey has gaps, the model shows water at an assumed depth. Coarse overview spacing smooths fine cliffs and predates post-2020 grading or coastal change.',
+      'Downsampled offline to a 150 m overview grid (268 × 337 samples, 0.1 m Int16 quantization, 15 m node window mean) at true 1:1 vertical scale with no exaggeration. Where the survey has gaps, the model shows water at an assumed depth. Coarse overview spacing smooths fine cliffs and predates post-2020 grading or coastal change. For street view, we resampled bare-earth tile 2020_260000e_1495000n bilinearly at 1 m spacing in the sample and 10 m across the surrounding 1.5 km, storing heights to 1 cm. The walking camera sits 1.6 m above the ground.',
   },
   {
     id: 'census-tigerweb-roads',
+    linkLabel: 'Census TIGERweb roads',
     title: 'Barrigada Heights Road Network Reference',
     status: 'active',
     vintage: 'TIGERweb Transportation · January 1, 2026 (layers 6 and 8)',
@@ -47,24 +51,25 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     sourceUrl: 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer',
     provenance:
       'Secondary roads (Layer 6, Route 16 / Army Drive) and local roads (Layer 8, N Sabana Barrigada Drive, Carinoso, Lirio Avenue).',
-    edits: 'The neighborhood description uses street names from these layers.',
+    edits: 'Street view clips both layers to the sample in EPSG:8693 and rounds to 0.1 m. Paths repeated under an alias (Rte 16 and Army Dr, Carinoso St and Ave, Asusena and Asucena Ave) are drawn once and keep every name. Route 16 keeps its two split carriageways. Road widths of 7.2 m (Route 16) and 5.6 m (local) are estimates; one unnamed road is narrowed to 4.4 m where a footprint is 2.5 m from its centreline.',
   },
   {
     id: 'usa-structures',
-    title: 'Building Footprints Reference (USA Structures)',
-    status: 'planned',
+    linkLabel: 'USA Structures building outlines',
+    title: 'Building Footprints (USA Structures)',
+    status: 'active',
     vintage: 'USA Structures · October 29, 2026 data update',
     agency: 'FEMA Geospatial Response Office & Oak Ridge National Laboratory (ORNL)',
     license: 'CC BY 4.0',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     sourceUrl: 'https://www.arcgis.com/home/item.html?id=0ec8512ad21e4bb987d7e848d14e7e24',
     provenance: 'Of 111 local outlines, 107 use imagery from July 7, 2026 and four use imagery from November 10, 2018.',
-    edits: 'The static map omits buildings. The 3D view will use simplified low-rise models.',
+    edits: 'Street view keeps only the exterior outline of the 111 footprints that intersect the sample, rounded to 0.1 m, and discards every attribute. Edge buildings keep their full outlines. Each outline becomes a plain solid sunk 0.6 m below the lowest ground under it; heights (one storey of 3.2 m, two storeys over 600 m², plus a 0.4 m parapet), wall and roof colours are estimates. The static map omits buildings.',
   },
 ];
 
 export const MODELED_FEATURES_NOTICE =
-  'The 3D island overview renders real 2020 NOAA elevations at true vertical scale, while ocean surface shading, sky/sun lighting, land colors, and the 2D fallback coastal bands are illustrative. Future neighborhood street views will also use estimated trees, vegetation, surface colors, roofs, and building heights.';
+  'The island and street views use NOAA ground elevations at true vertical scale. The blue bands around the coast are decorative. They do not show depth. Sky, light, ocean shading and land colors are illustrative. In Barrigada Heights, the roads and building outlines come from mapped data. Road widths, surface colors, roofs, and building heights are estimates. Trees and vegetation are not drawn yet.';
 
 export const DISCLAIMERS: readonly string[] = [
   'Not for navigation: never use this map or future 3D views for maritime, aviation, emergency, or land navigation.',

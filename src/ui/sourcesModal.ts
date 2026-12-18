@@ -6,7 +6,7 @@ export function renderSourcesModalMarkup(): string {
   const sourceItems = SOURCE_CREDITS.map((credit) => {
     const badgeClass =
       credit.status === 'active' ? 'source-badge--active' : 'source-badge--planned';
-    const badgeText = credit.status === 'active' ? 'Active in map' : 'Planned 3D layer';
+    const badgeText = credit.status === 'active' ? 'In use' : 'Planned 3D layer';
     const licenseLink = credit.licenseUrl
       ? `<a class="source-link" href="${escapeHtml(credit.licenseUrl)}" target="_blank" rel="noopener noreferrer">
            License (${escapeHtml(credit.license)}) ${iconExternalLink()}
@@ -24,7 +24,7 @@ export function renderSourcesModalMarkup(): string {
       <p class="source-meta"><strong>Transformations &amp; edits:</strong> ${escapeHtml(credit.edits)}</p>
       <div class="source-links">
         <a class="source-link" href="${escapeHtml(credit.sourceUrl)}" target="_blank" rel="noopener noreferrer">
-          Source reference ${iconExternalLink()}
+          ${escapeHtml(credit.linkLabel)} ${iconExternalLink()}
         </a>
         ${licenseLink}
       </div>

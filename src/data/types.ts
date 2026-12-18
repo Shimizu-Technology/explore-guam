@@ -70,6 +70,7 @@ export interface SourceCredit {
   readonly license: string;
   readonly licenseUrl?: string;
   readonly sourceUrl: string;
+  readonly linkLabel: string;
   readonly provenance: string;
   readonly edits: string;
 }
