@@ -95,7 +95,7 @@ export function mountStreetViewHost(
   layer.setAttribute('aria-label', 'Barrigada Heights street view');
   layer.innerHTML = `
     <div class="street-viewport" data-testid="street-viewport" tabindex="0"
-      aria-label="Street view of N Sabana Barrigada Drive. Use the arrow keys or W, A, S and D to move, Space or Page Up to climb when flying, and drag to look around."></div>
+      aria-label="Street view of N Sabana Barrigada Drive. Use the arrow keys or W, A, S and D to move, Space or Page Up to climb and C or Page Down to descend when flying, and drag to look around."></div>
     <header class="street-topbar">
       <div class="street-status">
         <span class="street-mode" data-testid="street-mode">${iconWalk()}<span>Walking</span></span>

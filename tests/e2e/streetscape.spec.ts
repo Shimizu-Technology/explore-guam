@@ -91,6 +91,7 @@ async function walkTo(page: Page, testInfo: TestInfo, target: readonly [number, 
     const current = await pose(page);
     if (dist(current) <= tolerance) return current;
     const before = await face(page, testInfo, target);
+    if (dist(before) <= tolerance) return before;
     const legEnd = Math.min(30, dist(before) - tolerance + 0.5);
     let closest = dist(before);
     const after = await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => {
@@ -98,9 +99,14 @@ async function walkTo(page: Page, testInfo: TestInfo, target: readonly [number, 
       // Stop at the target, after a leg, or once the walker has passed its closest approach.
       return dist(p) <= tolerance || Math.hypot(p.e - before.e, p.n - before.n) >= legEnd || dist(p) > closest + 1;
     }, 60_000);
-    // Trees, roofs and shadows never seal a street: every leg makes real progress.
+    // Crossing into the target from just outside can take less than one step.
+    // The 0.5 m steering allowance is not a minimum travel distance.
+    if (dist(after) <= tolerance) {
+      expect(dist(after)).toBeLessThan(dist(before));
+      return after;
+    }
+    // Legs still outside the target must make real progress.
     expect(Math.hypot(after.e - before.e, after.n - before.n), `stalled near ${after.e}, ${after.n}`).toBeGreaterThan(Math.min(1, legEnd / 2));
-    if (dist(after) <= tolerance) return after;
   }
   throw new Error(`Did not reach ${target.join(', ')}`);
 }

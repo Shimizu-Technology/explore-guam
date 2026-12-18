@@ -260,4 +260,13 @@ describe('Collisions, edges and reset', () => {
     expect(model.getPose().heading).toBeGreaterThanOrEqual(0);
     expect(model.getPose().heading).toBeLessThan(360);
   });
+
+  it('looks up the nearest road at an arbitrary camera pose without mutating walk position', () => {
+    const model = new WalkModel(data);
+    expect(model.nearestRoad()?.label).toBe('N Sabana Barrigada Drive');
+    const lirioMid = LIRIO.path[Math.floor(LIRIO.path.length / 2)]!;
+    expect(model.nearestRoadAt(lirioMid[0], lirioMid[1], 6)?.label).toBe('Lirio Avenue');
+    // Walk pose stays at the start street.
+    expect(model.nearestRoad()?.label).toBe('N Sabana Barrigada Drive');
+  });
 });

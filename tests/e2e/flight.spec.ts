@@ -16,6 +16,7 @@ import {
   settled,
   suffix,
   Touch,
+  waitModeSettled,
   waitReady,
 } from './walkHelpers';
 
@@ -69,10 +70,8 @@ async function flightPose(page: Page): Promise<FlightTelemetry> {
   });
 }
 
-async function waitModeSettled(page: Page, expectedMode: 'walk' | 'fly'): Promise<FlightTelemetry> {
-  const street = page.getByTestId('street-view');
-  await expect(street).toHaveAttribute('data-mode', expectedMode);
-  await expect(street).toHaveAttribute('data-transition', '', { timeout: 5_000 });
+async function settledFlightPose(page: Page, expectedMode: 'walk' | 'fly'): Promise<FlightTelemetry> {
+  await waitModeSettled(page, expectedMode);
   return flightPose(page);
 }
 
@@ -142,7 +141,7 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await captureP104(page, testInfo, 'choose-mode');
     await activate(fly, testInfo);
     await waitReady(page);
-    const start = await waitModeSettled(page, 'fly');
+    const start = await settledFlightPose(page, 'fly');
     expect(start.agl).toBeGreaterThanOrEqual(17);
     await expect(page.getByTestId('target-detail-card')).toHaveCount(0);
     await expect(page.getByTestId('walk-btn')).toHaveCount(0);
@@ -180,7 +179,7 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     const viewport = page.getByTestId('street-viewport');
     const fly = page.getByTestId('street-fly-btn');
     await activate(fly, testInfo, false);
-    const lifted = await waitModeSettled(page, 'fly');
+    const lifted = await settledFlightPose(page, 'fly');
     await expect(viewport).toBeFocused();
     await page.keyboard.down('Space');
     try {
@@ -210,9 +209,10 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await expect(page.getByTestId('sources-dialog')).toBeVisible();
     await expect(street).toHaveAttribute('data-transition', '', { timeout: 1500 });
     await expect(page.getByTestId('street-canvas')).toHaveCSS('opacity', '1');
+    const landed = await settledFlightPose(page, 'walk');
+    expect(landed.agl).toBeCloseTo(1.6, 1);
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('street-sources-btn')).toBeFocused();
-    expect((await flightPose(page)).agl).toBeCloseTo(1.6, 1);
     expect(blocked).toEqual([]);
   });
 
@@ -233,7 +233,7 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     // One-tap switch to Fly: lifts vertically with heading preserved.
     const before = await flightPose(page);
     await activate(flyBtn, testInfo);
-    const lifted = await waitModeSettled(page, 'fly');
+    const lifted = await settledFlightPose(page, 'fly');
     await expect(page.getByTestId('street-mode')).toHaveText('Flying');
     await expect(walkBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(flyBtn).toHaveAttribute('aria-pressed', 'true');
@@ -335,7 +335,7 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await expect(page.getByTestId('street-view')).toHaveAttribute('data-fade-interrupted', 'to-walk');
     await expect(page.getByTestId('sources-dialog')).toBeVisible();
     await expect(page.getByTestId('street-canvas')).toHaveCSS('opacity', '1');
-    const landed = await waitModeSettled(page, 'walk');
+    const landed = await settledFlightPose(page, 'walk');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('sources-dialog')).toBeHidden();
     await expect(page.getByTestId('street-mode')).toHaveText('Walking');
@@ -370,7 +370,7 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.limit.includes('west'), 25_000);
     const edgeFly = await flightPose(page);
     await activate(page.getByTestId('street-walk-btn'), testInfo);
-    const edgeLand = await waitModeSettled(page, 'walk');
+    const edgeLand = await settledFlightPose(page, 'walk');
     expect(edgeLand.e).toBeGreaterThanOrEqual(264000.5);
     expect(edgeLand.heading).toBeCloseTo(edgeFly.heading, 0);
     expect(edgeLand.eye - edgeLand.ground).toBeCloseTo(1.6, 1);
@@ -439,7 +439,7 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     // Reset mid-switch: start Fly, immediately click Reset -> returns cleanly to walk start.
     await activate(flyBtn, testInfo);
     await activate(resetBtn, testInfo);
-    const afterMidReset = await waitModeSettled(page, 'walk');
+    const afterMidReset = await settledFlightPose(page, 'walk');
     expect(afterMidReset.e).toBeCloseTo(START.e, 1);
     expect(afterMidReset.n).toBeCloseTo(START.n, 1);
     expect(afterMidReset.eye - afterMidReset.ground).toBeCloseTo(1.6, 1);
@@ -451,7 +451,7 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     }
     await activate(flyBtn, testInfo, false);
     await activate(flyBtn, testInfo, false);
-    const settledFly = await waitModeSettled(page, 'fly');
+    const settledFly = await settledFlightPose(page, 'fly');
     expect(settledFly.agl).toBeGreaterThan(15);
     await page.mouse.move(0, 400);
     await expect.poll(() => flyBtn.boundingBox()).toEqual(flyBoxBefore);

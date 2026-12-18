@@ -1,0 +1,302 @@
+{
+  "commit": "13fbd4ba5054e4f3b0506ff7e00aeae40eeed11e",
+  "recordedAt": "2026-12-18T08:37:41.955Z",
+  "machine": "leon-mbp-main (darwin arm64, Apple M1 Max)",
+  "node": "v22.22.0",
+  "browser": "Chromium 156.0.8078.4 (headless)",
+  "requestedGraphicsMode": "ANGLE Metal (--use-angle=metal)",
+  "blankPageRafBaseline": {
+    "medianFrameMs": 16.7,
+    "p90FrameMs": 16.7,
+    "samples": 39
+  },
+  "throttling": "10 Mbps down/up, 100 ms RTT, cold start, cache disabled",
+  "results": {
+    "desktop": {
+      "viewport": {
+        "width": 1280,
+        "height": 800
+      },
+      "inputLabel": "1280x800 desktop keyboard/pointer (headless Chromium)",
+      "overview": {
+        "coldOverviewMs": 1604,
+        "targetMs": 5000,
+        "withinTarget": true,
+        "totalBytes": 859636,
+        "totalKB": 839.5,
+        "gpu": {
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)"
+        },
+        "accelerated": true,
+        "blockedOutbound": [],
+        "consoleErrors": []
+      },
+      "coldDetailWalk": {
+        "entryMode": "walk",
+        "entryPath": "target-barrigada-heights -> walk-btn (2 taps)",
+        "enterMsFromInput": 1090,
+        "fromSelectionMs": 1131,
+        "inPageEnterMs": 1034,
+        "targetMs": 8000,
+        "withinTarget": true,
+        "detailDataBytes": 580824,
+        "transferredBytes": 633382,
+        "transferredKB": 618.5,
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+        "gpuMode": "hardware",
+        "accelerated": true,
+        "blockedOutbound": [],
+        "consoleErrors": []
+      },
+      "coldDetailFly": {
+        "entryMode": "fly",
+        "entryPath": "select-barrigada-btn -> fly-btn (2 taps)",
+        "enterMsFromInput": 1573,
+        "fromSelectionMs": 1614,
+        "inPageEnterMs": 1016,
+        "targetMs": 8000,
+        "withinTarget": true,
+        "detailDataBytes": 580824,
+        "transferredBytes": 633382,
+        "transferredKB": 618.5,
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+        "gpuMode": "hardware",
+        "accelerated": true,
+        "blockedOutbound": [],
+        "consoleErrors": []
+      },
+      "ux": {
+        "walk": {
+          "overflow": 0,
+          "visibleNavToggles": 0,
+          "islandTop": 16,
+          "viewportHeight": 800,
+          "headerToCompassGap": 16,
+          "forwardBounds": {
+            "left": 1154,
+            "top": 674,
+            "width": 52,
+            "height": 52
+          },
+          "padBounds": {
+            "left": 1096,
+            "top": 674,
+            "width": 168,
+            "height": 110
+          }
+        },
+        "fly": {
+          "forwardBounds": {
+            "left": 1154,
+            "top": 674,
+            "width": 52,
+            "height": 52
+          },
+          "padBounds": {
+            "left": 1096,
+            "top": 674,
+            "width": 168,
+            "height": 110
+          }
+        },
+        "padShiftedOnModeSwitch": false
+      },
+      "traversal30s": {
+        "durationMs": 39048,
+        "movingMs": 37932,
+        "frames": 2276,
+        "horizontalMeters": 395.7,
+        "verticalMeters": 38.6,
+        "medianFrameMs": 16.7,
+        "p90FrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+        "gpuMode": "hardware",
+        "accelerated": true,
+        "targetMedianMsWhenAccelerated": 33,
+        "withinTarget": true
+      },
+      "captures": {
+        "groundPose": {
+          "mode": "walk",
+          "transition": "",
+          "e": 264030.96,
+          "n": 1492200.64,
+          "heading": 285.1,
+          "pitch": -4,
+          "ground": 124.21,
+          "eye": 125.81,
+          "altitude": 125.81,
+          "agl": 1.6,
+          "limit": "",
+          "roadLabel": "N Sabana Barrigada Drive",
+          "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+          "gpuMode": "hardware"
+        },
+        "aerialPose": {
+          "mode": "fly",
+          "transition": "",
+          "e": 264054.14,
+          "n": 1492194.4,
+          "heading": 285.1,
+          "pitch": -42.2,
+          "ground": 125.45,
+          "eye": 162.21,
+          "altitude": 162.21,
+          "agl": 36.76,
+          "limit": "",
+          "roadLabel": "N Sabana Barrigada Drive",
+          "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+          "gpuMode": "hardware"
+        }
+      },
+      "blockedOutbound": [],
+      "consoleErrors": []
+    },
+    "mobile": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "inputLabel": "390x844 simulated touch (headless Chromium, not physical phone hardware)",
+      "overview": {
+        "coldOverviewMs": 1583,
+        "targetMs": 5000,
+        "withinTarget": true,
+        "totalBytes": 859636,
+        "totalKB": 839.5,
+        "gpu": {
+          "vendor": "Google Inc. (Apple)",
+          "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)"
+        },
+        "accelerated": true,
+        "blockedOutbound": [],
+        "consoleErrors": []
+      },
+      "coldDetailWalk": {
+        "entryMode": "walk",
+        "entryPath": "target-barrigada-heights -> walk-btn (2 taps)",
+        "enterMsFromInput": 1043,
+        "fromSelectionMs": 1098,
+        "inPageEnterMs": 981,
+        "targetMs": 8000,
+        "withinTarget": true,
+        "detailDataBytes": 580824,
+        "transferredBytes": 633382,
+        "transferredKB": 618.5,
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+        "gpuMode": "hardware",
+        "accelerated": true,
+        "blockedOutbound": [],
+        "consoleErrors": []
+      },
+      "coldDetailFly": {
+        "entryMode": "fly",
+        "entryPath": "select-barrigada-btn -> fly-btn (2 taps)",
+        "enterMsFromInput": 1558,
+        "fromSelectionMs": 1615,
+        "inPageEnterMs": 1002,
+        "targetMs": 8000,
+        "withinTarget": true,
+        "detailDataBytes": 580824,
+        "transferredBytes": 633382,
+        "transferredKB": 618.5,
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+        "gpuMode": "hardware",
+        "accelerated": true,
+        "blockedOutbound": [],
+        "consoleErrors": []
+      },
+      "ux": {
+        "walk": {
+          "overflow": 0,
+          "visibleNavToggles": 0,
+          "islandTop": 58,
+          "viewportHeight": 844,
+          "headerToCompassGap": 12,
+          "forwardBounds": {
+            "left": 201,
+            "top": 718,
+            "width": 52,
+            "height": 52
+          },
+          "padBounds": {
+            "left": 143,
+            "top": 718,
+            "width": 168,
+            "height": 110
+          }
+        },
+        "fly": {
+          "forwardBounds": {
+            "left": 201,
+            "top": 718,
+            "width": 52,
+            "height": 52
+          },
+          "padBounds": {
+            "left": 143,
+            "top": 718,
+            "width": 168,
+            "height": 110
+          }
+        },
+        "padShiftedOnModeSwitch": false
+      },
+      "traversal30s": {
+        "durationMs": 39255,
+        "movingMs": 37998,
+        "frames": 2280,
+        "horizontalMeters": 396.2,
+        "verticalMeters": 38.9,
+        "medianFrameMs": 16.7,
+        "p90FrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+        "gpuMode": "hardware",
+        "accelerated": true,
+        "targetMedianMsWhenAccelerated": 33,
+        "withinTarget": true
+      },
+      "captures": {
+        "groundPose": {
+          "mode": "walk",
+          "transition": "",
+          "e": 264030.81,
+          "n": 1492200.67,
+          "heading": 285.1,
+          "pitch": -4,
+          "ground": 124.21,
+          "eye": 125.81,
+          "altitude": 125.81,
+          "agl": 1.6,
+          "limit": "",
+          "roadLabel": "N Sabana Barrigada Drive",
+          "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+          "gpuMode": "hardware"
+        },
+        "aerialPose": {
+          "mode": "fly",
+          "transition": "",
+          "e": 264053.99,
+          "n": 1492194.43,
+          "heading": 285.1,
+          "pitch": -42.2,
+          "ground": 125.44,
+          "eye": 162.21,
+          "altitude": 162.21,
+          "agl": 36.76,
+          "limit": "",
+          "roadLabel": "N Sabana Barrigada Drive",
+          "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+          "gpuMode": "hardware"
+        }
+      },
+      "blockedOutbound": [],
+      "consoleErrors": []
+    }
+  },
+  "passed": true,
+  "failures": []
+}

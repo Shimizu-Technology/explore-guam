@@ -204,7 +204,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     hud.layer.dataset.ceiling = flight.ceiling.toFixed(1);
     hud.walkBtn.setAttribute('aria-pressed', String(mode === 'walk'));
     hud.flyBtn.setAttribute('aria-pressed', String(mode === 'fly'));
-    hud.flyBtn.setAttribute('aria-disabled', String(!!transition?.landing?.repositioned));
+    if (transition?.landing?.repositioned) hud.flyBtn.setAttribute('aria-disabled', 'true');
+    else hud.flyBtn.removeAttribute('aria-disabled');
     hud.altitude.hidden = mode !== 'fly';
     hud.modeBadge.innerHTML = mode === 'fly' ? `${iconFly()}<span>Flying</span>` : `${iconWalk()}<span>Walking</span>`;
     const fwdBtn = hud.pad.querySelector<HTMLButtonElement>('[data-move="forward"]');
@@ -266,7 +267,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     const { pose } = cameraFrame(now);
     const ground = walk.groundAt(pose.e, pose.n);
     const agl = pose.alt - ground;
-    const road = mode === 'fly' ? flight.nearestRoad() : walk.nearestRoad();
+    const roadRadius = mode === 'fly' || (transition?.kind === 'to-walk' && agl > 3) ? 12 : 6;
+    const road = walk.nearestRoadAt(pose.e, pose.n, roadRadius);
     const junction = dataset.manifest.junctions.find((j) => Math.hypot(j.e - pose.e, j.n - pose.n) < JUNCTION_RADIUS_M);
     const baseLabel = junction ? junction.label : road ? road.label : 'Between streets';
     const label = mode === 'fly'
