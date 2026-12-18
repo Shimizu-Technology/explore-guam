@@ -359,16 +359,43 @@ export function buildingsGeometry(frame: LocalOrigin, buildings: readonly Detail
   return { buildings: out.geometry(), undersides: under.geometry() };
 }
 
-const PITCH_SLOPE_MIN = Math.tan((5 * Math.PI) / 180);
-
-function decodeLabels(labels: readonly number[], size: number): Uint8Array {
-  const out = new Uint8Array(size);
+function decodeLabels(labels: readonly number[], cols: number, rows: number): Uint8Array {
+  const out = new Uint8Array(cols * rows);
   let offset = 0;
   for (let i = 0; i < labels.length; i += 2) {
     const label = labels[i]!;
     const run = labels[i + 1]!;
     out.fill(label, offset, offset + run);
     offset += run;
+  }
+  // Remove isolated 1-cell speckles (where >= 6 of 8 neighbours share a single different facet)
+  // so roof silhouettes stay crisp without moving any real facet boundary or slope.
+  if (cols >= 3 && rows >= 3) {
+    const cleaned = new Uint8Array(out);
+    const counts = new Uint8Array(16);
+    for (let r = 1; r < rows - 1; r += 1) {
+      for (let c = 1; c < cols - 1; c += 1) {
+        const cur = out[r * cols + c]!;
+        counts.fill(0);
+        let bestLabel = cur;
+        let bestCount = 0;
+        for (let dr = -1; dr <= 1; dr += 1) {
+          for (let dc = -1; dc <= 1; dc += 1) {
+            if (dr === 0 && dc === 0) continue;
+            const nb = out[(r + dr) * cols + (c + dc)]!;
+            const cnt = (counts[nb] = counts[nb]! + 1);
+            if (cnt > bestCount) {
+              bestCount = cnt;
+              bestLabel = nb;
+            }
+          }
+        }
+        if (bestLabel !== cur && bestCount >= 6) {
+          cleaned[r * cols + c] = bestLabel;
+        }
+      }
+    }
+    return cleaned;
   }
   return out;
 }
@@ -506,13 +533,11 @@ function measuredBuilding(
   const [ox, oy] = measured.origin;
   const { facets, grid } = measured;
   const { e0, n0, cell, cols, rows } = grid;
-  const labels = decodeLabels(grid.labels, cols * rows);
-  const flatColor = new Color(CORRIDOR_FLAT_ROOF);
-  const pitchedColor = new Color(CORRIDOR_PITCHED_ROOF);
-  const facetColors = facets.map(([a, bf], k) => {
-    const base = Math.hypot(a, bf) >= PITCH_SLOPE_MIN ? pitchedColor : flatColor;
-    const shade = 0.95 + 0.05 * hash(bi * 17 + k * 7 + 3);
-    return base.clone().multiplyScalar(shade);
+  const labels = decodeLabels(grid.labels, cols, rows);
+  const roofBase = new Color(measured.pitched ? CORRIDOR_PITCHED_ROOF : CORRIDOR_FLAT_ROOF);
+  const facetColors = facets.map((_facet, k) => {
+    const shade = 0.97 + 0.03 * hash(bi * 17 + k * 7 + 3);
+    return roofBase.clone().multiplyScalar(shade);
   });
   const evalFacet = (k: number, e: number, n: number): number => {
     const [a, bf, c] = facets[k]!;
