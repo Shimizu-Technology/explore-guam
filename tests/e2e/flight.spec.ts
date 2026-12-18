@@ -378,18 +378,23 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await enterStreetView(page, testInfo);
     await waitReady(page);
 
-    // Take off, climb to ~34 m above ground, turn toward Route 16 and frame the junction facing ~301°.
+    // Take off and frame the same Route 16 junction at both viewport sizes.
     await activate(page.getByTestId('street-fly-btn'), testInfo);
     await waitModeSettled(page, 'fly');
     await activate(page.locator('.pad-btn[data-move="turn-around"]'), testInfo, false);
     await expect.poll(async () => (await flightPose(page)).heading).toBeCloseTo(281.1, 0);
-    await dragLook(page, testInfo, -21, 0);
-    await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.e < 264054, 20_000);
-    await holdAltitude(page, testInfo, 'ascend', (p) => p.agl >= 34, 12_000);
-    // Look down far enough to see the turn, including on the narrow portrait screen.
-    await dragLook(page, testInfo, -69, -170);
+    // Use discrete pad steps for photographic framing. Holding until a sampled
+    // position can overshoot on a slow renderer. Other journeys exercise holds.
+    const origin = await flightPose(page);
+    const climb = page.getByTestId('fly-climb-btn');
+    const forward = page.locator('.pad-btn[data-move="forward"]');
+    for (let i = 0; i < 5; i++) await climb.press('Enter');
+    for (let i = 0; i < 4; i++) await forward.press('Enter');
+    await dragLook(page, testInfo, -90, -170);
     await expect.poll(async () => (await flightPose(page)).heading).toBeCloseTo(301, 0);
     const aerial = await flightPose(page);
+    expect(aerial.altitude - origin.altitude).toBeCloseTo(20, 1);
+    expect(Math.hypot(aerial.e - origin.e, aerial.n - origin.n)).toBeCloseTo(24, 1);
     expect(aerial.agl).toBeGreaterThan(32);
     const junction = readManifestJson().junctions.find((j) => j.id === 'route-16')!;
     const east = junction.e - aerial.e;
