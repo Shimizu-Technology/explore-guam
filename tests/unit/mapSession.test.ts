@@ -133,6 +133,22 @@ describe('MapSessionController shared selection & lifecycle', () => {
     expect(probe).toHaveBeenCalledTimes(3);
   });
 
+  it('counts only recovery attempts and starts a fresh count on a voluntary switch', () => {
+    const controller = new MapSessionController({
+      probeWebGL2: () => ({ available: true, reason: 'ok' }),
+    });
+    controller.reportGraphicsLost();
+    controller.retryGraphics();
+    expect(controller.getState().graphicsRetryCount).toBe(1);
+    controller.useStaticFallback();
+    expect(controller.getState().graphicsRetryCount).toBe(0);
+    controller.retryGraphics();
+    expect(controller.getState()).toMatchObject({
+      graphicsStatus: 'webgl2', graphicsRetryCount: 0, choseStaticMap: false,
+      statusMessage: '3D map ready.',
+    });
+  });
+
   it('cancels a standalone load, ignores its late success and lets the visitor retry', async () => {
     const pending = createDeferred<GuamMapDataset>();
     const loadMap = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(sampleDataset);

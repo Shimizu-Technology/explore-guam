@@ -237,7 +237,7 @@ export class MapSessionController {
     const statusMessage = result.available
       ? isRetry
         ? 'WebGL 2 graphics are now available.'
-        : this.state.statusMessage
+        : this.state.choseStaticMap ? '3D map ready.' : this.state.statusMessage
       : isRetry
         ? `WebGL 2 is still unavailable (checked ${retryCount} ${retryCount === 1 ? 'time' : 'times'}). Showing the static Guam atlas.`
         : 'WebGL 2 is unavailable. Showing the static Guam atlas.';
@@ -254,7 +254,7 @@ export class MapSessionController {
   }
 
   retryGraphics(): WebGL2ProbeResult {
-    return this.checkGraphics(true);
+    return this.checkGraphics(!this.state.choseStaticMap);
   }
 
   reportGraphicsLost(reason = 'Your browser lost the 3D WebGL 2 graphics context.'): void {
@@ -278,6 +278,7 @@ export class MapSessionController {
       terrainError: null,
       graphicsReason: reason,
       choseStaticMap: true,
+      graphicsRetryCount: 0,
       statusMessage: 'Showing the static Guam atlas.',
     });
   }
