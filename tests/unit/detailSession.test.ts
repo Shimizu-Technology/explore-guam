@@ -5,7 +5,7 @@ import { EmptyDetailError } from '../../src/detail/detailData';
 import { DetailSession } from '../../src/detail/detailSession';
 import type { DetailDataset } from '../../src/detail/types';
 import type { GuamMapDataset } from '../../src/data/types';
-import { MapSessionController } from '../../src/state/mapSession';
+import { isStreetEntryChoice, MapSessionController } from '../../src/state/mapSession';
 import { loadShippedDetail } from './detailFixture';
 
 const data = loadShippedDetail();
@@ -123,5 +123,22 @@ describe('Map session street view flag', () => {
     controller.enterStreetView();
     expect(controller.getState().streetView).toBe(false);
     expect(controller.getState().selectedTargetId).toBe('barrigada-heights');
+  });
+
+  it('tracks distinct entry choices (walk, walk-lirio, fly) and resets cleanly', async () => {
+    expect(isStreetEntryChoice('walk')).toBe(true);
+    expect(isStreetEntryChoice('walk-lirio')).toBe(true);
+    expect(isStreetEntryChoice('fly')).toBe(true);
+    expect(isStreetEntryChoice('unknown')).toBe(false);
+    expect(isStreetEntryChoice(null)).toBe(false);
+
+    const controller = await ready();
+    for (const entry of ['walk', 'walk-lirio', 'fly'] as const) {
+      controller.selectTarget('barrigada-heights');
+      controller.enterStreetView(entry);
+      expect(controller.getState()).toMatchObject({ streetView: true, streetEntry: entry });
+      controller.resetView();
+      expect(controller.getState()).toMatchObject({ streetView: false, streetEntry: 'walk', selectedTargetId: null });
+    }
   });
 });

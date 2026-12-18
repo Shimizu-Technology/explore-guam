@@ -1,6 +1,7 @@
 import { PerspectiveCamera } from 'three';
 import { createSharedWebGLRenderer, epsg8693ToLocal } from '../graphics/threeRenderer';
 import { rendererName } from '../graphics/webgl2';
+import type { StreetEntryChoice } from '../state/mapSession';
 import {
   FLIGHT_CLIMB_MPS,
   FLIGHT_SPEED_MPS,
@@ -17,6 +18,7 @@ import { buildStreetScene } from './streetScene';
 import type { DetailDataset } from './types';
 import {
   idleInput,
+  resolveStreetStart,
   WALK_SPEED_MPS,
   WalkModel,
   type Edge,
@@ -25,6 +27,7 @@ import {
 export type DetailMode = 'walk' | 'fly';
 
 export interface StreetHud {
+  readonly entry?: StreetEntryChoice;
   readonly software: boolean;
   readonly layer: HTMLElement;
   readonly modeBadge: HTMLElement;
@@ -152,8 +155,11 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     handle.dispose();
     throw error;
   }
-  const walk = new WalkModel(dataset);
-  const flight = new FlightModel(dataset);
+  const entry = hud.entry ?? 'walk';
+  const entryStart = resolveStreetStart(dataset, entry);
+  const walk = new WalkModel(dataset, entryStart);
+  const flight = new FlightModel(dataset, entryStart);
+  hud.layer.dataset.entry = entry;
   const { origin } = dataset.manifest;
   const frame = { originE: origin.e, originN: origin.n };
   const camera = new PerspectiveCamera(62, 1, 0.1, 3000);
@@ -640,7 +646,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       hud.modeBadge.innerHTML = `${iconWalk()}<span>Walking</span>`;
       const d = hud.layer.dataset;
       for (const key of [
-        'gpu', 'gpuMode', 'mode', 'transition', 'e', 'n', 'heading', 'pitch',
+        'entry', 'gpu', 'gpuMode', 'mode', 'transition', 'e', 'n', 'heading', 'pitch',
         'ground', 'eye', 'altitude', 'agl', 'ceiling', 'moving', 'road', 'roadLabel',
         'limit', 'repositioned', 'rendered',
       ]) delete d[key];
