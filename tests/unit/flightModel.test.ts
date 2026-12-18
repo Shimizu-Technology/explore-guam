@@ -10,7 +10,7 @@ import {
   idleFlightInput,
   sampleModeTransition,
 } from '../../src/detail/flightModel';
-import { EDGE_MARGIN_M, EYE_HEIGHT_M, pointInRing, WalkModel } from '../../src/detail/walkModel';
+import { EDGE_MARGIN_M, EYE_HEIGHT_M, pointInRing, resolveStreetStart, WalkModel } from '../../src/detail/walkModel';
 import { loadShippedDetail } from './detailFixture';
 
 const data = loadShippedDetail();
@@ -35,6 +35,42 @@ describe('FlightModel bounds, ceiling and clearances', () => {
     expect(lifted.alt).toBeGreaterThanOrEqual(walk.groundAt(before.e, before.n) + FLIGHT_LIFTOFF_AGL_M - 1e-6);
     expect(lifted.alt).toBeLessThanOrEqual(flight.ceiling);
     expect(lifted.pitch).toBeLessThan(0);
+  });
+
+  it('lifts clear of buildings from Walk Lirio and along the full road, then reaches the ceiling', () => {
+    const start = resolveStreetStart(data, 'walk-lirio');
+    expect(start.roadLabel).toBe('Lirio Avenue');
+    const walk = new WalkModel(data, start);
+    const flight = new FlightModel(data, start);
+    const road = data.manifest.roads.find(r => r.label === start.roadLabel)!;
+
+    function checkLift() {
+      const before = { ...walk.getPose(), alt: walk.eyeHeight() };
+      const lifted = flight.takeoffFrom(before);
+      expect(lifted.alt).toBeGreaterThanOrEqual(flight.minAltitudeAt(before.e, before.n).minAlt);
+      expect(lifted.alt).toBeLessThan(flight.ceiling);
+      for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+        const { pose } = sampleModeTransition(before, lifted, t);
+        expect([pose.e, pose.n]).toEqual([before.e, before.n]);
+        expect(flight.isHorizontallyClear(pose.e, pose.n, pose.alt)).toBe(true);
+      }
+      for (let i = 0; i < 60 && flight.getPose().alt < flight.ceiling; i++) {
+        flight.step({ ...idleFlightInput(), ascend: 1, run: true }, 0.25);
+      }
+      expect(flight.getPose().alt).toBe(flight.ceiling);
+    }
+
+    checkLift();
+    // Sample at most one metre apart, including beside roofs between road vertices.
+    for (let i = 1; i < road.path.length; i++) {
+      const [e, n] = road.path[i - 1]!;
+      const [x, y] = road.path[i]!;
+      const steps = Math.ceil(Math.hypot(x - e, y - n));
+      for (let j = 0; j <= steps; j++) {
+        expect(walk.teleport(e + (x - e) * j / steps, n + (y - n) * j / steps)).toBe(true);
+        checkLift();
+      }
+    }
   });
 
   it('stops ascent at the ceiling, signals the limit, and descends immediately', () => {

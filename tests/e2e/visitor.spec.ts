@@ -183,6 +183,10 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(dialog).toContainText('Not for navigation');
     await expect(dialog).toContainText('Neither live nor survey-grade');
     await expect(dialog).toContainText('Simulated access does not establish');
+    await expect(dialog).toContainText('The sun and its shadows are a fixed morning scene.');
+    await expect(dialog).toContainText('Road widths are estimates.');
+    await expect(dialog).toContainText('A fixed pattern places the trees and shrubs. Their positions are not mapped.');
+    await expect(dialog).toContainText('Roof details on four measured buildings may be more than 2 m out of place.');
     await expect(dialog).toContainText('29 roofs use measured 2020 NOAA lidar profiles (InPort 64811)');
     await expect(dialog).toContainText('4 canopy-obscured outlines keep positive low-rise estimates');
     await expect(dialog).toContainText('20200123_264000e_1492000n.copc.laz');
