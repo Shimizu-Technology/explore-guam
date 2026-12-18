@@ -240,14 +240,15 @@
   cursor: pointer;
   touch-action: none;
   -webkit-touch-callout: none;
-  transition: background-color 120ms ease;
 }
 
-.pad-btn:hover {
-  background: #ffffff;
+@media (hover: hover) {
+  .pad-btn:hover {
+    background: #ffffff;
+  }
 }
 
-.pad-btn--held,
+.pad-btn.pad-btn--held,
 .pad-btn[aria-pressed='true'] {
   background: var(--accent-coral-hover);
   border-color: var(--accent-coral);
@@ -360,8 +361,7 @@
   }
 
   .street-limit,
-  .street-progress-bar,
-  .pad-btn {
+  .street-progress-bar {
     transition: none;
   }
 }

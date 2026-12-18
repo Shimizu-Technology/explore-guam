@@ -409,6 +409,15 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     await page.reload();
     await expect(island).toBeVisible();
     await expect(street).toBeHidden();
+    expect(await page.evaluate(() => history.state?.exploreGuam)).toBeUndefined();
+    await enterStreetView(page, testInfo);
+    await waitReady(page);
+    await page.goBack();
+    await expect(island).toBeVisible();
+    await expect(street).toBeHidden();
+    await page.goForward();
+    await waitReady(page);
+    expect(await pose(page)).toEqual(before);
     expect(blocked).toEqual([]);
   });
 
@@ -445,6 +454,24 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     expect(firstLoad.some((url) => url.includes('barrigada-ground.bin'))).toBe(true);
     const forward = page.locator('.pad-btn[data-move="forward"]');
     const position = await centre(forward);
+    const touch = isTouch(testInfo) ? await Touch.on(page) : null;
+    if (touch) await touch.start(position.x, position.y);
+    else {
+      await page.mouse.move(position.x, position.y);
+      await page.mouse.down();
+    }
+    try {
+      await expect(forward).toHaveClass(/pad-btn--held/);
+      await expect(forward.locator('svg')).toHaveCSS('stroke', 'rgb(255, 255, 255)');
+      await expect(forward).toHaveCSS('background-color', 'rgb(168, 60, 29)', { timeout: 2000 });
+      await capture(page, testInfo, 'forward-held');
+    } finally {
+      if (touch) await touch.end();
+      else await page.mouse.up();
+    }
+    await expect(forward).not.toHaveClass(/pad-btn--held/);
+    await expect(forward.locator('svg')).toHaveCSS('stroke', 'rgb(20, 38, 48)');
+    await settled(page);
     for (let i = 0; i < 2; i++) {
       const before = (await pose(page)).e;
       if (isTouch(testInfo)) await page.touchscreen.tap(position.x, position.y);

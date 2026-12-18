@@ -79,6 +79,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const keys = new Set<string>();
   const padInput = idleInput();
+  const padHeld = new Map<number, { move: string; btn: HTMLElement; sampled: boolean }>();
   let padRun = false;
   let paused = false;
   let dirty = true;
@@ -151,7 +152,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       d.heading = pose.heading.toFixed(1);
       d.pitch = pose.pitch.toFixed(1);
       d.ground = ground.toFixed(2);
-      d.eye = (ground + 1.6).toFixed(2);
+      d.eye = walk.eyeHeight().toFixed(2);
       d.moving = moving ? 'true' : 'false';
       d.road = road?.id ?? '';
       d.roadLabel = label;
@@ -173,7 +174,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     keys.clear();
     Object.assign(padInput, idleInput());
     dragging = null;
-    for (const btn of hud.pad.querySelectorAll<HTMLElement>('.pad-btn--held')) btn.classList.remove('pad-btn--held');
+    for (const { btn } of padHeld.values()) btn.classList.remove('pad-btn--held');
+    padHeld.clear();
     dirty = true;
   };
 
@@ -217,12 +219,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   const onKeyUp = (event: KeyboardEvent) => {
     keys.delete(event.code);
   };
-  const onBlur = () => {
-    stopAll();
-    stopPad();
-  };
   const onVisibility = () => {
-    if (document.hidden) onBlur();
+    if (document.hidden) stopAll();
   };
 
   // Pointer and touch drag on the view to look around (no pointer lock).
@@ -249,7 +247,6 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   // On-screen pad: hold to move, a click or Enter takes one step.
   // Each held pad button remembers its pointer, so a second finger dragging to look
   // can lift without stopping the walk.
-  const padHeld = new Map<number, { move: string; btn: HTMLElement; sampled: boolean }>();
   const applyPad = () => {
     const moves = new Set([...padHeld.values()].map((h) => h.move));
     padInput.forward = (moves.has('forward') ? 1 : 0) - (moves.has('back') ? 1 : 0);
@@ -312,17 +309,11 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       if (btn.dataset.move === 'run') btn.setAttribute('aria-pressed', 'false');
     });
   }
-  const stopPad = () => {
-    padHeld.clear();
-    for (const btn of padButtons) btn.classList.remove('pad-btn--held');
-    applyPad();
-  };
-
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('keyup', onKeyUp);
   document.addEventListener('pointerup', releasePointer, true);
   document.addEventListener('pointercancel', releasePointer, true);
-  window.addEventListener('blur', onBlur);
+  window.addEventListener('blur', stopAll);
   document.addEventListener('visibilitychange', onVisibility);
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
@@ -340,7 +331,6 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   return {
     reset() {
       stopAll();
-      stopPad();
       padRun = false;
       hud.pad.querySelector('[data-move="run"]')?.setAttribute('aria-pressed', 'false');
       walk.reset();
@@ -349,23 +339,19 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     },
     setPaused(next: boolean) {
       paused = next;
-      if (next) {
-        stopAll();
-        stopPad();
-      }
+      if (next) stopAll();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       cancelAnimationFrame(raf);
       stopAll();
-      stopPad();
       resizeObserver.disconnect();
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('pointerup', releasePointer, true);
       document.removeEventListener('pointercancel', releasePointer, true);
-      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('blur', stopAll);
       document.removeEventListener('visibilitychange', onVisibility);
       for (const fn of padCleanups) fn();
       padRun = false;

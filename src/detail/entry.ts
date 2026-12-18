@@ -29,11 +29,17 @@ export function renderWalkEntry(state: MapSessionState): string {
       </button>
     </div>`;
   }
-  const checking = state.graphicsStatus === 'checking';
-  return `<div class="walk-entry walk-entry--unsupported" data-testid="walk-unsupported">
-    <p class="walk-entry-note">${checking ? 'Checking 3D graphics…' : `Street view needs 3D graphics (WebGL 2) to draw the ground, roads and buildings. ${escapeHtml(state.graphicsReason)} The map stays available.`}</p>
+  const choseMap = state.choseStaticMap;
+  let note = 'Open the 3D map to walk N Sabana.';
+  if (state.graphicsStatus === 'checking') {
+    note = 'Checking 3D graphics…';
+  } else if (!choseMap) {
+    note = `Street view needs 3D graphics (WebGL 2) to draw the ground, roads and buildings. ${state.graphicsReason} The map stays available.`;
+  }
+  return `<div class="walk-entry${choseMap ? '' : ' walk-entry--unsupported'}" data-testid="${choseMap ? 'walk-open-map' : 'walk-unsupported'}">
+    <p class="${choseMap ? 'floating-card-body' : 'walk-entry-note'}">${escapeHtml(note)}</p>
     <button type="button" class="control-btn walk-entry-btn" data-testid="walk-retry-graphics-btn">
-      ${iconRefresh()}<span>Retry graphics</span>
+      ${iconRefresh()}<span>${choseMap ? 'Open 3D map' : 'Retry graphics'}</span>
     </button>
   </div>`;
 }
@@ -297,6 +303,8 @@ export function mountStreetViewHost(
 
   // One same-document entry per visit. Never put coordinates or a pose in history.
   const isWalkEntry = () => window.history.state?.exploreGuam === 'walk';
+  // Reload always starts at the island, even when the browser retained a walk entry.
+  if (!controller.getState().streetView && isWalkEntry()) window.history.replaceState(null, '');
   const onHistoryChange = () => {
     const state = controller.getState();
     if (isWalkEntry() === state.streetView) return;
