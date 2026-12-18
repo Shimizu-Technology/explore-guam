@@ -24,9 +24,8 @@ export const FLIGHT_FAST_CLIMB_MPS = 30;
 export const FLIGHT_EDGE_MARGIN_M = EDGE_MARGIN_M;
 export const FLIGHT_SOLID_MARGIN_M = 1.5;
 export const FLIGHT_ROOF_CLEARANCE_M = 3.0;
-export const FLIGHT_ROAD_CLEARANCE_M = 4.0;
-/** Vertical clearance above off-road ground to stay clear of illustrative plantings. */
-export const FLIGHT_PLANTING_CLEARANCE_M = 10.0;
+/** One continuous floor across streets and yards, above the planned 11 m palms. */
+export const FLIGHT_GROUND_CLEARANCE_M = 13;
 /** Default vertical lift above ground when switching from Walk to Fly. */
 export const FLIGHT_LIFTOFF_AGL_M = 18.0;
 export const FLIGHT_LIFTOFF_PITCH_DEG = -18;
@@ -107,6 +106,10 @@ export const idleFlightInput = (): FlightInput => ({
   run: false,
   ascend: 0,
 });
+
+function landingPitch(pitch: number): number {
+  return Math.max(-FLIGHT_LAND_PITCH_LIMIT_DEG, Math.min(FLIGHT_LAND_PITCH_LIMIT_DEG, pitch));
+}
 
 interface FlightSolid {
   readonly ring: readonly EN[];
@@ -266,7 +269,7 @@ export class FlightModel {
   /** Minimum safe flight elevation at (e, n) above ground, illustrative plantings and roofs. */
   minAltitudeAt(e: number, n: number): { readonly minAlt: number; readonly kind: 'roof' | 'ground' } {
     const g = this.groundAt(e, n);
-    let minAlt = g + (this.roadUnder(e, n) ? FLIGHT_ROAD_CLEARANCE_M : FLIGHT_PLANTING_CLEARANCE_M);
+    let minAlt = g + FLIGHT_GROUND_CLEARANCE_M;
     let kind: 'roof' | 'ground' = 'ground';
     for (const s of this.solids) {
       if (this.touchesSolid(e, n, s)) {
@@ -419,7 +422,7 @@ export class FlightModel {
           blocked = true;
           break;
         }
-        // Ride gently above rising terrain or off-road plantings so flight stays safe.
+        // Follow rising terrain without changing the clearance at kerbs.
         const floor = this.minAltitudeAt(e, n);
         if (alt < floor.minAlt) {
           alt = floor.minAlt;
@@ -456,7 +459,7 @@ export class FlightModel {
    */
   planLanding(walk: WalkModel, fromPose: Pick<FlightPose, 'e' | 'n' | 'heading' | 'pitch'> = this.pose): LandingTarget {
     const heading = wrapHeading(fromPose.heading);
-    const pitch = Math.max(-FLIGHT_LAND_PITCH_LIMIT_DEG, Math.min(FLIGHT_LAND_PITCH_LIMIT_DEG, fromPose.pitch));
+    const pitch = landingPitch(fromPose.pitch);
     const { e, n } = fromPose;
 
     const directRoad = this.roadUnder(e, n);
@@ -540,6 +543,20 @@ export class FlightModel {
       };
     }
 
+    return this.startLanding(walk, fromPose);
+  }
+
+  /** Recheck the final placement and report the actual destination to the visitor. */
+  completeLanding(walk: WalkModel, target: LandingTarget): LandingTarget {
+    if (walk.teleport(target.e, target.n, target.heading, target.pitch)) return target;
+    const fallback = this.startLanding(walk, { ...this.pose, heading: target.heading, pitch: target.pitch });
+    walk.reset();
+    const start = walk.getPose();
+    walk.look(fallback.heading - start.heading, fallback.pitch - start.pitch);
+    return fallback;
+  }
+
+  private startLanding(walk: WalkModel, from: Pick<FlightPose, 'e' | 'n' | 'heading' | 'pitch'>): LandingTarget {
     const start = walk.getStart();
     const startGround = walk.groundAt(start.e, start.n);
     return {
@@ -547,11 +564,11 @@ export class FlightModel {
       n: start.n,
       ground: startGround,
       eye: startGround + EYE_HEIGHT_M,
-      heading,
-      pitch,
-      roadLabel: 'N Sabana Barrigada Drive',
+      heading: wrapHeading(from.heading),
+      pitch: landingPitch(from.pitch),
+      roadLabel: this.roadUnder(start.e, start.n)?.label ?? 'the starting street',
       repositioned: true,
-      distance: Math.hypot(start.e - e, start.n - n),
+      distance: Math.hypot(start.e - from.e, start.n - from.n),
       reason: 'fallback',
     };
   }

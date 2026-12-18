@@ -201,6 +201,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     hud.layer.dataset.ceiling = flight.ceiling.toFixed(1);
     hud.walkBtn.setAttribute('aria-pressed', String(mode === 'walk'));
     hud.flyBtn.setAttribute('aria-pressed', String(mode === 'fly'));
+    hud.flyBtn.setAttribute('aria-disabled', String(!!transition?.landing?.repositioned));
     hud.altitude.hidden = mode !== 'fly';
     hud.modeBadge.innerHTML = mode === 'fly' ? `${iconFly()}<span>Flying</span>` : `${iconWalk()}<span>Walking</span>`;
     const fwdBtn = hud.pad.querySelector<HTMLButtonElement>('[data-move="forward"]');
@@ -217,9 +218,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     hud.layer.dataset.repositioned = 'false';
   };
 
-  const applyLanding = (landing: LandingTarget) => {
-    const ok = walk.teleport(landing.e, landing.n, landing.heading, landing.pitch);
-    if (!ok) walk.reset();
+  const applyLanding = (target: LandingTarget) => {
+    const landing = flight.completeLanding(walk, target);
     if (landing.repositioned) {
       hud.noticeText.textContent = formatLandingNotice(landing);
       hud.notice.hidden = false;
@@ -307,24 +307,16 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
 
   const readInput = (): FlightInput => {
     const k = (...names: string[]) => names.some((n) => keys.has(n));
-    if (mode === 'fly') {
-      return {
-        forward: (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0) + padInput.forward,
-        strafe: (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0),
-        turn: (k('ArrowRight', 'KeyE') ? 1 : 0) - (k('ArrowLeft', 'KeyQ') ? 1 : 0) + padInput.turn,
-        look: (k('KeyR') ? 1 : 0) - (k('KeyF') ? 1 : 0),
-        ascend: (k('Space', 'PageUp') ? 1 : 0) - (k('KeyC', 'PageDown') ? 1 : 0) + padInput.ascend,
-        run: k('ShiftLeft', 'ShiftRight') || padRun,
-      };
-    }
+    const flying = mode === 'fly';
+    const up = k('PageUp');
+    const down = k('PageDown');
     return {
-      ...idleInput(),
       forward: (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0) + padInput.forward,
       strafe: (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0),
       turn: (k('ArrowRight', 'KeyE') ? 1 : 0) - (k('ArrowLeft', 'KeyQ') ? 1 : 0) + padInput.turn,
-      look: (k('KeyR', 'PageUp') ? 1 : 0) - (k('KeyF', 'PageDown') ? 1 : 0),
+      look: Number(k('KeyR') || (!flying && up)) - Number(k('KeyF') || (!flying && down)),
       run: k('ShiftLeft', 'ShiftRight') || padRun,
-      ascend: 0,
+      ascend: flying ? Number(k('Space') || up) - Number(k('KeyC') || down) + padInput.ascend : 0,
     };
   };
 
@@ -338,7 +330,9 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   };
 
   const setMode = (next: DetailMode) => {
-    if (disposed || paused || next === mode) return;
+    // Finish a sideways landing before allowing another lift. Reset and Island
+    // can still interrupt it, and a direct vertical switch can reverse in place.
+    if (disposed || paused || next === mode || transition?.landing?.repositioned) return;
     stopAll();
     showLimit([], Infinity);
     const now = performance.now();
@@ -389,6 +383,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
           transition = null;
           if (finished.kind === 'to-walk' && finished.landing) {
             applyLanding(finished.landing);
+            hud.flyBtn.removeAttribute('aria-disabled');
           }
           hud.layer.dataset.transition = '';
           moving = false;
@@ -627,6 +622,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       hud.altitude.hidden = true;
       hud.walkBtn.setAttribute('aria-pressed', 'true');
       hud.flyBtn.setAttribute('aria-pressed', 'false');
+      hud.flyBtn.removeAttribute('aria-disabled');
       hud.modeBadge.innerHTML = `${iconWalk()}<span>Walking</span>`;
       const d = hud.layer.dataset;
       for (const key of [

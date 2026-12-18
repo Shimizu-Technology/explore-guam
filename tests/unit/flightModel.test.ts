@@ -3,8 +3,7 @@ import {
   FLIGHT_CLIMB_MPS,
   FLIGHT_EDGE_MARGIN_M,
   FLIGHT_LIFTOFF_AGL_M,
-  FLIGHT_PLANTING_CLEARANCE_M,
-  FLIGHT_ROAD_CLEARANCE_M,
+  FLIGHT_GROUND_CLEARANCE_M,
   FLIGHT_ROOF_CLEARANCE_M,
   FLIGHT_SPEED_MPS,
   FlightModel,
@@ -93,8 +92,10 @@ describe('FlightModel bounds, ceiling and clearances', () => {
   });
 
   it('blocks horizontal entry into buildings below roof height and stops descent above roofs', () => {
-    const flight = new FlightModel(data);
-    const target = data.manifest.buildings.find((bl) => bl.centreInside && bl.area > 150)!;
+    // Give one real footprint a taller roof so its limit takes precedence over the canopy floor.
+    const footprint = data.manifest.buildings.find((bl) => bl.id === 'bldg-001')!;
+    const target = { ...footprint, top: footprint.top + 10 };
+    const flight = new FlightModel({ ...data, manifest: { ...data.manifest, buildings: [target] } });
     const ce = target.ring.reduce((s, p) => s + p[0], 0) / target.ring.length;
     const cn = target.ring.reduce((s, p) => s + p[1], 0) / target.ring.length;
 
@@ -117,18 +118,32 @@ describe('FlightModel bounds, ceiling and clearances', () => {
     expect(pointInRing(ce, cn, target.ring)).toBe(true);
   });
 
-  it('enforces planting clearance off-road and lower road clearance over streets', () => {
+  it('crosses a road edge at minimum height without a sudden climb', () => {
+    const flight = new FlightModel(data);
+    const { e, n } = data.manifest.start;
+    expect(flight.setPose(e, n, 0, 0)).toBe(true);
+    const walk = new WalkModel(data);
+    expect(flight.planLanding(walk).reason).toBe('direct');
+    for (let i = 0; i < 45; i++) {
+      const previous = flight.getPose().alt;
+      flight.step({ ...idleFlightInput(), forward: 1, ascend: -1 }, 0.01);
+      expect(Math.abs(flight.getPose().alt - previous)).toBeLessThan(0.25);
+    }
+    expect(flight.planLanding(walk).reason).toBe('off-road');
+  });
+
+  it('keeps the same terrain clearance over streets and yards', () => {
     const flight = new FlightModel(data);
     const start = data.manifest.start;
     const roadFloor = flight.minAltitudeAt(start.e, start.n);
     expect(roadFloor.kind).toBe('ground');
-    expect(roadFloor.minAlt - flight.groundAt(start.e, start.n)).toBeCloseTo(FLIGHT_ROAD_CLEARANCE_M, 4);
+    expect(roadFloor.minAlt - flight.groundAt(start.e, start.n)).toBeCloseTo(FLIGHT_GROUND_CLEARANCE_M, 4);
 
     // Pick an off-road point inside the sample clear of buildings.
     const offE = 264350;
     const offN = 1492100;
     const offFloor = flight.minAltitudeAt(offE, offN);
-    expect(offFloor.minAlt - flight.groundAt(offE, offN)).toBeGreaterThanOrEqual(FLIGHT_PLANTING_CLEARANCE_M - 1e-4);
+    expect(offFloor.minAlt - flight.groundAt(offE, offN)).toBeGreaterThanOrEqual(FLIGHT_GROUND_CLEARANCE_M - 1e-4);
   });
 });
 
@@ -171,6 +186,20 @@ describe('FlightModel safe street landing', () => {
     expect(checked).toBe(99);
   });
 
+
+  it('reports the start and preserves heading if final placement is refused', () => {
+    const walk = new WalkModel(data);
+    const flight = new FlightModel(data);
+    expect(flight.setPose(264350, 1492100, 220, 237.4, -65)).toBe(true);
+    const planned = flight.planLanding(walk);
+    const actual = flight.completeLanding(walk, { ...planned, e: 0, roadLabel: 'Unavailable' });
+    expect(actual.reason).toBe('fallback');
+    expect(actual.roadLabel).toBe(data.manifest.start.roadLabel);
+    expect(walk.getPose()).toMatchObject({ e: actual.e, n: actual.n, heading: actual.heading, pitch: actual.pitch });
+    expect(actual.heading).toBeCloseTo(237.4);
+    expect(actual.e).toBe(walk.getStart().e);
+    expect(actual.n).toBe(walk.getStart().n);
+  });
 
   it('lands vertically without repositioning when already over a clear street', () => {
     const walk = new WalkModel(data);

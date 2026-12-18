@@ -229,7 +229,20 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     expect(overRoof.eye).toBeGreaterThan(building!.top);
 
     // Tap Walk: lands on nearest safe street with heading preserved and shows explanation + Return to start.
+    // Press Fly again during the first faded frame, without relying on wall-clock sleeps.
+    await page.evaluate(() => {
+      const street = document.querySelector<HTMLElement>('[data-testid="street-view"]')!;
+      const canvas = street.querySelector('canvas')!;
+      const observer = new MutationObserver(() => {
+        if (street.dataset.transition !== 'to-walk' || !canvas.style.opacity || Number(canvas.style.opacity) >= 1) return;
+        observer.disconnect();
+        street.querySelector<HTMLButtonElement>('[data-testid="street-fly-btn"]')!.click();
+        street.dataset.fadeInterrupted = street.dataset.transition;
+      });
+      observer.observe(canvas, { attributes: true, attributeFilter: ['style'] });
+    });
     await activate(page.getByTestId('street-walk-btn'), testInfo);
+    await expect(page.getByTestId('street-view')).toHaveAttribute('data-fade-interrupted', 'to-walk');
     const landed = await waitModeSettled(page, 'walk');
     await expect(page.getByTestId('street-mode')).toHaveText('Walking');
     expect(landed.heading).toBeCloseTo(overRoof.heading, 0);
