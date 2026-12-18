@@ -11,7 +11,6 @@ import {
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
-  MeshLambertMaterial,
   Object3D,
   Scene,
   SphereGeometry,
@@ -32,16 +31,18 @@ import {
   skirtGeometry,
   terrainGeometry,
 } from './scenery/landscape';
+import { createStreetMaterials } from './scenery/materials';
 import { placeVegetation, vegetationMeshes, type Plant } from './scenery/vegetation';
 import { buildMeasuredCanopyMeshes, type CanopyTrunk } from './scenery/canopy';
 
 export { MAX_PLANT_HEIGHT_M } from './scenery/vegetation';
 
-const SKY_TOP = new Color('#5f9fcb');
-const SKY_HORIZON = new Color('#e4efe9');
-const FOG_COLOR = '#d9e7e4';
-/** Direction toward the sun: east-southeast, 52 degrees above the horizon (local x east, y up, z south). */
-const SUN_DIR = { x: 0.58, y: 0.79, z: 0.2 };
+const SKY_TOP = new Color('#4c90c4');
+const SKY_HORIZON = new Color('#e8f0eb');
+const SKY_SUN_GLOW = new Color('#fff2d6');
+const FOG_COLOR = '#dce8e4';
+/** Direction toward the sun: east-southeast, ~46 degrees above the horizon (local x east, y up, z south). */
+const SUN_DIR = { x: 0.64, y: 0.72, z: 0.26 };
 
 /** Translucent curtain along the sample boundary: the visible limit. */
 function boundaryGeometry(frame: LocalFrame, grid: HeightGrid, height: number): BufferGeometry {
@@ -86,9 +87,20 @@ function skyDome(): Mesh {
   const pos = geom.getAttribute('position');
   const colors = new Float32Array(pos.count * 3);
   const c = new Color();
+  const sunLen = Math.hypot(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z);
+  const sx = SUN_DIR.x / sunLen;
+  const sy = SUN_DIR.y / sunLen;
+  const sz = SUN_DIR.z / sunLen;
   for (let i = 0; i < pos.count; i += 1) {
-    const t = Math.max(0, pos.getY(i) / 2600);
-    c.copy(SKY_HORIZON).lerp(SKY_TOP, Math.pow(t, 0.6));
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const pz = pos.getZ(i);
+    const t = Math.max(0, py / 2600);
+    c.copy(SKY_HORIZON).lerp(SKY_TOP, Math.pow(t, 0.58));
+    // Subtle warm tropical morning scatter toward the east-southeast sun.
+    const dot = Math.max(0, (px * sx + py * sy + pz * sz) / 2600);
+    const glow = Math.pow(dot, 5) * (1 - t * 0.45) * 0.42;
+    if (glow > 0.002) c.lerp(SKY_SUN_GLOW, glow);
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
@@ -125,7 +137,8 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
   const frame: LocalFrame = { originE: manifest.origin.e, originN: manifest.origin.n };
   const scene = new Scene();
   scene.background = SKY_HORIZON.clone();
-  scene.fog = new Fog(FOG_COLOR, 240, 1150);
+  scene.fog = new Fog(FOG_COLOR, 260, 1200);
+  const streetMaterials = createStreetMaterials(lite);
   const materials: Material[] = [];
   const geometries: BufferGeometry[] = [];
   const add = (geom: BufferGeometry, mat: Material, name: string, parent: Group | Scene = scene) => {
@@ -142,11 +155,11 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
   const centreN = (b.minN + b.maxN) / 2;
   const centre = epsg8693ToLocal(centreE, centreN, sampleGrid(ground, centreE, centreN), frame);
 
-  // Warm tropical sun from the east-southeast with a cool sky fill. The shadow
-  // map covers the sample and renders once: the scene never moves.
-  scene.add(new HemisphereLight('#d7ebf7', '#56653f', 1.0));
-  scene.add(new AmbientLight('#fff8ec', 0.32));
-  const sun = new DirectionalLight('#fff0d6', 2.1);
+  // Warm tropical sun from the east-southeast with a cool sky fill and warm
+  // earth bounce. The shadow map covers the sample and renders once.
+  scene.add(new HemisphereLight('#c8e4f9', '#5a6842', 0.96));
+  scene.add(new AmbientLight('#fff6e5', 0.14));
+  const sun = new DirectionalLight('#ffefd0', 2.45);
   sun.name = 'sun';
   sun.position.set(centre[0] + SUN_DIR.x * 700, centre[1] + SUN_DIR.y * 700, centre[2] + SUN_DIR.z * 700);
   sun.target.position.set(centre[0], centre[1], centre[2]);
@@ -161,8 +174,8 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
   cam.far = 1350;
   cam.updateProjectionMatrix();
   sun.shadow.mapSize.set(lite ? 2048 : 4096, lite ? 2048 : 4096);
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = lite ? 0.5 : 0.25;
+  sun.shadow.bias = -0.00035;
+  sun.shadow.normalBias = lite ? 0.42 : 0.22;
   sun.shadow.autoUpdate = false;
   sun.shadow.needsUpdate = true;
   scene.add(sun, sun.target);
@@ -194,46 +207,63 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
     backdropHalfN: ((backdrop.rows - 1) * backdrop.step) / 2,
   });
   const measuredCanopy = manifest.canopy
-    ? buildMeasuredCanopyMeshes(frame, manifest.canopy, groundAt, lite)
+    ? buildMeasuredCanopyMeshes(frame, manifest.canopy, groundAt, lite, {
+      canopy: streetMaterials.canopy,
+      bark: streetMaterials.bark,
+    })
     : null;
   // Static contact shading: soft darkening under canopies and along wall feet.
   const spots: { e: number; n: number; r: number; k: number }[] = [];
-  for (const p of plants) if (p.inSample && p.kind !== 'shrub') spots.push({ e: p.e, n: p.n, r: p.radius * 1.1, k: 0.22 });
+  for (const p of plants) if (p.inSample && p.kind !== 'shrub') spots.push({ e: p.e, n: p.n, r: p.radius * 1.15, k: 0.26 });
   if (measuredCanopy) {
     for (const sp of measuredCanopy.shadeSpots) spots.push({ e: sp.e, n: sp.n, r: sp.r, k: sp.k });
   }
-  for (const bd of manifest.buildings) for (const [e, n] of bd.ring) spots.push({ e, n, r: 2.6, k: 0.16 });
+  for (const bd of manifest.buildings) {
+    const ring = bd.ring;
+    for (let i = 0; i < ring.length; i += 1) {
+      const [e0, n0] = ring[i]!;
+      const [e1, n1] = ring[(i + 1) % ring.length]!;
+      spots.push({ e: e0, n: n0, r: 2.8, k: 0.22 });
+      const segLen = Math.hypot(e1 - e0, n1 - n0);
+      if (segLen > 5) {
+        const steps = Math.min(6, Math.floor(segLen / 3.5));
+        for (let s = 1; s < steps; s += 1) {
+          const t = s / steps;
+          spots.push({ e: e0 + (e1 - e0) * t, n: n0 + (n1 - n0) * t, r: 2.5, k: 0.20 });
+        }
+      }
+    }
+  }
   shadeGround(groundGeom, ground, spots);
 
-  const terrain = new MeshLambertMaterial({ vertexColors: true });
-  add(backdropGeom, terrain, 'backdrop').receiveShadow = true;
-  add(groundGeom, terrain, 'ground').receiveShadow = true;
-  add(edgeStripGeometry(groundGeom, ground, backdropGeom, backdrop, hole), terrain, 'edge-strip').receiveShadow = true;
-  add(apronGeometry(frame, backdropGeom, backdrop, new Color(FOG_COLOR)), terrain, 'apron');
-  add(skirtGeometry(frame, ground, 4), new MeshLambertMaterial({ color: '#8b7a5a', side: DoubleSide }), 'skirt');
+  add(backdropGeom, streetMaterials.terrainIllustrative, 'backdrop').receiveShadow = true;
+  add(groundGeom, streetMaterials.terrainCorridor, 'ground').receiveShadow = true;
+  add(edgeStripGeometry(groundGeom, ground, backdropGeom, backdrop, hole), streetMaterials.terrainIllustrative, 'edge-strip').receiveShadow = true;
+  add(apronGeometry(frame, backdropGeom, backdrop, new Color(FOG_COLOR)), streetMaterials.terrainIllustrative, 'apron');
+  add(skirtGeometry(frame, ground, 4), streetMaterials.skirt, 'skirt');
 
   // Kerbs draw first without writing depth, so every road surface covers every
   // kerb where roads overlap at junctions and splits.
-  const curb = new MeshLambertMaterial({ color: '#cdc6b5', side: DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const asphalt = new MeshLambertMaterial({ color: '#4d5154', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const edges = add(roadSurface(frame, ground, manifest.roads, 'kerb'), curb, 'road-edges');
+  const edges = add(roadSurface(frame, ground, manifest.roads, 'kerb'), streetMaterials.kerb, 'road-edges');
   edges.renderOrder = 1;
   edges.receiveShadow = true;
-  const roads = add(roadSurface(frame, ground, manifest.roads, 'asphalt'), asphalt, 'roads');
+  const roads = add(roadSurface(frame, ground, manifest.roads, 'asphalt'), streetMaterials.asphalt, 'roads');
   roads.renderOrder = 2;
   roads.receiveShadow = true;
-  const paint = new MeshLambertMaterial({ color: '#e9e4d3', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
-  const lines = add(roadSurface(frame, ground, manifest.roads, 'paint'), paint, 'lane-lines');
+  const lines = add(roadSurface(frame, ground, manifest.roads, 'paint'), streetMaterials.paint, 'lane-lines');
   lines.renderOrder = 2;
   lines.receiveShadow = true;
 
   const lowGround = (e: number, n: number) => (inside(e, n)
     ? groundAt(e, n)
     : Math.min(sampleGrid(ground, e, n), backdropAt(e, n), sampleGrid(backdrop, e, n)) - 1.5);
-  const architecture = buildingsGeometry(frame, manifest.buildings, { groundAt: lowGround, lite });
-  const masonry = new MeshLambertMaterial({ vertexColors: true });
+  const architecture = buildingsGeometry(frame, manifest.buildings, {
+    groundAt: lowGround,
+    lite,
+    concreteFlatUv: streetMaterials.concreteFlatUv,
+  });
   for (const [geom, name] of [[architecture.buildings, 'buildings'], [architecture.undersides, 'building-undersides']] as const) {
-    const mesh = add(geom, masonry, name);
+    const mesh = add(geom, streetMaterials.buildings, name);
     mesh.renderOrder = 3;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -274,8 +304,10 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
     dispose() {
       for (const g of geometries) g.dispose();
       for (const m of new Set(materials)) m.dispose();
+      streetMaterials.dispose();
       for (const mesh of veg.meshes) mesh.dispose();
       measuredCanopy?.trunkMesh?.dispose();
+      measuredCanopy?.clusterMesh?.dispose();
       sun.shadow.dispose();
       scene.clear();
     },

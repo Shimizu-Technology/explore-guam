@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, Color } from 'three';
 import { epsg8693ToLocal, type LocalOrigin } from '../../graphics/threeRenderer';
 import type { DetailRoad, EN, HeightGrid } from '../types';
 import { drawnHeight, GROUND_STRIDE } from './landscape';
@@ -45,27 +45,79 @@ export function kerbRadius(road: DetailRoad): number {
   return half + Math.max(0, Math.min(0.5, road.minBuildingClearance - half - 0.05));
 }
 
+const ASPHALT_CROWN = new Color('#626668');
+const ASPHALT_TRACK = new Color('#515558');
+const ASPHALT_SHOULDER = new Color('#6a6963');
+const ASPHALT_GUTTER = new Color('#4c4f4d');
+const KERB_INNER = new Color('#d0c8b6');
+const KERB_OUTER = new Color('#ada690');
+const PAINT_COLOR = new Color('#ebe4d0');
+
+/** Smooth low-frequency weathering variation in [0.94, 1.06] so long roads never look repetitive. */
+function macroWeather(e: number, n: number): number {
+  const w1 = Math.sin(e * 0.085 + n * 0.052) * Math.cos(e * 0.041 - n * 0.073);
+  const w2 = Math.sin(e * 0.21 - n * 0.16) * 0.5;
+  return 1 + (w1 * 0.045 + w2 * 0.025);
+}
+
 export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonly DetailRoad[], layer: 'kerb' | 'asphalt' | 'paint'): BufferGeometry {
   const positions: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
   const step = grid.step * GROUND_STRIDE;
   const lift = { kerb: 0.05, asphalt: 0.1, paint: 0.13 }[layer];
+  const uvScale = layer === 'kerb' ? 2.4 : layer === 'asphalt' ? 3.2 : 2.0;
+  const cTmp = new Color();
 
-  function emit(poly: EN[]) {
+  function shadeVertex(e: number, n: number, edgeT: number): readonly [number, number, number] {
+    if (layer === 'paint') return [PAINT_COLOR.r, PAINT_COLOR.g, PAINT_COLOR.b];
+    const macro = macroWeather(e, n);
+    if (layer === 'kerb') {
+      const t = Math.max(0, Math.min(1, (edgeT - 0.72) / 0.28));
+      cTmp.copy(KERB_INNER).lerp(KERB_OUTER, t * t).multiplyScalar(macro);
+      return [cTmp.r, cTmp.g, cTmp.b];
+    }
+    // Asphalt: lighter sunlit crown, darker worn tire tracks, dusty warm shoulder & subtle kerb gutter shadow.
+    const t = Math.max(0, Math.min(1, edgeT));
+    if (t < 0.55) {
+      const track = Math.sin((t / 0.55) * Math.PI);
+      cTmp.copy(ASPHALT_CROWN).lerp(ASPHALT_TRACK, track * 0.75);
+    } else if (t < 0.88) {
+      const u = (t - 0.55) / 0.33;
+      cTmp.copy(ASPHALT_TRACK).lerp(ASPHALT_SHOULDER, u * 0.65);
+    } else {
+      const u = (t - 0.88) / 0.12;
+      cTmp.copy(ASPHALT_SHOULDER).lerp(ASPHALT_GUTTER, u);
+    }
+    cTmp.multiplyScalar(macro);
+    return [cTmp.r, cTmp.g, cTmp.b];
+  }
+
+  function emit(poly: EN[], edgeRatio: (e: number, n: number) => number) {
     if (poly.length < 3) return;
-    const vertices = poly.map(([e, n]) => epsg8693ToLocal(e, n, drawnHeight(grid, GROUND_STRIDE, e, n) + lift, frame));
+    const vertices = poly.map(([e, n]) => {
+      const p = epsg8693ToLocal(e, n, drawnHeight(grid, GROUND_STRIDE, e, n) + lift, frame);
+      const col = shadeVertex(e, n, edgeRatio(e, n));
+      return { p, u: p[0] / uvScale, v: p[2] / uvScale, col };
+    });
+    const v0 = vertices[0]!;
     for (let i = 2; i < vertices.length; i++) {
-      positions.push(...vertices[0]!, ...vertices[i - 1]!, ...vertices[i]!);
+      const va = vertices[i - 1]!;
+      const vb = vertices[i]!;
+      positions.push(...v0.p, ...va.p, ...vb.p);
+      uvs.push(v0.u, v0.v, va.u, va.v, vb.u, vb.v);
+      colors.push(...v0.col, ...va.col, ...vb.col);
     }
   }
 
   // The ground mesh splits each cell from southeast to northwest. Cutting
   // along that same diagonal keeps the entire surface at the intended lift.
-  function drape(poly: EN[]) {
+  function drape(poly: EN[], edgeRatio: (e: number, n: number) => number) {
     strips(poly, 1, grid.minN, step, grid.rows, (row, south) => {
       strips(row, 0, grid.minE, step, grid.cols, (cell, west) => {
         const diagonal = west + south + step;
-        emit(clip(cell, ([e, n]) => diagonal - (e + n)));
-        emit(clip(cell, ([e, n]) => e + n - diagonal));
+        emit(clip(cell, ([e, n]) => diagonal - (e + n)), edgeRatio);
+        emit(clip(cell, ([e, n]) => e + n - diagonal), edgeRatio);
       });
     });
   }
@@ -76,9 +128,12 @@ export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonl
       const [x, y] = path[i]!;
       const length = Math.hypot(x - e, y - n);
       if (!length) continue;
-      const de = (n - y) * radius / length;
-      const dn = (x - e) * radius / length;
-      drape([[e + de, n + dn], [e - de, n - dn], [x - de, y - dn], [x + de, y + dn]]);
+      const nx = (n - y) / length;
+      const ny = (x - e) / length;
+      const de = nx * radius;
+      const dn = ny * radius;
+      const edgeRatio = (pe: number, pn: number) => Math.abs((pe - e) * nx + (pn - n) * ny) / (radius || 1);
+      drape([[e + de, n + dn], [e - de, n - dn], [x - de, y - dn], [x + de, y + dn]], edgeRatio);
     }
   }
 
@@ -92,14 +147,17 @@ export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonl
     ribbon(road.path, radius);
     // Rounded joins and end caps also follow the mesh right up to the boundary.
     for (const [e, n] of road.path) {
+      const edgeRatio = (pe: number, pn: number) => Math.hypot(pe - e, pn - n) / (radius || 1);
       drape(Array.from({ length: 18 }, (_, i) => {
         const angle = i * Math.PI / 9;
         return [e + Math.cos(angle) * radius, n + Math.sin(angle) * radius];
-      }));
+      }), edgeRatio);
     }
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
+  geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
   const normals = new Float32Array(positions.length);
   for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
   geometry.setAttribute('normal', new BufferAttribute(normals, 3));
