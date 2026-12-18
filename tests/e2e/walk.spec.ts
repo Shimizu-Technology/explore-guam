@@ -146,7 +146,7 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     await expect(dialog).toContainText('CC BY 4.0');
     await expect(dialog).toContainText('Rte 16 and Army Dr');
     await expect(dialog).toContainText('Lane markings, wall finishes, windows, roof fittings and tree shapes are illustrative');
-    await expect(dialog).toContainText('tree canopy positions, heights and 20 roadside openings follow the 2020 NOAA lidar scan');
+    await expect(dialog).toContainText('the 2020 scan shows 20 roadside openings in the trees. The model shows 27.');
     if (touch) await page.getByTestId('sources-close-btn').tap();
     else await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();

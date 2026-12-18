@@ -203,12 +203,19 @@ export function buildMeasuredCanopyMeshes(
       const midPull = occ === 4 ? 0 : 0.01 + jitter * 0.08;
       const underPull = occ === 4 ? 0 : occ === 1 ? 0.48 : occ === 2 ? 0.32 : 0.13;
 
-      const te = rawE + inE * topPull * cell;
-      const tn = rawN + inN * topPull * cell;
+      // The survey stops at 30 m. Round the exposed silhouette towards
+      // the centre of the last occupied cell without inventing cover beyond it.
+      const edge = occ < 4 && pLen > 0
+        ? Math.max(0, Math.min(1, 1 + distanceToFlatCorridor(rawE, rawN, canopy.route, canopy.corridorHalfWidth) / 1.5))
+        : 0;
+      const shoulder = topPull + (0.42 - topPull) * edge;
+      const tuck = underPull + (0.44 - underPull) * edge;
+      const te = rawE + inE * shoulder * cell;
+      const tn = rawN + inN * shoulder * cell;
       const me = rawE + inE * midPull * cell;
       const mn = rawN + inN * midPull * cell;
-      const ue = rawE + inE * underPull * cell;
-      const un = rawN + inN * underPull * cell;
+      const ue = rawE + inE * tuck * cell;
+      const un = rawN + inN * tuck * cell;
 
       const gTop = groundAt(te, tn);
       const gMid = groundAt(me, mn);
@@ -217,7 +224,8 @@ export function buildMeasuredCanopyMeshes(
       // Keep every crown vertex at or below its measured adjacent cell heights.
       const undulate = (hash(cx * 73 + cy * 199) - 1) * 0.28;
       const edgeDrop = occ === 4 ? 0 : occ === 1 ? Math.min(1.4, (avgH - avgBase) * 0.42) : occ === 2 ? Math.min(0.95, (avgH - avgBase) * 0.26) : Math.min(0.45, (avgH - avgBase) * 0.12);
-      const clampedH = Math.max(minH * 0.72, minH - edgeDrop + undulate);
+      const naturalH = Math.max(minH * 0.72, minH - edgeDrop + undulate);
+      const clampedH = naturalH - edge * Math.max(0, naturalH - avgBase) * (0.28 + 0.12 * jitter);
       const baseH = Math.min(minH * 0.65, clampedH - 0.2, avgBase);
 
       topE[idx] = te;

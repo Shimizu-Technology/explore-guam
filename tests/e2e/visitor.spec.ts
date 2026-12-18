@@ -185,8 +185,8 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(dialog).toContainText('Simulated access does not establish');
     await expect(dialog).toContainText('The sun and its shadows are a fixed morning scene.');
     await expect(dialog).toContainText('Road widths are estimates.');
-    await expect(dialog).toContainText('tree canopy positions, heights and 20 roadside openings follow the 2020 NOAA lidar scan');
-    await expect(dialog).toContainText('41 of 46 measured groups rendered after clipping foliage clear of buildings, roads and junctions');
+    await expect(dialog).toContainText('the 2020 scan shows 20 roadside openings in the trees. The model shows 27.');
+    await expect(dialog).toContainText('We left out about two-thirds of the canopy samples');
     await expect(dialog).toContainText('Outside the corridor, a fixed pattern places illustrative trees and shrubs whose positions are not mapped');
     await expect(dialog).toContainText('Roof details on four measured buildings may be more than 2 m out of place.');
     await expect(dialog).toContainText('29 roofs use measured 2020 NOAA lidar profiles.');

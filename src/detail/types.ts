@@ -108,7 +108,7 @@ export interface MeasuredCanopy {
   readonly unit: number;
   /** Run-length encoded uint8 height steps `[step, run, ...]`, west to east, south to north. 0 = open. */
   readonly heights: readonly number[];
-  /** Mapped roadside canopy openings (>= 5 m along Lirio within 12 m of centreline). */
+  /** Rendered roadside canopy openings after clipping (>= 5 m along Lirio within 12 m of centreline). */
   readonly gaps: readonly MeasuredCanopyGap[];
   /** Clipping summary against mapped buildings, road kerbs and junctions. */
   readonly clipping: MeasuredCanopyClipping;

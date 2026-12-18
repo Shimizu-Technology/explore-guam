@@ -483,12 +483,19 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
       minFlightGap = Math.min(minFlightGap, flight.minAltitudeAt(ce, cn).minAlt - maxY);
     }
 
+    let edgeCells = 0, tallEdgeCells = 0;
     decoded.heights.forEach((height, i) => {
       if (!height) return;
       const e = decoded.e0 + i % decoded.cols + 0.5;
       const n = decoded.n0 + Math.floor(i / decoded.cols) + 0.5;
       expect(top[i]! - surfaceAt(view, e, n)).toBeCloseTo(height, 3);
+      if (distanceToFlatCorridor(e, n, canopy.route, canopy.corridorHalfWidth) >= -1.5) {
+        edgeCells++;
+        if (height > 6) tallEdgeCells++;
+      }
     });
+    expect(edgeCells).toBe(340);
+    expect(tallEdgeCells).toBe(125);
     for (const trunk of view.canopyTrunks) {
       const i = Math.floor(trunk.n - decoded.n0) * decoded.cols + Math.floor(trunk.e - decoded.e0);
       expect(underside[i]).toBeGreaterThan(trunk.ground);

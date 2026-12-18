@@ -180,7 +180,7 @@ function validateCanopy(canopy: unknown): string | null {
   for (const gap of c.gaps as unknown[]) {
     if (!gap || typeof gap !== 'object') return 'Malformed measured canopy gap';
     const g = gap as Record<string, unknown>;
-    if ((g.side !== 'east' && g.side !== 'west') || !isNum(g.from) || !isNum(g.to) || g.from < 0 || g.to <= g.from) {
+    if ((g.side !== 'east' && g.side !== 'west') || !isNum(g.from) || !isNum(g.to) || !Number.isInteger(g.from) || !Number.isInteger(g.to) || g.from < 0 || g.to - g.from < 5) {
       return 'Malformed measured canopy gap';
     }
   }

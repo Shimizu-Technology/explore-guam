@@ -251,6 +251,7 @@ export class FlightModel {
    */
   private buildCanopyFloor(decoded: DecodedCanopyGrid): { grid: HeightGrid; maxTop: number } {
     const { e0, n0, cell, cols, rows, heights } = decoded;
+    // validateDetailManifest requires a 1 m detail grid, so each post offset is in metres.
     const { minE: fMinE, minN: fMinN, cols: fCols, rows: fRows } = this.ground;
     const floor = new Float32Array(fCols * fRows);
     floor.fill(-Infinity);

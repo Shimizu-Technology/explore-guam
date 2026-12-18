@@ -734,6 +734,42 @@ def _rle_encode(values: bytes | bytearray) -> list[int]:
     return out
 
 
+def _canopy_gaps(grid, path, e0, n0, cols):
+    """Same 1 m stations and signed nearest-segment projection as survey_check.py."""
+    segments = []
+    length = 0.0
+    for a, b in zip(path, path[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        size = math.hypot(dx, dy)
+        if size:
+            segments.append((*a, dx, dy, size, length))
+            length += size
+    count = math.ceil(length)
+    occupied = {"east": set(), "west": set()}
+    for i, height in enumerate(grid):
+        if not height:
+            continue
+        x, y = e0 + i % cols + 0.5, n0 + i // cols + 0.5
+        best = math.inf
+        for ax, ay, dx, dy, size, start in segments:
+            t = min(1, max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+            distance = math.hypot(x - (ax + t * dx), y - (ay + t * dy))
+            if distance < best:
+                best = distance
+                station = min(count - 1, math.floor(start + t * size))
+                side = "east" if dx * (y - ay) >= dy * (x - ax) else "west"
+        if 0 < best <= 12:
+            occupied[side].add(station)
+    gaps = []
+    for side, stations in occupied.items():
+        start = 0
+        for i in sorted(stations | {count}):
+            if i - start >= 5:
+                gaps.append({"side": side, "from": start, "to": i})
+            start = i + 1
+    return gaps
+
+
 def attach_survey_canopy(
     roads: list[dict],
     buildings: list[dict],
@@ -864,10 +900,15 @@ def attach_survey_canopy(
     if raw_group_count != 46:
         raise ValueError(f"Connected component check found {raw_group_count} raw groups, expected 46")
 
-    gaps = [
-        {"side": str(g["side"]), "from": float(g["from"]), "to": float(g["to"])}
-        for g in canopy.get("gaps", [])
-    ]
+    if (cell, unit) != (1.0, 0.2):
+        raise ValueError("Canopy checks require the 1 m survey with 0.2 m height steps")
+    measured = _canopy_gaps(raw, route_path, e0, n0, cols)
+    if measured != canopy["gaps"]:
+        raise ValueError("Canopy station projection does not reproduce the surveyed gaps")
+    gaps = _canopy_gaps(kept, route_path, e0, n0, cols)
+    for gap in measured:
+        if not any(g["side"] == gap["side"] and g["from"] <= gap["from"] and g["to"] >= gap["to"] for g in gaps):
+            raise ValueError("Clipping filled a measured roadside opening")
     clipping = {
         "rawCells": raw_cells,
         "keptCells": kept_cells,
@@ -893,7 +934,8 @@ def attach_survey_canopy(
     }
     summary = {
         **clipping,
-        "gaps": len(gaps),
+        "surveyGaps": len(measured),
+        "renderedGaps": len(gaps),
         "surveySurfacesSha256": digest,
     }
     return runtime_canopy, summary

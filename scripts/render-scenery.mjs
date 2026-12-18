@@ -44,6 +44,9 @@ export const POSES = [
   { name: 'lirio-middle-aerial', e: 264400, n: 1492120, h: 42, heading: 195, pitch: -35 },
   { name: 'lirio-south-street', e: 264348, n: 1491965, heading: 192, pitch: -3 },
   { name: 'lirio-south-aerial', e: 264345, n: 1491985, h: 42, heading: 192, pitch: -35 },
+  // Look along both sides of the measured strip towards adjacent illustrative planting.
+  { name: 'lirio-edge-east', e: 264438, n: 1492132, h: 21, heading: 199, pitch: -39 },
+  { name: 'lirio-edge-west', e: 264364, n: 1492100, h: 21, heading: 199, pitch: -39 },
   { name: 'route16-split', e: 264040, n: 1492250, heading: 20, pitch: -3 },
   { name: 'aerial-sample', e: 264250, n: 1491600, h: 170, heading: 0, pitch: -28 },
   { name: 'aerial-low', e: 264150, n: 1492150, h: 45, heading: 60, pitch: -25 },
