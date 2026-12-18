@@ -1,3 +1,4 @@
+import { clipToRect, decodeLabels, smoothLabels } from '../roofGrid';
 import { BufferAttribute, BufferGeometry, Color, ShapeUtils, Vector2 } from 'three';
 import type { DetailBuilding, EN, MeasuredRoof } from '../types';
 import { epsg8693ToLocal, type LocalOrigin } from '../../graphics/threeRenderer';
@@ -359,75 +360,6 @@ export function buildingsGeometry(frame: LocalOrigin, buildings: readonly Detail
   return { buildings: out.geometry(), undersides: under.geometry() };
 }
 
-function decodeLabels(labels: readonly number[], cols: number, rows: number): Uint8Array {
-  const out = new Uint8Array(cols * rows);
-  let offset = 0;
-  for (let i = 0; i < labels.length; i += 2) {
-    const label = labels[i]!;
-    const run = labels[i + 1]!;
-    out.fill(label, offset, offset + run);
-    offset += run;
-  }
-  // Remove isolated 1-cell speckles (where >= 6 of 8 neighbours share a single different facet)
-  // so roof silhouettes stay crisp without moving any real facet boundary or slope.
-  if (cols >= 3 && rows >= 3) {
-    const cleaned = new Uint8Array(out);
-    const counts = new Uint8Array(16);
-    for (let r = 1; r < rows - 1; r += 1) {
-      for (let c = 1; c < cols - 1; c += 1) {
-        const cur = out[r * cols + c]!;
-        counts.fill(0);
-        let bestLabel = cur;
-        let bestCount = 0;
-        for (let dr = -1; dr <= 1; dr += 1) {
-          for (let dc = -1; dc <= 1; dc += 1) {
-            if (dr === 0 && dc === 0) continue;
-            const nb = out[(r + dr) * cols + (c + dc)]!;
-            const cnt = (counts[nb] = counts[nb]! + 1);
-            if (cnt > bestCount) {
-              bestCount = cnt;
-              bestLabel = nb;
-            }
-          }
-        }
-        if (bestLabel !== cur && bestCount >= 6) {
-          cleaned[r * cols + c] = bestLabel;
-        }
-      }
-    }
-    return cleaned;
-  }
-  return out;
-}
-
-/** Clips a convex 2D polygon against an axis-aligned rectangle [x0, x1] x [y0, y1]. */
-function clipConvexToRect(poly: readonly EN[], x0: number, x1: number, y0: number, y1: number): EN[] {
-  let pts: EN[] = [...poly];
-  const clipEdge = (inside: (p: EN) => boolean, intersect: (a: EN, b: EN) => EN): void => {
-    if (pts.length === 0) return;
-    const next: EN[] = [];
-    let prev = pts[pts.length - 1]!;
-    let prevIn = inside(prev);
-    for (const curr of pts) {
-      const currIn = inside(curr);
-      if (currIn) {
-        if (!prevIn) next.push(intersect(prev, curr));
-        next.push(curr);
-      } else if (prevIn) {
-        next.push(intersect(prev, curr));
-      }
-      prev = curr;
-      prevIn = currIn;
-    }
-    pts = next;
-  };
-  clipEdge((p) => p[0] >= x0, (a, b) => [x0, a[1] + ((b[1] - a[1]) * (x0 - a[0])) / (b[0] - a[0])]);
-  clipEdge((p) => p[0] <= x1, (a, b) => [x1, a[1] + ((b[1] - a[1]) * (x1 - a[0])) / (b[0] - a[0])]);
-  clipEdge((p) => p[1] >= y0, (a, b) => [a[0] + ((b[0] - a[0]) * (y0 - a[1])) / (b[1] - a[1]), y0]);
-  clipEdge((p) => p[1] <= y1, (a, b) => [a[0] + ((b[0] - a[0]) * (y1 - a[1])) / (b[1] - a[1]), y1]);
-  return pts;
-}
-
 /** Intervals of y in [yLo, yHi] along x = xLine that lie inside `ring`. */
 function clipVerticalSegmentToRing(xLine: number, yLo: number, yHi: number, ring: readonly EN[]): [number, number][] {
   const ys: number[] = [];
@@ -533,7 +465,7 @@ function measuredBuilding(
   const [ox, oy] = measured.origin;
   const { facets, grid } = measured;
   const { e0, n0, cell, cols, rows } = grid;
-  const labels = decodeLabels(grid.labels, cols, rows);
+  const labels = smoothLabels(decodeLabels(grid.labels, cols, rows), cols, rows);
   const roofBase = new Color(measured.pitched ? CORRIDOR_PITCHED_ROOF : CORRIDOR_FLAT_ROOF);
   const facetColors = facets.map((_facet, k) => {
     const shade = 0.97 + 0.03 * hash(bi * 17 + k * 7 + 3);
@@ -717,7 +649,7 @@ function measuredBuilding(
       const roofCol = facetColors[k]!;
       for (const tb of triBoxes) {
         if (tb.maxE <= x0 || tb.minE >= x1 || tb.maxN <= y0 || tb.minN >= y1) continue;
-        const clipped = clipConvexToRect(tb.pts, x0, x1, y0, y1);
+        const clipped = clipToRect(tb.pts, x0, x1, y0, y1);
         if (clipped.length < 3) continue;
         const p0 = clipped[0]!;
         const v0 = L(p0[0], p0[1], evalFacet(k, p0[0], p0[1]));

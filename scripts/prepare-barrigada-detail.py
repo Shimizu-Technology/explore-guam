@@ -2,8 +2,8 @@
 """
 Offline preparation for the Barrigada Heights street view (p1.03).
 
-Reads four public inputs that were downloaded once for preparation (see
-docs/DETAIL_DATA.md for the exact URLs and queries), checks them, and writes:
+Reads four public inputs and the verified p1.09 survey surfaces. See
+docs/DETAIL_DATA.md for the exact URLs and queries. Writes:
 
   public/data/barrigada-detail.json   roads, building solids, junctions, metadata
   public/data/barrigada-ground.bin    Uint16 ground heights (centimetres above a base)
@@ -592,7 +592,12 @@ def _measured_roof_bounds(ring: list[list[float]], origin: list[float], facets: 
 
 def attach_survey_roofs(buildings: list[dict], survey_path: pathlib.Path) -> dict:
     """Join p1.09 corridor roof surfaces by canonical ring, keeping estimates unchanged."""
-    survey = json.loads(survey_path.read_text())
+    source = survey_path.read_bytes()
+    digest = hashlib.sha256(source).hexdigest()
+    # A partial file can still have valid individual roofs. Pin the whole verified set.
+    if digest != "ed60082e5d8676e2abbd153cdb0e50e6337408e8db42f1362e2786ef7e897e60":
+        raise ValueError("Survey surfaces differ from the verified p1.09 release")
+    survey = json.loads(source)
     if survey.get("schemaVersion") != 1 or survey.get("crs") != "EPSG:8693":
         raise ValueError("Incompatible survey surfaces schema or CRS")
     roofs = survey.get("roofs")
@@ -651,7 +656,7 @@ def attach_survey_roofs(buildings: list[dict], survey_path: pathlib.Path) -> dic
         "total": len(roofs),
         "measured": measured_count,
         "estimated": estimated_count,
-        "surveySurfacesSha256": sha256(survey_path),
+        "surveySurfacesSha256": digest,
     }
 
 

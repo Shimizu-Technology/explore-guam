@@ -236,6 +236,43 @@ describe('Street data validation and bad data', () => {
     }
   });
 
+  it('matches all surveyed outlines and roof surfaces without relying on building IDs', () => {
+    const source = fs.readFileSync('evidence/p1-09/survey-surfaces.json', 'utf8');
+    const survey = JSON.parse(source) as { roofs: Array<{
+      ring: EN[]; status: 'estimate' | 'measured'; estimatedTop?: number;
+      origin?: EN; facets?: number[][]; grid?: object; pitched?: boolean;
+    }> };
+    const remaining = new Map(manifest.buildings.filter(b => b.roof).map(b => [JSON.stringify(b.ring), b]));
+    expect(remaining.size).toBe(33);
+    for (const { ring, status, estimatedTop, origin, facets, grid, pitched } of survey.roofs) {
+      const key = JSON.stringify(ring);
+      const building = remaining.get(key);
+      expect(remaining.delete(key)).toBe(true);
+      if (status === 'estimate') {
+        expect(building?.roof?.status).toBe(status);
+        expect(building?.top).toBe(estimatedTop);
+      } else {
+        expect(building?.roof).toEqual({ status, origin, facets, grid, pitched });
+      }
+    }
+    expect(remaining.size).toBe(0);
+  });
+
+  it('rejects incompatible interior roof facets even when every outline vertex is valid', () => {
+    const b = good.buildings[0]!;
+    const ring = [[0, 0], [3, 0], [3, 3], [0, 3]];
+    const grid = { e0: 0, n0: 0, cols: 3, rows: 3, cell: 1, labels: [0, 4, 1, 1, 0, 4] };
+    const manifest = (height: number) => ({
+      ...good,
+      buildings: [{ ...b, ring, base: 100, top: 105, roof: {
+        status: 'measured', origin: [0, 0], pitched: false, grid,
+        facets: [[0, 0, 105], [0, 0, height]],
+      } }],
+    });
+    expect(validateDetailManifest(manifest(104))).toBeNull();
+    for (const height of [98, 120]) expect(validateDetailManifest(manifest(height))).toMatch(/roof/i);
+  });
+
   it('rejects malformed scenery inputs before building any meshes', () => {
     for (const patch of [{ length: undefined }, { length: -1 }, { length: 1e20 }, { path: [[264150, 1492150], [264150, 1492501]] }, { class: 'unknown' }]) {
       expect(validateDetailManifest({ ...good, roads: [{ ...good.roads[0], ...patch }] })).toMatch(/road/);

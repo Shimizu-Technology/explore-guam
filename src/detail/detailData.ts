@@ -1,9 +1,11 @@
+import { clipToRect, decodeLabels, smoothLabels } from './roofGrid';
 import type {
   DetailDataset,
   DetailManifest,
   EN,
   GridSpec,
   HeightGrid,
+  RoofFacet,
 } from './types';
 
 /** Approved sample: Barrigada Heights 500 m × 750 m area (EPSG:8693). */
@@ -96,28 +98,35 @@ function validateRoof(roof: unknown, ring: readonly EN[], base: number, top: num
     total += run as number;
   }
   if (total !== cols * rows) return 'Measured roof label count does not match grid';
-  // Check evaluated height at every ring vertex stays within (base, top].
+  // A label used only inside the outline can be invisible at every ring vertex.
+  // A planar facet reaches its extrema at the vertices of its clipped region.
   const [ox, oy] = r.origin;
-  const facets = r.facets as readonly (readonly [number, number, number])[];
-  const labels = g.labels as readonly number[];
-  const labelAt = (col: number, row: number): number => {
-    let idx = row * cols + col;
-    for (let i = 0; i < labels.length; i += 2) {
-      const run = labels[i + 1]!;
-      if (idx < run) return labels[i]!;
-      idx -= run;
-    }
-    return 0;
-  };
-  for (const [e, n] of ring) {
-    const col = Math.max(0, Math.min(cols - 1, Math.floor((e - e0) / cell)));
-    const row = Math.max(0, Math.min(rows - 1, Math.floor((n - n0) / cell)));
-    const [a, b, c] = facets[labelAt(col, row)]!;
-    const h = a * (e - ox) + b * (n - oy) + c;
-    if (!Number.isFinite(h) || h <= base || h > top + 0.05) {
-      return 'Measured roof height is incompatible with building solid';
+  const facets = r.facets as readonly RoofFacet[];
+  const raw = decodeLabels(g.labels as number[], cols, rows);
+  const rendered = smoothLabels(raw, cols, rows);
+  let peak = -Infinity;
+  for (let row = 0; row < rows; row++) {
+    const y = n0 + row * cell;
+    for (let col = 0; col < cols;) {
+      const start = row * cols + col;
+      let end = col + 1;
+      while (end < cols && raw[row * cols + end] === raw[start] && rendered[row * cols + end] === rendered[start]) end++;
+      const points = clipToRect(ring, e0 + col * cell, e0 + end * cell, y, y + cell);
+      col = end;
+      if (points.length < 3) continue;
+      for (const label of new Set([raw[start]!, rendered[start]!])) {
+        const [a, b, c] = facets[label]!;
+        for (const [e, n] of points) {
+          const h = a * (e - ox) + b * (n - oy) + c;
+          if (!Number.isFinite(h) || h <= base || h > top + 0.05) {
+            return 'Measured roof height is incompatible with building solid';
+          }
+          peak = Math.max(peak, h);
+        }
+      }
     }
   }
+  if (peak < top - 0.05) return 'Measured roof peak does not match building top';
   return null;
 }
 
