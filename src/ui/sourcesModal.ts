@@ -87,7 +87,11 @@ export function renderSourcesModalMarkup(): string {
               disabled
             >
               ${iconLocalModel()}
-              <span data-testid="local-model-choose-label">Choose local model</span>
+              <span class="local-model-choose-text">
+                <span data-testid="local-model-choose-label">Choose local model</span>
+                <span class="local-model-choose-sizer" aria-hidden="true">Choose local model</span>
+                <span class="local-model-choose-sizer" aria-hidden="true">Replace local model</span>
+              </span>
             </button>
             <button
               type="button"
