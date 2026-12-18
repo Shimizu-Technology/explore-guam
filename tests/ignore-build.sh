@@ -8,7 +8,8 @@ git init -q -b fixture
 
 commit() {
   git add -A
-  git -c commit.gpgsign=false commit -qm fixture
+  git -c user.name=fixture -c user.email=fixture@example.invalid \
+    -c commit.gpgsign=false commit -qm fixture
   git rev-parse HEAD
 }
 
