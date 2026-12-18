@@ -138,6 +138,7 @@ class RenderedScores(unittest.TestCase):
         self.heights["0"][:10] = [104.0] * 10
         result = self.summary()
         self.assertEqual(result["pitchedSections"]["passing"], 5)
+        self.assertEqual(result["byThird"][0]["passing"], 1)
         self.assertFalse(result["pass"])
 
     def test_requires_one_finite_number_per_sample(self):
@@ -429,6 +430,13 @@ class SurveyFaults(unittest.TestCase):
         self.assertEqual(align["outlineShift"], [2.0, 0.0])
         self.assertTrue(align["misaligned"])
         self.assertTrue(align["pass"])
+        estimates = [r for r in analysis["roofs"] if r.status == "estimate"]
+        self.assertTrue(estimates)
+        for roof in estimates:
+            self.assertEqual(roof.estimated_top, round(sc.estimated_top(roof.ring, self.ground), 2))
+        for shift in ((sc.ALIGN_RANGE_M, 0), (0, -sc.ALIGN_RANGE_M)):
+            with self.subTest(shift=shift):
+                self.assertFalse(sc.alignment_check(analysis["roofs"], shift)["pass"])
         measured = [r for r, k in zip(analysis["roofs"], kinds) if k in ("flat", "gable")]
         self.assertTrue(all(r.status == "measured" and r.mae < 0.1 for r in measured))
 

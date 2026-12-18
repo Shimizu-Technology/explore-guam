@@ -161,7 +161,7 @@
   "fit": "sequential RANSAC planes (inlier 0.12 m, slope at most 60\u00b0, at most 6 facets) on training returns, 0.5 m facet label grid",
   "pitched": "a facet at or above 5\u00b0 holding at least 0.2 of the fitted returns",
   "pass": "median absolute vertical error at most 0.5 m on every tested roof and each pitched portion with at least 10 withheld returns, with at least two tested roofs in each third",
-  "alignment": "outline moved within \u00b13 m (step 0.25 m) to maximise planar roof returns inside, minus open-ground returns inside and planar roof returns in a 1.5 m band outside. The best common shift registers survey to outlines; above 1 m it is reported as misalignment. Pass: median per-roof residual at most 1 m and at most 0.2 of roofs beyond 2 m",
+  "alignment": "outline moved within \u00b13 m (step 0.25 m) to maximise planar roof returns inside, minus open-ground returns inside and planar roof returns in a 1.5 m band outside. The best common shift registers survey to outlines; above 1 m it is reported as misalignment. Pass: shift strictly inside the search range, median per-roof residual at most 1 m and at most 0.2 of roofs beyond 2 m",
   "datum": "median ground-return offset from the DEM within 0.15 m",
   "seam": "median ground step across the tile seam within 0.15 m and density ratio 0.5\u20132",
   "canopy": "returns at least 2.5 m above ground, away from outlines (+0.5 m) or rough / partial over them; 1 m cells with 2+ returns; groups of 6 m\u00b2 or more"
@@ -196,6 +196,7 @@
    "pass": true
   },
   "alignment": {
+   "atSearchLimit": false,
    "outlineShift": [
     1.5,
     0.0

@@ -895,7 +895,6 @@ def analyse_roof(ring, key, points, ground: Ground, route: Route, index) -> Roof
     result.align_score = alignment_surface(poly, x, y, smooth, hag < LOW_HAG_M)
 
     if status != "measured":
-        result.estimated_top = round(estimated_top(ring, ground), 2)
         return result
 
     ex, ey, ez = x[eligible], y[eligible], z[eligible]
@@ -907,7 +906,6 @@ def analyse_roof(ring, key, points, ground: Ground, route: Route, index) -> Roof
     label_grid(model, ring, ex[~held], ey[~held], ez[~held])
     if not model["facets"]:
         result.status, result.reason = "estimate", "no planar roof found"
-        result.estimated_top = round(estimated_top(ring, ground), 2)
         result.held = {"x": ex[held], "y": ey[held], "z": ez[held]}
         return result
     if model["rms"] > FIT_MAX_RMS_M or model["inlierShare"] < FIT_MIN_INLIER_SHARE:
@@ -1211,11 +1209,12 @@ def alignment_check(results: list[RoofResult], shift) -> dict:
     per = [math.hypot(*best_shift(r.align_score)) for r in measured]
     over = int(sum(1 for p in per if p > ALIGN_ROOF_FLAG_M))
     med = float(np.median(per))
-    return {"outlineShift": [shift[0], shift[1]], "outlineShiftMagnitude": round(math.hypot(*shift), 2),
+    at_limit = max(abs(v) for v in shift) >= ALIGN_RANGE_M - 1e-6
+    return {"atSearchLimit": bool(at_limit), "outlineShift": [shift[0], shift[1]], "outlineShiftMagnitude": round(math.hypot(*shift), 2),
             "misaligned": bool(math.hypot(*shift) > ALIGN_FLAG_M), "registered": bool(shift != (0.0, 0.0)),
             "residualMedian": round(med, 2), "residualP90": round(float(np.percentile(per, 90)), 2),
             "roofsOverFlag": over, "roofs": len(measured),
-            "pass": bool(med <= ALIGN_FLAG_M and over <= ALIGN_MAX_FLAGGED_SHARE * len(measured))}
+            "pass": bool(not at_limit and med <= ALIGN_FLAG_M and over <= ALIGN_MAX_FLAGGED_SHARE * len(measured))}
 
 
 # --------------------------------------------------------------------------------------
@@ -1283,6 +1282,10 @@ def analyse(points, ground: Ground, route: Route, rings, tiles=None) -> dict:
     ground_o = ground.shifted(shift[0], shift[1])
     index = GridIndex(registered["x"], registered["y"])
     results = [analyse_roof(r, ring_key(r), registered, ground_o, route, index) for r in rings]
+    # Only registered returns have moved. Estimated buildings sit on the mapped terrain.
+    for result in results:
+        if result.status == "estimate":
+            result.estimated_top = round(estimated_top(result.ring, ground), 2)
     rough_inside = _rough_or_partial(registered, ground_o, rings, index)
     canopy = analyse_canopy(registered, ground_o, route, rings, rough_inside)
     return {"roofs": results, "canopy": canopy, "frame": frame, "datum": datum, "seam": seam,
@@ -1403,7 +1406,7 @@ def surface_document(results: list[RoofResult], canopy: dict, route: Route, fram
         "keyRule": "sha256 of the canonical ring as 'e,n;e,n;...' with one decimal",
         "facetRule": "height = a * (e - origin.e) + b * (n - origin.n) + c, for the facet labelled at the containing grid cell; labels run west to east, then south to north, as [label, run] pairs",
         "frame": {"pointTileOffsetFromDem": frame["offset"], "surveyShiftFromOutlines": alignment.get("outlineShift"),
-                  "note": "Survey returns were moved into the DEM frame, then by the common outline shift into the mapped-outline frame. Positions match the mapped outlines and roads; heights are GUVD04 in the DEM frame."},
+                  "note": "Survey returns were moved into the DEM frame, then by the common outline shift into the mapped-outline frame. Heights use GUVD04 in the DEM frame. The canopy uses the outline shift. Road alignment has no independent survey check."},
         "route": {"name": "Lirio Avenue", "length": round(route.length, 1), "path": [list(p) for p in route.path],
                   "corridorHalfWidth": CORRIDOR_HALF_WIDTH_M, "corridorCaps": "flat"},
         "roofs": roofs,
@@ -1458,13 +1461,20 @@ def surface_heights(holdout: dict, surface: dict) -> dict:
 
 def evaluation_summary(scored: list[dict], digest: str) -> dict:
     """Anonymous: errors sorted by value, aggregates per third, no keys or positions."""
+    def within_limit(value):
+        return value is not None and value <= MAE_LIMIT_M
+
+    def roof_passes(row):
+        return within_limit(row["mae"]) and (row["pitchedHeldOut"] < PITCH_MIN_SECTION_RETURNS
+                                              or within_limit(row["pitchedMae"]))
+
     names = ["north", "middle", "south"]
     by_third = []
     for t in range(3):
         rows = [s for s in scored if s["third"] == t]
         maes = [s["mae"] for s in rows if s["mae"] is not None]
         by_third.append({"third": names[t], "tested": len(rows),
-                         "passing": sum(1 for m in maes if m <= MAE_LIMIT_M),
+                         "passing": sum(1 for row in rows if roof_passes(row)),
                          "pitchedTested": sum(1 for s in rows if s["pitched"]),
                          "worstMedianAbsError": round(max(maes), 3) if maes else None})
     roofs = sorted(({"medianAbsError": None if s["mae"] is None else round(s["mae"], 3),
@@ -1474,13 +1484,13 @@ def evaluation_summary(scored: list[dict], digest: str) -> dict:
                    key=lambda s: (math.inf if s["medianAbsError"] is None else s["medianAbsError"], s["heldOut"], s["pitched"]))
     # A small pitched area can fail while the flat majority has a zero median.
     pitched_sections = [s for s in scored if s["pitchedHeldOut"] >= PITCH_MIN_SECTION_RETURNS]
-    passing = sum(1 for s in pitched_sections if s["pitchedMae"] is not None and s["pitchedMae"] <= MAE_LIMIT_M)
+    passing = sum(1 for s in pitched_sections if within_limit(s["pitchedMae"]))
     complete = all(b["tested"] >= 2 and b["passing"] == b["tested"] for b in by_third)
     return {"holdoutDigest": digest, "limit": MAE_LIMIT_M, "roofs": roofs, "byThird": by_third,
             "pitchedTested": sum(1 for s in scored if s["pitched"]),
             "pitchedSections": {"roofs": len(pitched_sections), "heldOut": sum(s["pitchedHeldOut"] for s in pitched_sections),
                                 "passing": passing},
-            "pass": bool(complete and passing == len(pitched_sections))}
+            "pass": complete}
 
 
 def build_record(analysis, route: Route, inputs: dict, totals: dict, holdout: dict) -> dict:
@@ -1526,7 +1536,9 @@ def build_record(analysis, route: Route, inputs: dict, totals: dict, holdout: di
         flags.append(f"mapped outlines are {state}: roofs in the survey sit {sx:+.2f} m E, {sy:+.2f} m N of them; surfaces are registered to the outlines")
     if align.get("roofsOverFlag"):
         flags.append(f"{align['roofsOverFlag']} measured roof(s) remain over {ALIGN_ROOF_FLAG_M:g} m from their outline after registration")
-    if not align["pass"]:
+    if align.get("atSearchLimit"):
+        flags.append("outline alignment reached the search limit")
+    elif not align["pass"]:
         flags.append("outlines and roof returns remain misaligned after registration")
     for k in ("roads8", "structures"):
         if not inputs[k]["matchesPin"]:
@@ -1581,7 +1593,7 @@ def criteria() -> dict:
         "fit": f"sequential RANSAC planes (inlier {PLANE_INLIER_M:g} m, slope at most {PLANE_MAX_SLOPE_DEG:g}°, at most {PLANE_MAX_FACETS} facets) on training returns, {LABEL_CELL_M:g} m facet label grid",
         "pitched": f"a facet at or above {PITCH_MIN_DEG:g}° holding at least {PITCH_MIN_SHARE:g} of the fitted returns",
         "pass": f"median absolute vertical error at most {MAE_LIMIT_M:g} m on every tested roof and each pitched portion with at least {PITCH_MIN_SECTION_RETURNS} withheld returns, with at least two tested roofs in each third",
-        "alignment": f"outline moved within ±{ALIGN_RANGE_M:g} m (step {ALIGN_STEP_M:g} m) to maximise planar roof returns inside, minus open-ground returns inside and planar roof returns in a {ALIGN_BAND_M:g} m band outside. The best common shift registers survey to outlines; above {ALIGN_FLAG_M:g} m it is reported as misalignment. Pass: median per-roof residual at most {ALIGN_FLAG_M:g} m and at most {ALIGN_MAX_FLAGGED_SHARE:g} of roofs beyond {ALIGN_ROOF_FLAG_M:g} m",
+        "alignment": f"outline moved within ±{ALIGN_RANGE_M:g} m (step {ALIGN_STEP_M:g} m) to maximise planar roof returns inside, minus open-ground returns inside and planar roof returns in a {ALIGN_BAND_M:g} m band outside. The best common shift registers survey to outlines; above {ALIGN_FLAG_M:g} m it is reported as misalignment. Pass: shift strictly inside the search range, median per-roof residual at most {ALIGN_FLAG_M:g} m and at most {ALIGN_MAX_FLAGGED_SHARE:g} of roofs beyond {ALIGN_ROOF_FLAG_M:g} m",
         "datum": f"median ground-return offset from the DEM within {DATUM_FLAG_M:g} m",
         "seam": f"median ground step across the tile seam within {SEAM_FLAG_M:g} m and density ratio 0.5–2",
         "canopy": f"returns at least {CANOPY_MIN_HAG_M:g} m above ground, away from outlines (+{FOOTPRINT_CLEAR_M:g} m) or rough / partial over them; {CANOPY_CELL_M:g} m cells with {CANOPY_MIN_POINTS}+ returns; groups of {CANOPY_MIN_AREA_M2:g} m² or more",
