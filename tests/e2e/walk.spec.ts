@@ -164,7 +164,7 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     await enterStreetView(page, testInfo);
     await waitReady(page);
 
-    // Turn around, run downhill towards Route 16.
+    // Turn around and walk downhill towards Route 16.
     await activate(page.locator('.pad-btn[data-move="turn-around"]'), testInfo, false);
     await expect.poll(async () => (await pose(page)).heading).toBeCloseTo(281.1, 0);
     // N Sabana bends slightly to the right downhill. Aim at the surveyed junction.
@@ -181,17 +181,19 @@ test.describe('p1.03 Barrigada Heights street view', () => {
       await page.mouse.up();
     }
     await expect.poll(async () => (await pose(page)).heading).toBeCloseTo(285.7, 0);
-    if (isTouch(testInfo)) await page.locator('.pad-btn[data-move="run"]').tap();
-    else await page.keyboard.down('ShiftLeft');
     const nearJunction = await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.e < 264029);
     expect(nearJunction.ground).toBeLessThan(126);
     const atJunction = await settled(page);
     expect(atJunction.roadLabel).toBe('N Sabana and Route 16');
-    expect(atJunction.road).toBe('road-10');
+    // Either road can be nearest at the shared vertex. Measure the actual approach.
+    expect(Math.hypot(atJunction.e - 264018.4, atJunction.n - 1492208.1)).toBeLessThan(12);
+    expect(['road-10', 'road-03']).toContain(atJunction.road);
     // The same recognisable junction for later comparison with flight.
     await capture(page, testInfo, 'junction-route16-ground');
 
     // Through the junction to the west edge: the limit shows and outward motion stops.
+    if (isTouch(testInfo)) await page.locator('.pad-btn[data-move="run"]').tap();
+    else await page.keyboard.down('ShiftLeft');
     const atEdge = await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.limit.includes('west'));
     if (!isTouch(testInfo)) await page.keyboard.up('ShiftLeft');
     expect(atEdge.e).toBeLessThan(264001);
