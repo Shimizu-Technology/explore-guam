@@ -174,14 +174,17 @@ export class FlightModel {
   /** Finite practical ceiling in GUVD04 metres (250 m on Barrigada Heights). */
   readonly ceiling: number;
 
-  constructor(dataset: Pick<DetailDataset, 'ground'> & {
-    manifest: {
-      bounds: Epsg8693Bounds;
-      buildings: readonly DetailBuilding[];
-      roads: readonly DetailRoad[];
-      start: { e: number; n: number; heading: number };
-    };
-  }) {
+  constructor(
+    dataset: Pick<DetailDataset, 'ground'> & {
+      manifest: {
+        bounds: Epsg8693Bounds;
+        buildings: readonly DetailBuilding[];
+        roads: readonly DetailRoad[];
+        start: { e: number; n: number; heading: number };
+      };
+    },
+    start: { readonly e: number; readonly n: number; readonly heading: number } = dataset.manifest.start,
+  ) {
     const { manifest } = dataset;
     this.ground = dataset.ground;
     this.bounds = manifest.bounds;
@@ -211,12 +214,12 @@ export class FlightModel {
     );
     this.ceiling = Math.ceil(rawCeiling / 5) * 5;
 
-    const startGround = this.groundAt(manifest.start.e, manifest.start.n);
+    const startGround = this.groundAt(start.e, start.n);
     this.pose = {
-      e: manifest.start.e,
-      n: manifest.start.n,
+      e: start.e,
+      n: start.n,
       alt: Math.min(this.ceiling, startGround + FLIGHT_LIFTOFF_AGL_M),
-      heading: wrapHeading(manifest.start.heading),
+      heading: wrapHeading(start.heading),
       pitch: FLIGHT_LIFTOFF_PITCH_DEG,
     };
   }

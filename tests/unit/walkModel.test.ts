@@ -5,11 +5,13 @@ import {
   EYE_HEIGHT_M,
   idleInput,
   pointInRing,
+  resolveStreetStart,
   TURN_RATE_DPS,
   WalkModel,
   WALK_SPEED_MPS,
   type Edge,
 } from '../../src/detail/walkModel';
+import { FlightModel } from '../../src/detail/flightModel';
 import type { DetailRoad, EN } from '../../src/detail/types';
 import { loadShippedDetail } from './detailFixture';
 
@@ -268,5 +270,106 @@ describe('Collisions, edges and reset', () => {
     expect(model.nearestRoadAt(lirioMid[0], lirioMid[1], 6)?.label).toBe('Lirio Avenue');
     // Walk pose stays at the start street.
     expect(model.nearestRoad()?.label).toBe('N Sabana Barrigada Drive');
+  });
+});
+
+describe('Entry start resolution (Walk Lirio)', () => {
+  it('keeps the original N Sabana start for walk and fly entries', () => {
+    for (const entry of ['walk', 'fly'] as const) {
+      const start = resolveStreetStart(data, entry);
+      expect(start.e).toBe(data.manifest.start.e);
+      expect(start.n).toBe(data.manifest.start.n);
+      expect(start.heading).toBeCloseTo(data.manifest.start.heading, 4);
+    }
+  });
+
+  it('derives the Walk Lirio start at the northern junction facing south along Lirio Avenue', () => {
+    const start = resolveStreetStart(data, 'walk-lirio');
+    expect(start.e).toBeCloseTo(J_LIR[0], 2);
+    expect(start.n).toBeCloseTo(J_LIR[1], 2);
+    // Southward bearing from Lirio northern junction to the next mapped vertex.
+    const expectedHeading = ((Math.atan2(LIRIO.path[1]![0] - LIRIO.path[0]![0], LIRIO.path[1]![1] - LIRIO.path[0]![1]) * 180) / Math.PI + 360) % 360;
+    expect(start.heading).toBeCloseTo(expectedHeading, 3);
+    expect(start.heading).toBeGreaterThan(135);
+    expect(start.heading).toBeLessThan(225);
+
+    const model = new WalkModel(data, start);
+    expect(model.isFree(start.e, start.n)).toBe(true);
+    expect(model.insideWalkable(start.e, start.n)).toBe(true);
+    // Walking straight forward moves south along Lirio Avenue.
+    const step = model.step({ ...idleInput(), forward: 1 }, 2);
+    expect(step.blocked).toBe(false);
+    expect(model.getPose().n).toBeLessThan(start.n - 5);
+    expect(model.nearestRoad()?.label).toBe('Lirio Avenue');
+
+    // Reset restores the Lirio start, not N Sabana.
+    model.reset();
+    expect(model.getPose().e).toBeCloseTo(start.e, 4);
+    expect(model.getPose().n).toBeCloseTo(start.n, 4);
+    expect(model.getPose().heading).toBeCloseTo(start.heading, 4);
+  });
+
+  it('derives the same south heading when Lirio vertices are reversed or road order changes', () => {
+    const expected = resolveStreetStart(data, 'walk-lirio');
+    const reversedRoads = [...data.manifest.roads]
+      .reverse()
+      .map((r) => (r.label === 'Lirio Avenue' ? { ...r, id: 'road-99', path: [...r.path].reverse() } : r));
+    const derived = resolveStreetStart({
+      ...data,
+      manifest: { ...data.manifest, roads: reversedRoads },
+    }, 'walk-lirio');
+    expect(derived.e).toBeCloseTo(expected.e, 2);
+    expect(derived.n).toBeCloseTo(expected.n, 2);
+    expect(derived.heading).toBeCloseTo(expected.heading, 3);
+  });
+
+  it('advances south to a clear road point if a building blocks the exact junction vertex', () => {
+    const blocker = {
+      id: 'bldg-synthetic-blocker',
+      ring: [
+        [J_LIR[0] - 2, J_LIR[1] - 2],
+        [J_LIR[0] + 2, J_LIR[1] - 2],
+        [J_LIR[0] + 2, J_LIR[1] + 2],
+        [J_LIR[0] - 2, J_LIR[1] + 2],
+      ] as const,
+      base: 150,
+      top: 160,
+      storeys: 1,
+      area: 16,
+      centreInside: true,
+    };
+    const obstructed = {
+      ...data,
+      manifest: { ...data.manifest, buildings: [...data.manifest.buildings, blocker] },
+    };
+    const start = resolveStreetStart(obstructed, 'walk-lirio');
+    const model = new WalkModel(obstructed, start);
+    expect(model.isFree(start.e, start.n)).toBe(true);
+    expect(start.n).toBeLessThan(J_LIR[1] - 2);
+    expect(start.heading).toBeGreaterThan(135);
+    expect(start.heading).toBeLessThan(225);
+  });
+
+  it('uses the chosen Lirio start for FlightModel fallback landing', () => {
+    const lirioStart = resolveStreetStart(data, 'walk-lirio');
+    const walk = new WalkModel(data, lirioStart);
+    const flight = new FlightModel(data, lirioStart);
+    const landed = flight.completeLanding(walk, {
+      e: data.manifest.bounds.minE - 50,
+      n: data.manifest.bounds.minN - 50,
+      ground: 120,
+      eye: 121.6,
+      heading: 210,
+      pitch: -10,
+      roadLabel: 'Off bounds',
+      repositioned: true,
+      distance: 100,
+      reason: 'edge',
+    });
+    expect(landed.reason).toBe('fallback');
+    expect(landed.e).toBeCloseTo(lirioStart.e, 2);
+    expect(landed.n).toBeCloseTo(lirioStart.n, 2);
+    expect(walk.getPose().e).toBeCloseTo(lirioStart.e, 2);
+    expect(walk.getPose().n).toBeCloseTo(lirioStart.n, 2);
   });
 });

@@ -9,6 +9,7 @@
 
 .walk-entry--modes {
   flex-direction: row;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 

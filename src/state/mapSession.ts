@@ -4,9 +4,14 @@ import { detectWebGL2Support, type WebGL2ProbeResult } from '../graphics/webgl2'
 import { fetchLocalGuamTerrain, type GuamTerrainDataset } from '../island/terrainData';
 
 export type ActiveViewId = 'island' | 'detail';
+export type StreetEntryChoice = 'walk' | 'walk-lirio' | 'fly';
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'cancelled' | 'error';
 export type TerrainLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type GraphicsStatus = 'checking' | 'webgl2' | 'fallback';
+
+export function isStreetEntryChoice(value: unknown): value is StreetEntryChoice {
+  return value === 'walk' || value === 'walk-lirio' || value === 'fly';
+}
 
 export interface MapSessionState {
   readonly activeView: ActiveViewId;
@@ -19,8 +24,8 @@ export interface MapSessionState {
   readonly selectedTargetId: string | null;
   /** Street view of the selected target (second tap after selection). */
   readonly streetView: boolean;
-  /** Initial mode only. The active street renderer handles later switches. */
-  readonly streetEntryMode: 'walk' | 'fly';
+  /** Selected entry choice only. The active street renderer handles later mode switches. */
+  readonly streetEntry: StreetEntryChoice;
   readonly resetVersion: number;
   readonly graphicsStatus: GraphicsStatus;
   readonly softwareGraphics: boolean;
@@ -80,7 +85,7 @@ export class MapSessionController {
       terrain: null,
       selectedTargetId: null,
       streetView: false,
-      streetEntryMode: 'walk',
+      streetEntry: 'walk',
       resetVersion: 0,
       graphicsStatus: 'checking',
       softwareGraphics: false,
@@ -137,7 +142,7 @@ export class MapSessionController {
       terrainError: null,
       selectedTargetId: null,
       streetView: false,
-      streetEntryMode: 'walk',
+      streetEntry: 'walk',
       dataset: null,
       loadError: null,
       statusMessage: 'Loading Guam shoreline and coordinates…',
@@ -311,14 +316,14 @@ export class MapSessionController {
   /**
    * Opens street view for the selected target. Requires a prior selectTarget and WebGL 2.
    */
-  enterStreetView(streetEntryMode: MapSessionState['streetEntryMode'] = 'walk'): void {
+  enterStreetView(streetEntry: StreetEntryChoice = 'walk'): void {
     const { dataset, selectedTargetId, streetView, graphicsStatus } = this.state;
     if (streetView || !dataset || selectedTargetId !== dataset.pilotTarget.id || graphicsStatus !== 'webgl2') {
       return;
     }
     this.setState({
       streetView: true,
-      streetEntryMode,
+      streetEntry,
       sourcesOpen: false,
       // The street loading card owns its live status until it is dismissed.
       statusMessage: '',
@@ -333,7 +338,7 @@ export class MapSessionController {
       activeView: 'island',
       selectedTargetId: null,
       streetView: false,
-      streetEntryMode: 'walk',
+      streetEntry: 'walk',
       statusMessage: 'Returned to full Guam overview.',
     });
   }
@@ -343,7 +348,7 @@ export class MapSessionController {
       activeView: 'island',
       selectedTargetId: null,
       streetView: false,
-      streetEntryMode: 'walk',
+      streetEntry: 'walk',
       resetVersion: this.state.resetVersion + 1,
       statusMessage: 'Returned to full Guam overview.',
     });

@@ -95,6 +95,7 @@ export function validateDetailManifest(payload: unknown): string | null {
     if (!road || typeof road !== 'object') return 'Malformed road';
     const r = road as Record<string, unknown>;
     if (typeof r.id !== 'string' || typeof r.label !== 'string' || !isNum(r.width) || r.width <= 0
+      || !Array.isArray(r.sourceNames) || !r.sourceNames.every((name) => typeof name === 'string')
       || (r.class !== 'local' && r.class !== 'secondary') || !isNum(r.length) || r.length <= 0
       || !isNum(r.minBuildingClearance) || r.minBuildingClearance <= r.width / 2
       || !Array.isArray(r.path) || r.path.length < 2 || !r.path.every(isEN)) {

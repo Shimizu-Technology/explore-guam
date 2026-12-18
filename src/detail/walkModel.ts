@@ -1,6 +1,7 @@
 import type { Epsg8693Bounds } from '../data/types';
+import type { StreetEntryChoice } from '../state/mapSession';
 import { sampleGrid } from './detailData';
-import type { DetailBuilding, DetailDataset, DetailRoad, EN, HeightGrid } from './types';
+import type { DetailBuilding, DetailDataset, DetailJunction, DetailRoad, DetailStart, EN, HeightGrid } from './types';
 
 export const EYE_HEIGHT_M = 1.6;
 export const WALKER_RADIUS_M = 0.35;
@@ -85,6 +86,134 @@ export function distanceToPath(e: number, n: number, path: readonly EN[]): numbe
   return best;
 }
 
+function headingBetween(from: EN, to: EN): number {
+  return wrapHeading((Math.atan2(to[0] - from[0], to[1] - from[1]) * 180) / Math.PI);
+}
+
+/**
+ * Resolves the walking start pose for the chosen entry.
+ * Walk N Sabana and Fly overhead use the original manifest start.
+ * Walk Lirio starts at the mapped northern N Sabana / Lirio Avenue junction,
+ * facing south along the mapped Lirio Avenue centerline on clear road.
+ */
+export function resolveStreetStart(
+  dataset: Pick<DetailDataset, 'ground'> & {
+    manifest: {
+      bounds: Epsg8693Bounds;
+      buildings: readonly DetailBuilding[];
+      roads: readonly DetailRoad[];
+      junctions?: readonly DetailJunction[];
+      start: DetailStart;
+    };
+  },
+  entry: StreetEntryChoice = 'walk',
+): DetailStart {
+  const { manifest } = dataset;
+  const fallback: DetailStart = {
+    roadLabel: manifest.start.roadLabel,
+    e: manifest.start.e,
+    n: manifest.start.n,
+    heading: wrapHeading(manifest.start.heading),
+  };
+  if (entry !== 'walk-lirio') return fallback;
+
+  const junctions = manifest.junctions ?? [];
+  const junction =
+    junctions.find((j) => j.id === 'lirio') ??
+    junctions.find((j) => /lirio/i.test(j.label) && /n\s*sabana/i.test(j.label)) ??
+    junctions.find((j) => /lirio/i.test(j.label));
+
+  const lirioRoads = manifest.roads.filter(
+    (r) => (/lirio/i.test(r.label) || r.sourceNames.some((n) => /lirio/i.test(n))) && r.path.length >= 2,
+  );
+  if (lirioRoads.length === 0) return fallback;
+
+  const lirioRoad = junction
+    ? lirioRoads.reduce((best, r) =>
+      distanceToPath(junction.e, junction.n, r.path) < distanceToPath(junction.e, junction.n, best.path) ? r : best,
+    )
+    : lirioRoads.reduce((best, r) => {
+      const maxN = (pts: readonly EN[]) => Math.max(...pts.map((p) => p[1]));
+      return maxN(r.path) > maxN(best.path) ? r : best;
+    });
+
+  const path = lirioRoad.path;
+  let anchorIdx = 0;
+  if (junction) {
+    let bestDist = Infinity;
+    for (let i = 0; i < path.length; i += 1) {
+      const d = Math.hypot(path[i]![0] - junction.e, path[i]![1] - junction.n);
+      if (d < bestDist) {
+        bestDist = d;
+        anchorIdx = i;
+      }
+    }
+  } else {
+    anchorIdx = path[0]![1] >= path[path.length - 1]![1] ? 0 : path.length - 1;
+  }
+
+  const anchor = path[anchorIdx]!;
+  const nextInDirection = (step: 1 | -1): EN | null => {
+    let fallbackVertex: EN | null = null;
+    for (let i = anchorIdx + step; i >= 0 && i < path.length; i += step) {
+      const v = path[i]!;
+      const dist = Math.hypot(v[0] - anchor[0], v[1] - anchor[1]);
+      if (dist > 1e-3 && !fallbackVertex) fallbackVertex = v;
+      if (dist >= 0.5) return v;
+    }
+    return fallbackVertex;
+  };
+
+  const fwd = nextInDirection(1);
+  const bwd = nextInDirection(-1);
+  let step: 1 | -1 = 1;
+  let target: EN | null = null;
+  if (fwd && bwd) {
+    const fwdSouth = anchor[1] - fwd[1];
+    const bwdSouth = anchor[1] - bwd[1];
+    if (bwdSouth > fwdSouth) {
+      step = -1;
+      target = bwd;
+    } else {
+      step = 1;
+      target = fwd;
+    }
+  } else if (fwd) {
+    step = 1;
+    target = fwd;
+  } else if (bwd) {
+    step = -1;
+    target = bwd;
+  }
+  if (!target) return fallback;
+
+  const startE = junction ? junction.e : anchor[0];
+  const startN = junction ? junction.n : anchor[1];
+  const heading = headingBetween([startE, startN], target);
+  const probe = new WalkModel(dataset, fallback);
+  if (probe.insideWalkable(startE, startN) && probe.isFree(startE, startN)) {
+    return { roadLabel: lirioRoad.label, e: startE, n: startN, heading };
+  }
+
+  // Defensive fallback if the junction vertex is ever obstructed: advance south along the centerline.
+  for (let i = anchorIdx; i + step >= 0 && i + step < path.length; i += step) {
+    const a = path[i]!;
+    const b = path[i + step]!;
+    const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (segLen < 1e-3) continue;
+    const segHeading = headingBetween(a, b);
+    const samples = Math.max(1, Math.ceil(segLen));
+    for (let k = 1; k <= samples; k += 1) {
+      const ce = a[0] + ((b[0] - a[0]) * k) / samples;
+      const cn = a[1] + ((b[1] - a[1]) * k) / samples;
+      if (probe.insideWalkable(ce, cn) && probe.isFree(ce, cn)) {
+        return { roadLabel: lirioRoad.label, e: ce, n: cn, heading: segHeading };
+      }
+    }
+  }
+  return fallback;
+}
+
 /**
  * Walking on the true-scale ground with building collisions and a hard sample edge.
  * Positions are EPSG:8693 metres; the scene converts them to local coordinates.
@@ -97,9 +226,12 @@ export class WalkModel {
   readonly bounds: Epsg8693Bounds;
   private readonly roads: readonly DetailRoad[];
 
-  constructor(dataset: Pick<DetailDataset, 'ground'> & {
-    manifest: { bounds: Epsg8693Bounds; buildings: readonly DetailBuilding[]; roads: readonly DetailRoad[]; start: { e: number; n: number; heading: number } };
-  }) {
+  constructor(
+    dataset: Pick<DetailDataset, 'ground'> & {
+      manifest: { bounds: Epsg8693Bounds; buildings: readonly DetailBuilding[]; roads: readonly DetailRoad[]; start: { e: number; n: number; heading: number } };
+    },
+    start: { readonly e: number; readonly n: number; readonly heading: number } = dataset.manifest.start,
+  ) {
     const { manifest } = dataset;
     this.ground = dataset.ground;
     this.bounds = manifest.bounds;
@@ -109,7 +241,7 @@ export class WalkModel {
       const ns = b.ring.map((p) => p[1]);
       return { ring: b.ring, minE: Math.min(...es), maxE: Math.max(...es), minN: Math.min(...ns), maxN: Math.max(...ns) };
     });
-    this.start = { e: manifest.start.e, n: manifest.start.n, heading: wrapHeading(manifest.start.heading), pitch: -4 };
+    this.start = { e: start.e, n: start.n, heading: wrapHeading(start.heading), pitch: -4 };
     this.pose = this.start;
   }
 

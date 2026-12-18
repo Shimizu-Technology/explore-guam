@@ -1,5 +1,10 @@
 import './detail.css';
-import type { MapSessionController, MapSessionState } from '../state/mapSession';
+import {
+  isStreetEntryChoice,
+  type MapSessionController,
+  type MapSessionState,
+  type StreetEntryChoice,
+} from '../state/mapSession';
 import { iconAlert, iconRefresh, iconResetView, iconSources } from '../ui/icons';
 import { escapeHtml } from '../ui/escapeHtml';
 import { DetailSession } from './detailSession';
@@ -31,13 +36,16 @@ export function renderWalkEntry(state: MapSessionState): string {
       <button type="button" class="control-btn control-btn--primary walk-entry-btn" data-testid="walk-btn">
         ${iconWalk()}<span>Walk N Sabana</span>
       </button>
+      <button type="button" class="control-btn walk-entry-btn" data-testid="walk-lirio-btn">
+        ${iconWalk()}<span>Walk Lirio</span>
+      </button>
       <button type="button" class="control-btn walk-entry-btn" data-testid="fly-btn">
         ${iconFly()}<span>Fly overhead</span>
       </button>
     </div>`;
   }
   const choseMap = state.choseStaticMap;
-  let note = 'Open the 3D map to walk N Sabana.';
+  let note = 'Open the 3D map to walk or fly in Barrigada Heights.';
   if (state.graphicsStatus === 'checking') {
     note = 'Checking 3D graphics…';
   } else if (!choseMap) {
@@ -53,7 +61,10 @@ export function renderWalkEntry(state: MapSessionState): string {
 
 export function bindWalkEntry(container: HTMLElement, controller: MapSessionController): void {
   container.querySelector<HTMLButtonElement>('[data-testid="walk-btn"]')?.addEventListener('click', () => {
-    controller.enterStreetView();
+    controller.enterStreetView('walk');
+  });
+  container.querySelector<HTMLButtonElement>('[data-testid="walk-lirio-btn"]')?.addEventListener('click', () => {
+    controller.enterStreetView('walk-lirio');
   });
   container.querySelector<HTMLButtonElement>('[data-testid="fly-btn"]')?.addEventListener('click', () => {
     controller.enterStreetView('fly');
@@ -282,8 +293,15 @@ export function mountStreetViewHost(
       return;
     }
     if (generation !== importGeneration || !controller.getState().streetView) return;
+    const entry = controller.getState().streetEntry;
+    const streetName = entry === 'walk-lirio' ? 'Lirio Avenue' : 'N Sabana Barrigada Drive';
+    viewport.setAttribute(
+      'aria-label',
+      `Street view of ${streetName}. Use the arrow keys or W, A, S and D to move, Space or Page Up to climb and C or Page Down to descend when flying, and drag to look around.`,
+    );
     try {
       view = mod.createStreetView(viewport, dataset, {
+        entry,
         layer,
         software: controller.getState().softwareGraphics,
         modeBadge: q('street-mode'),
@@ -314,7 +332,7 @@ export function mountStreetViewHost(
     layer.dataset.enterMs = String(Math.round(performance.now() - enterStarted));
     layer.dataset.detailBytes = String(dataset.bytes);
     if (layer.contains(document.activeElement) || document.activeElement === document.body) viewport.focus();
-    view.setMode(controller.getState().streetEntryMode);
+    view.setMode(entry === 'fly' ? 'fly' : 'walk');
     view.setPaused(controller.getState().sourcesOpen);
   }
 
@@ -358,13 +376,14 @@ export function mountStreetViewHost(
   };
 
   // One same-document entry per visit. Never put coordinates or a pose in history.
-  const isStreetEntry = () => {
-    const mode = window.history.state?.exploreGuam;
-    return mode === 'walk' || mode === 'fly';
+  const readHistoryEntry = (): StreetEntryChoice | null => {
+    const entry = window.history.state?.exploreGuam;
+    return isStreetEntryChoice(entry) ? entry : null;
   };
+  const isStreetEntry = () => readHistoryEntry() !== null;
   // Reload always starts at the island, even when the browser retained a walk entry.
   if (!controller.getState().streetView && isStreetEntry()) window.history.replaceState(null, '');
-  const pushStreetEntry = () => window.history.pushState({ exploreGuam: controller.getState().streetEntryMode }, '');
+  const pushStreetEntry = () => window.history.pushState({ exploreGuam: controller.getState().streetEntry }, '');
   let returningToIsland = false;
   const onHistoryChange = () => {
     const state = controller.getState();
@@ -374,13 +393,14 @@ export function mountStreetViewHost(
       if (state.streetView && !isStreetEntry()) pushStreetEntry();
       return;
     }
-    if (isStreetEntry() === state.streetView) return;
+    const historyEntry = readHistoryEntry();
+    if ((historyEntry !== null) === state.streetView) return;
     if (state.sourcesOpen) controller.closeSources();
-    if (!isStreetEntry()) {
+    if (!historyEntry) {
       goIsland();
     } else if (state.dataset && state.graphicsStatus === 'webgl2') {
       controller.selectTarget(state.dataset.pilotTarget.id);
-      controller.enterStreetView(window.history.state.exploreGuam);
+      controller.enterStreetView(historyEntry);
     }
   };
   window.addEventListener('popstate', onHistoryChange);
