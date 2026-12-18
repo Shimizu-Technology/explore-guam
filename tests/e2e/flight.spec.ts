@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { pointInRing } from '../../src/detail/walkModel';
+import { readManifestJson } from '../unit/detailFixture';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import {
   activate,
@@ -213,16 +215,18 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await enterStreetView(page, testInfo);
     await waitReady(page);
 
-    // Take off, turn north-northeast off N Sabana over the roadside buildings, then land.
+    // Three short drags also fit the phone viewport. Aim up the long axis of the roof.
     await activate(page.getByTestId('street-fly-btn'), testInfo);
     await waitModeSettled(page, 'fly');
-
-    // Drag to face roughly north (~15°) and fly 25+ m north off N Sabana over buildings/yards.
-    await dragLook(page, testInfo, 380, -35);
+    for (let i = 0; i < 3; i++) await dragLook(page, testInfo, 150, -10);
+    await settled(page);
     const aimed = await flightPose(page);
-    await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.n > START.n + 26, 20_000);
+    await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.n > START.n + 36, 20_000);
+    await settled(page);
     const overRoof = await flightPose(page);
-    expect(overRoof.n).toBeGreaterThan(START.n + 25);
+    const building = readManifestJson().buildings.find((b) => pointInRing(overRoof.e, overRoof.n, b.ring));
+    expect(building?.id).toBe('bldg-014');
+    expect(overRoof.eye).toBeGreaterThan(building!.top);
 
     // Tap Walk: lands on nearest safe street with heading preserved and shows explanation + Return to start.
     await activate(page.getByTestId('street-walk-btn'), testInfo);
@@ -235,7 +239,9 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
 
     const notice = page.getByTestId('street-notice');
     await expect(notice).toBeVisible();
+    await expect(notice).toContainText('from a rooftop');
     await expect(notice).toContainText('keeping your heading');
+    await expect(page.getByTestId('street-canvas')).toHaveCSS('opacity', '1');
     const fallbackBtn = page.getByTestId('street-fallback-start-btn');
     await expect(fallbackBtn).toBeVisible();
     const fbBox = (await fallbackBtn.boundingBox())!;

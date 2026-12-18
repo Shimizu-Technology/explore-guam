@@ -6,6 +6,8 @@ import {
   FLIGHT_SPEED_MPS,
   FlightModel,
   idleFlightInput,
+  sampleModeTransition,
+  type FlightPose,
   type FlightInput,
   type FlightLimit,
   type LandingTarget,
@@ -17,7 +19,6 @@ import {
   idleInput,
   WALK_SPEED_MPS,
   WalkModel,
-  wrapHeading,
   type Edge,
 } from './walkModel';
 
@@ -51,18 +52,10 @@ export interface StreetViewModule {
   createStreetView(viewport: HTMLElement, dataset: DetailDataset, hud: StreetHud): StreetViewHandle;
 }
 
-interface CameraPose {
-  readonly e: number;
-  readonly n: number;
-  readonly alt: number;
-  readonly heading: number;
-  readonly pitch: number;
-}
-
 interface ModeTransition {
   readonly kind: 'to-fly' | 'to-walk';
-  readonly from: CameraPose;
-  readonly to: CameraPose;
+  readonly from: FlightPose;
+  readonly to: FlightPose;
   readonly startedAt: number;
   readonly durationMs: number;
   readonly landing?: LandingTarget;
@@ -90,16 +83,6 @@ function capture(el: Element, pointerId: number): void {
 function compassWord(heading: number): string {
   const words = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
   return words[Math.round(heading / 45) % 8]!;
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-function lerpHeading(from: number, to: number, t: number): number {
-  let diff = ((to - from + 540) % 360) - 180;
-  if (diff < -180) diff += 360;
-  return wrapHeading(from + diff * t);
 }
 
 function isEdge(limit: FlightLimit): limit is Edge {
@@ -204,23 +187,12 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   resizeObserver.observe(viewport);
   resize();
 
-  const currentCameraPose = (now: number): CameraPose => {
+  const cameraFrame = (now: number) => {
     if (transition) {
-      const rawT = transition.durationMs > 0 ? Math.min(1, Math.max(0, (now - transition.startedAt) / transition.durationMs)) : 1;
-      const k = 1 - Math.pow(1 - rawT, 3);
-      return {
-        e: lerp(transition.from.e, transition.to.e, k),
-        n: lerp(transition.from.n, transition.to.n, k),
-        alt: lerp(transition.from.alt, transition.to.alt, k),
-        heading: lerpHeading(transition.from.heading, transition.to.heading, k),
-        pitch: lerp(transition.from.pitch, transition.to.pitch, k),
-      };
+      return sampleModeTransition(transition.from, transition.to, (now - transition.startedAt) / transition.durationMs);
     }
-    if (mode === 'fly') {
-      return flight.getPose();
-    }
-    const p = walk.getPose();
-    return { e: p.e, n: p.n, alt: walk.eyeHeight(), heading: p.heading, pitch: p.pitch };
+    const pose = mode === 'fly' ? flight.getPose() : { ...walk.getPose(), alt: walk.eyeHeight() };
+    return { pose, opacity: 1 };
   };
 
   const syncModeUi = () => {
@@ -258,7 +230,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   };
 
   const syncCamera = (now: number) => {
-    const pose = currentCameraPose(now);
+    const { pose, opacity } = cameraFrame(now);
+    canvas.style.opacity = opacity === 1 ? '' : String(opacity);
     const [x, y, z] = epsg8693ToLocal(pose.e, pose.n, pose.alt, frame);
     camera.position.set(x, y, z);
     camera.rotation.set((pose.pitch * Math.PI) / 180, (-pose.heading * Math.PI) / 180, 0);
@@ -286,7 +259,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   const needle = hud.compass.querySelector<SVGGElement>('.street-compass-needle');
   let wasMoving = false;
   const syncHud = (moving: boolean, now: number) => {
-    const pose = currentCameraPose(now);
+    const { pose } = cameraFrame(now);
     const ground = walk.groundAt(pose.e, pose.n);
     const agl = pose.alt - ground;
     const road = mode === 'fly' ? flight.nearestRoad() : walk.nearestRoad();
@@ -369,7 +342,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     stopAll();
     showLimit([], Infinity);
     const now = performance.now();
-    const from = currentCameraPose(now);
+    const from = cameraFrame(now).pose;
     if (next === 'fly') {
       dismissNotice();
       const target = flight.takeoffFrom(

@@ -9,6 +9,7 @@ import {
   FLIGHT_SPEED_MPS,
   FlightModel,
   idleFlightInput,
+  sampleModeTransition,
 } from '../../src/detail/flightModel';
 import { EDGE_MARGIN_M, EYE_HEIGHT_M, pointInRing, WalkModel } from '../../src/detail/walkModel';
 import { loadShippedDetail } from './detailFixture';
@@ -132,6 +133,45 @@ describe('FlightModel bounds, ceiling and clearances', () => {
 });
 
 describe('FlightModel safe street landing', () => {
+  it('keeps the camera on the vertical path for a direct descent', () => {
+    const flight = new FlightModel(data);
+    const walk = new WalkModel(data);
+    const from = flight.takeoffFrom(walk.getPose());
+    const landing = flight.planLanding(walk);
+    const to = { ...landing, alt: landing.eye };
+    const { pose, opacity } = sampleModeTransition(from, to, 0.5);
+    expect(opacity).toBe(1);
+    expect(pose.e).toBe(from.e);
+    expect(pose.n).toBe(from.n);
+    expect(pose.alt).toBeGreaterThan(to.alt);
+    expect(pose.alt).toBeLessThan(from.alt);
+  });
+
+  it('never interpolates through buildings when landing from the shipped roofs', () => {
+    const flight = new FlightModel(data);
+    const walk = new WalkModel(data);
+    let checked = 0;
+    for (const { ring } of data.manifest.buildings) {
+      const e = ring.reduce((sum, p) => sum + p[0], 0) / ring.length;
+      const n = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
+      if (!pointInRing(e, n, ring) || !flight.setPose(e, n, 0, 307, -35)) continue;
+      const from = flight.getPose();
+      const landing = flight.planLanding(walk);
+      const to = { ...landing, alt: landing.eye };
+      expect(landing.reason).toBe('building');
+      expect(walk.isFree(to.e, to.n)).toBe(true);
+      expect(to.heading).toBe(from.heading);
+      for (const t of [0, 0.25, 0.49, 0.5, 0.51, 0.75, 1]) {
+        const frame = sampleModeTransition(from, to, t);
+        expect(frame.pose).toBe(t < 0.5 ? from : to);
+        expect(frame.opacity).toBeCloseTo(Math.abs(1 - 2 * t));
+      }
+      checked++;
+    }
+    expect(checked).toBe(99);
+  });
+
+
   it('lands vertically without repositioning when already over a clear street', () => {
     const walk = new WalkModel(data);
     const flight = new FlightModel(data);

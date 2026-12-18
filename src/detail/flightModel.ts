@@ -52,6 +52,27 @@ export interface FlightPose {
   readonly pitch: number;
 }
 
+/**
+ * Lift or descend vertically. A sideways landing can cross roofs and hills,
+ * so fade between the two safe endpoints instead of flying through them.
+ * Both modes preserve heading.
+ */
+export function sampleModeTransition(from: FlightPose, to: FlightPose, progress: number) {
+  const t = Math.max(0, Math.min(1, progress));
+  if (from.e !== to.e || from.n !== to.n) {
+    return { pose: t < 0.5 ? from : to, opacity: Math.abs(2 * t - 1) };
+  }
+  const k = 1 - Math.pow(1 - t, 3);
+  return {
+    pose: {
+      ...from,
+      alt: from.alt + (to.alt - from.alt) * k,
+      pitch: from.pitch + (to.pitch - from.pitch) * k,
+    },
+    opacity: 1,
+  };
+}
+
 export interface FlightInput extends WalkInput {
   /** +1 climb, -1 descend. */
   ascend: number;
