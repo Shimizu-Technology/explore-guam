@@ -12,118 +12,35 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  Object3D,
   Scene,
-  ShapeUtils,
   SphereGeometry,
-  Vector2,
   type Material,
 } from 'three';
 import { sampleGrid } from './detailData';
-import type { DetailDataset, DetailRoad, EN, HeightGrid } from './types';
+import type { DetailDataset, EN, HeightGrid } from './types';
 import { epsg8693ToLocal, type LocalOrigin as LocalFrame } from '../graphics/threeRenderer';
+import { roadSurface } from './scenery/roads';
+import { buildingsGeometry } from './scenery/architecture';
+import {
+  apronGeometry,
+  BACKDROP_SINK_M,
+  drawnHeight,
+  edgeStripGeometry,
+  GROUND_STRIDE,
+  shadeGround,
+  skirtGeometry,
+  terrainGeometry,
+} from './scenery/landscape';
+import { placeVegetation, vegetationMeshes, type Plant } from './scenery/vegetation';
 
-const SKY_TOP = new Color('#6fa9cc');
+export { MAX_PLANT_HEIGHT_M } from './scenery/vegetation';
+
+const SKY_TOP = new Color('#5f9fcb');
 const SKY_HORIZON = new Color('#e4efe9');
 const FOG_COLOR = '#d9e7e4';
-
-const BUILDING_WALLS = ['#ece4d2', '#e0d8c6', '#efe7d6', '#d6ddd6', '#e8dacb', '#dcd4c8'];
-const BUILDING_ROOF = ['#a9a296', '#9c9a90', '#b3a593', '#8f9a95'];
-
-function hash(i: number): number {
-  const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
-  return x - Math.floor(x);
-}
-
-/** Terrain from a height grid, sampled every `stride` posts, with ground colours from slope. */
-function terrainGeometry(frame: LocalFrame, grid: HeightGrid, stride: number, opts: {
-  sink?: (e: number, n: number) => number;
-  muted?: boolean;
-}): BufferGeometry {
-  const cols = Math.floor((grid.cols - 1) / stride) + 1;
-  const rows = Math.floor((grid.rows - 1) / stride) + 1;
-  const positions = new Float32Array(cols * rows * 3);
-  const colors = new Float32Array(cols * rows * 3);
-  const low = new Color(opts.muted ? '#7d906b' : '#6f9a58');
-  const high = new Color(opts.muted ? '#94a184' : '#8db06a');
-  const soil = new Color(opts.muted ? '#a59a7f' : '#a8946a');
-  const c = new Color();
-  for (let r = 0; r < rows; r += 1) {
-    for (let col = 0; col < cols; col += 1) {
-      const gi = r * stride * grid.cols + col * stride;
-      const e = grid.minE + col * stride * grid.step;
-      const n = grid.minN + r * stride * grid.step;
-      let h = grid.heights[gi]!;
-      if (opts.sink) h -= opts.sink(e, n);
-      const [x, y, z] = epsg8693ToLocal(e, n, h, frame);
-      const k = (r * cols + col) * 3;
-      positions[k] = x;
-      positions[k + 1] = y;
-      positions[k + 2] = z;
-      // Slope from neighbours: steeper ground shows more soil.
-      // At the edge take the inward difference on that axis, never a different row.
-      const adjacentCol = col + 1 < cols ? col + 1 : Math.max(0, col - 1);
-      const adjacentRow = r + 1 < rows ? r + 1 : Math.max(0, r - 1);
-      const he = grid.heights[(r * grid.cols + adjacentCol) * stride]!;
-      const hn = grid.heights[(adjacentRow * grid.cols + col) * stride]!;
-      const slope = Math.hypot(he - grid.heights[gi]!, hn - grid.heights[gi]!) / (stride * grid.step);
-      const noise = hash(gi) * 0.18;
-      c.copy(low).lerp(high, Math.min(1, noise + 0.35)).lerp(soil, Math.min(0.7, slope * 1.4));
-      colors[k] = c.r;
-      colors[k + 1] = c.g;
-      colors[k + 2] = c.b;
-    }
-  }
-  const index: number[] = [];
-  for (let r = 0; r < rows - 1; r += 1) {
-    for (let col = 0; col < cols - 1; col += 1) {
-      const a = r * cols + col;
-      const b = a + 1;
-      const d = a + cols;
-      const e = d + 1;
-      // East crossed with north points up in the local frame.
-      index.push(a, b, d, b, e, d);
-    }
-  }
-  const geom = new BufferGeometry();
-  geom.setAttribute('position', new BufferAttribute(positions, 3));
-  geom.setAttribute('color', new BufferAttribute(colors, 3));
-  geom.setIndex(index);
-  geom.computeVertexNormals();
-  return geom;
-}
-
-/** Vertical soil skirt under the sample edge so the boundary never shows a gap. */
-function skirtGeometry(frame: LocalFrame, grid: HeightGrid, depth: number): BufferGeometry {
-  const pos: number[] = [];
-  const maxE = grid.minE + (grid.cols - 1) * grid.step;
-  const maxN = grid.minN + (grid.rows - 1) * grid.step;
-  const edges: [number, number, number, number][] = [
-    [grid.minE, grid.minN, maxE, grid.minN],
-    [maxE, grid.minN, maxE, maxN],
-    [maxE, maxN, grid.minE, maxN],
-    [grid.minE, maxN, grid.minE, grid.minN],
-  ];
-  for (const [e0, n0, e1, n1] of edges) {
-    const steps = Math.round(Math.hypot(e1 - e0, n1 - n0) / 2);
-    for (let i = 0; i < steps; i += 1) {
-      const ea = e0 + ((e1 - e0) * i) / steps;
-      const na = n0 + ((n1 - n0) * i) / steps;
-      const eb = e0 + ((e1 - e0) * (i + 1)) / steps;
-      const nb = n0 + ((n1 - n0) * (i + 1)) / steps;
-      const ha = sampleGrid(grid, ea, na);
-      const hb = sampleGrid(grid, eb, nb);
-      const a = epsg8693ToLocal(ea, na, ha, frame);
-      const b = epsg8693ToLocal(eb, nb, hb, frame);
-      const a2 = epsg8693ToLocal(ea, na, ha - depth, frame);
-      const b2 = epsg8693ToLocal(eb, nb, hb - depth, frame);
-      pos.push(...a, ...a2, ...b, ...b, ...a2, ...b2);
-    }
-  }
-  const geom = new BufferGeometry();
-  geom.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  geom.computeVertexNormals();
-  return geom;
-}
+/** Direction toward the sun: east-southeast, 52 degrees above the horizon (local x east, y up, z south). */
+const SUN_DIR = { x: 0.58, y: 0.79, z: 0.2 };
 
 /** Translucent curtain along the sample boundary: the visible limit. */
 function boundaryGeometry(frame: LocalFrame, grid: HeightGrid, height: number): BufferGeometry {
@@ -163,125 +80,6 @@ function boundaryGeometry(frame: LocalFrame, grid: HeightGrid, height: number): 
   return geom;
 }
 
-function densify(path: readonly EN[], spacing: number): EN[] {
-  const out: EN[] = [path[0]!];
-  for (let i = 1; i < path.length; i += 1) {
-    const a = path[i - 1]!;
-    const b = path[i]!;
-    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const steps = Math.max(1, Math.ceil(d / spacing));
-    for (let k = 1; k <= steps; k += 1) out.push([a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps]);
-  }
-  return out;
-}
-
-/** Draped ribbon of the given width that follows ground across and along the road. */
-function ribbon(frame: LocalFrame, grid: HeightGrid, path: readonly EN[], width: number, lift: number, out: number[]): void {
-  const pts = densify(path, 1.5);
-  const half = width / 2;
-  const left: (readonly [number, number, number])[] = [];
-  const right: (readonly [number, number, number])[] = [];
-  for (let i = 0; i < pts.length; i += 1) {
-    const prev = pts[Math.max(0, i - 1)]!;
-    const next = pts[Math.min(pts.length - 1, i + 1)]!;
-    const te = next[0] - prev[0];
-    const tn = next[1] - prev[1];
-    const tl = Math.hypot(te, tn) || 1;
-    const ne = -tn / tl;
-    const nn = te / tl;
-    const [e, n] = pts[i]!;
-    const le = e + ne * half;
-    const ln = n + nn * half;
-    const re = e - ne * half;
-    const rn = n - nn * half;
-    left.push(epsg8693ToLocal(le, ln, sampleGrid(grid, le, ln) + lift, frame));
-    right.push(epsg8693ToLocal(re, rn, sampleGrid(grid, re, rn) + lift, frame));
-  }
-  for (let i = 1; i < pts.length; i += 1) {
-    out.push(...left[i - 1]!, ...right[i - 1]!, ...left[i]!, ...left[i]!, ...right[i - 1]!, ...right[i]!);
-  }
-}
-
-/** Round draped cap so joins and dead ends never show a notch. */
-function disc(frame: LocalFrame, grid: HeightGrid, centre: EN, radius: number, lift: number, out: number[]): void {
-  const segments = 18;
-  const c = epsg8693ToLocal(centre[0], centre[1], sampleGrid(grid, centre[0], centre[1]) + lift, frame);
-  for (let i = 0; i < segments; i += 1) {
-    const a0 = (i / segments) * Math.PI * 2;
-    const a1 = ((i + 1) / segments) * Math.PI * 2;
-    const e0 = centre[0] + Math.cos(a0) * radius;
-    const n0 = centre[1] + Math.sin(a0) * radius;
-    const e1 = centre[0] + Math.cos(a1) * radius;
-    const n1 = centre[1] + Math.sin(a1) * radius;
-    out.push(...c, ...epsg8693ToLocal(e0, n0, sampleGrid(grid, e0, n0) + lift, frame), ...epsg8693ToLocal(e1, n1, sampleGrid(grid, e1, n1) + lift, frame));
-  }
-}
-
-function roadsGeometry(frame: LocalFrame, grid: HeightGrid, roads: readonly DetailRoad[], extraWidth: number, lift: number): BufferGeometry {
-  const pos: number[] = [];
-  for (const road of roads) {
-    // Fit the kerb inside the nearest footprint clearance, allowing 5 cm for rounding.
-    const roomPerSide = Math.max(0, road.minBuildingClearance - road.width / 2 - 0.05);
-    const w = road.width + Math.min(extraWidth, 2 * roomPerSide);
-    ribbon(frame, grid, road.path, w, lift, pos);
-    disc(frame, grid, road.path[0]!, w / 2, lift, pos);
-    disc(frame, grid, road.path[road.path.length - 1]!, w / 2, lift, pos);
-    for (let i = 1; i < road.path.length - 1; i += 1) disc(frame, grid, road.path[i]!, w / 2, lift, pos);
-  }
-  // Ribbon winding depends on direction; the material renders both faces.
-  const geom = new BufferGeometry();
-  geom.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  const normals = new Float32Array(pos.length);
-  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
-  geom.setAttribute('normal', new BufferAttribute(normals, 3));
-  return geom;
-}
-
-function buildingsGeometry(frame: LocalFrame, dataset: DetailDataset): BufferGeometry {
-  const pos: number[] = [];
-  const col: number[] = [];
-  const c = new Color();
-  dataset.manifest.buildings.forEach((b, bi) => {
-    const wall = c.set(BUILDING_WALLS[Math.floor(hash(bi + 7) * BUILDING_WALLS.length)]!).clone();
-    const roof = c.set(BUILDING_ROOF[Math.floor(hash(bi + 13) * BUILDING_ROOF.length)]!).clone();
-    const ring = b.ring; // counter-clockwise in E/N
-    for (let i = 0; i < ring.length; i += 1) {
-      const [e0, n0] = ring[i]!;
-      const [e1, n1] = ring[(i + 1) % ring.length]!;
-      const a = epsg8693ToLocal(e0, n0, b.base, frame);
-      const bb = epsg8693ToLocal(e1, n1, b.base, frame);
-      const at = epsg8693ToLocal(e0, n0, b.top, frame);
-      const bt = epsg8693ToLocal(e1, n1, b.top, frame);
-      pos.push(...a, ...bb, ...at, ...at, ...bb, ...bt);
-      // Slight darkening for walls that face away from the morning sun.
-      const shade = 0.92 + 0.08 * Math.max(0, (n1 - n0) / (Math.hypot(e1 - e0, n1 - n0) || 1));
-      for (let k = 0; k < 6; k += 1) col.push(wall.r * shade, wall.g * shade, wall.b * shade);
-    }
-    const contour = ring.map(([e, n]) => new Vector2(e, n));
-    const tris = ShapeUtils.triangulateShape(contour, []);
-    for (const tri of tris) {
-      const i0 = tri[0]!;
-      const i1 = tri[1]!;
-      const i2 = tri[2]!;
-      const [ea, na] = ring[i0]!;
-      const [eb, nb] = ring[i1]!;
-      const [ec, nc] = ring[i2]!;
-      // With x = east and z = -north, positive E/N signed area gives a +Y normal.
-      const ccw = (eb - ea) * (nc - na) - (ec - ea) * (nb - na) > 0;
-      for (const idx of ccw ? [i0, i1, i2] : [i0, i2, i1]) {
-        const [e, n] = ring[idx]!;
-        pos.push(...epsg8693ToLocal(e, n, b.top, frame));
-        col.push(roof.r, roof.g, roof.b);
-      }
-    }
-  });
-  const geom = new BufferGeometry();
-  geom.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  geom.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
-  geom.computeVertexNormals();
-  return geom;
-}
-
 function skyDome(): Mesh {
   const geom = new SphereGeometry(2600, 24, 12);
   const pos = geom.getAttribute('position');
@@ -304,16 +102,27 @@ function skyDome(): Mesh {
 export interface StreetScene {
   readonly scene: Scene;
   readonly sky: Mesh;
+  /** Every plant drawn, inside the sample and in the backdrop. */
+  readonly plants: readonly Plant[];
   dispose(): void;
 }
 
-/** Builds the Barrigada Heights street scene (plain solids, true-scale ground). */
-export function buildStreetScene(dataset: DetailDataset): StreetScene {
+export interface StreetSceneOptions {
+  /**
+   * `lite` halves the planting, drops small details and uses a smaller static
+   * shadow map, for software rendering and small touch devices.
+   */
+  readonly quality?: 'full' | 'lite';
+}
+
+/** Builds the Barrigada Heights streetscape on the true-scale ground. */
+export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOptions = {}): StreetScene {
+  const lite = options.quality === 'lite';
   const { manifest, ground, backdrop } = dataset;
   const frame: LocalFrame = { originE: manifest.origin.e, originN: manifest.origin.n };
   const scene = new Scene();
   scene.background = SKY_HORIZON.clone();
-  scene.fog = new Fog(FOG_COLOR, 220, 1100);
+  scene.fog = new Fog(FOG_COLOR, 240, 1150);
   const materials: Material[] = [];
   const geometries: BufferGeometry[] = [];
   const add = (geom: BufferGeometry, mat: Material, name: string, parent: Group | Scene = scene) => {
@@ -325,27 +134,101 @@ export function buildStreetScene(dataset: DetailDataset): StreetScene {
     return mesh;
   };
 
-  scene.add(new HemisphereLight('#dceef7', '#5d6b45', 1.1));
-  scene.add(new AmbientLight('#ffffff', 0.55));
-  const sun = new DirectionalLight('#fff4de', 1.7);
-  sun.position.set(220, 380, -160);
-  scene.add(sun);
-
   const b = manifest.bounds;
-  const inside = (e: number, n: number) => e > b.minE && e < b.maxE && n > b.minN && n < b.maxN;
-  add(terrainGeometry(frame, backdrop, 1, { muted: true, sink: (e, n) => (inside(e, n) ? 3 : 0.15) }),
-    new MeshLambertMaterial({ vertexColors: true }), 'backdrop');
-  add(terrainGeometry(frame, ground, 2, {}), new MeshLambertMaterial({ vertexColors: true }), 'ground');
+  const centreE = (b.minE + b.maxE) / 2;
+  const centreN = (b.minN + b.maxN) / 2;
+  const centre = epsg8693ToLocal(centreE, centreN, sampleGrid(ground, centreE, centreN), frame);
+
+  // Warm tropical sun from the east-southeast with a cool sky fill. The shadow
+  // map covers the sample and renders once: the scene never moves.
+  scene.add(new HemisphereLight('#d7ebf7', '#56653f', 1.0));
+  scene.add(new AmbientLight('#fff8ec', 0.32));
+  const sun = new DirectionalLight('#fff0d6', 2.1);
+  sun.name = 'sun';
+  sun.position.set(centre[0] + SUN_DIR.x * 700, centre[1] + SUN_DIR.y * 700, centre[2] + SUN_DIR.z * 700);
+  sun.target.position.set(centre[0], centre[1], centre[2]);
+  sun.castShadow = true;
+  const cam = sun.shadow.camera;
+  cam.left = -365;
+  cam.right = 365;
+  cam.top = 365;
+  cam.bottom = -365;
+  cam.near = 300;
+  cam.far = 1100;
+  cam.updateProjectionMatrix();
+  sun.shadow.mapSize.set(lite ? 2048 : 4096, lite ? 2048 : 4096);
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = lite ? 0.5 : 0.25;
+  sun.shadow.autoUpdate = false;
+  sun.shadow.needsUpdate = true;
+  scene.add(sun, sun.target);
+
+  const inside = (e: number, n: number) => e >= b.minE && e <= b.maxE && n >= b.minN && n <= b.maxN;
+  const groundAt = (e: number, n: number) => drawnHeight(ground, GROUND_STRIDE, e, n);
+  const backdropAt = (e: number, n: number) => drawnHeight(backdrop, 1, e, n) - BACKDROP_SINK_M;
+
+  // Backdrop with a hole one cell wider than the sample, stitched to the ground edge.
+  const hole = {
+    c0: Math.round((b.minE - backdrop.minE) / backdrop.step) - 1,
+    r0: Math.round((b.minN - backdrop.minN) / backdrop.step) - 1,
+    c1: Math.round((b.maxE - backdrop.minE) / backdrop.step) + 1,
+    r1: Math.round((b.maxN - backdrop.minN) / backdrop.step) + 1,
+  };
+  const groundGeom = terrainGeometry(frame, ground, GROUND_STRIDE, {});
+  const backdropGeom = terrainGeometry(frame, backdrop, 1, {
+    muted: true,
+    sink: (e, n) => (inside(e, n) ? 3 : BACKDROP_SINK_M),
+    skipCell: (c, r) => c >= hole.c0 && c < hole.c1 && r >= hole.r0 && r < hole.r1,
+  });
+
+  const plants = placeVegetation(manifest, { lite, groundAt, backdropAt, stitchWidth: backdrop.step, backdropHalf: ((backdrop.cols - 1) * backdrop.step) / 2 });
+  // Static contact shading: soft darkening under canopies and along wall feet.
+  const spots: { e: number; n: number; r: number; k: number }[] = [];
+  for (const p of plants) if (p.inSample && p.kind !== 'shrub') spots.push({ e: p.e, n: p.n, r: p.radius * 1.1, k: 0.22 });
+  for (const bd of manifest.buildings) for (const [e, n] of bd.ring) spots.push({ e, n, r: 2.6, k: 0.16 });
+  shadeGround(groundGeom, ground, spots);
+
+  const terrain = new MeshLambertMaterial({ vertexColors: true });
+  add(backdropGeom, terrain, 'backdrop').receiveShadow = true;
+  add(groundGeom, terrain, 'ground').receiveShadow = true;
+  add(edgeStripGeometry(groundGeom, ground, backdropGeom, backdrop, hole), terrain, 'edge-strip').receiveShadow = true;
+  add(apronGeometry(frame, backdropGeom, backdrop, new Color(FOG_COLOR)), terrain, 'apron');
   add(skirtGeometry(frame, ground, 4), new MeshLambertMaterial({ color: '#8b7a5a', side: DoubleSide }), 'skirt');
 
   // Kerbs draw first without writing depth, so every road surface covers every
   // kerb where roads overlap at junctions and splits.
-  const curb = new MeshLambertMaterial({ color: '#c9c3b4', side: DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const asphalt = new MeshLambertMaterial({ color: '#4a4e52', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  add(roadsGeometry(frame, ground, manifest.roads, 1.0, 0.05), curb, 'road-edges').renderOrder = 1;
-  add(roadsGeometry(frame, ground, manifest.roads, 0, 0.1), asphalt, 'roads').renderOrder = 2;
+  const curb = new MeshLambertMaterial({ color: '#cdc6b5', side: DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const asphalt = new MeshLambertMaterial({ color: '#4d5154', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const edges = add(roadSurface(frame, ground, manifest.roads, 'kerb'), curb, 'road-edges');
+  edges.renderOrder = 1;
+  edges.receiveShadow = true;
+  const roads = add(roadSurface(frame, ground, manifest.roads, 'asphalt'), asphalt, 'roads');
+  roads.renderOrder = 2;
+  roads.receiveShadow = true;
+  const paint = new MeshLambertMaterial({ color: '#e9e4d3', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+  const lines = add(roadSurface(frame, ground, manifest.roads, 'paint'), paint, 'lane-lines');
+  lines.renderOrder = 2;
+  lines.receiveShadow = true;
 
-  add(buildingsGeometry(frame, dataset), new MeshLambertMaterial({ vertexColors: true }), 'buildings').renderOrder = 3;
+  const lowGround = (e: number, n: number) => (inside(e, n)
+    ? groundAt(e, n)
+    : Math.min(sampleGrid(ground, e, n), backdropAt(e, n), sampleGrid(backdrop, e, n)) - 1.5);
+  const architecture = buildingsGeometry(frame, manifest.buildings, { groundAt: lowGround, lite });
+  const masonry = new MeshLambertMaterial({ vertexColors: true });
+  for (const [geom, name] of [[architecture.buildings, 'buildings'], [architecture.undersides, 'building-undersides']] as const) {
+    const mesh = add(geom, masonry, name);
+    mesh.renderOrder = 3;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+  }
+
+  const veg = vegetationMeshes(frame, plants, lite);
+  const vegetation = new Object3D();
+  vegetation.name = 'vegetation';
+  for (const mesh of veg.meshes) vegetation.add(mesh);
+  scene.add(vegetation);
+  geometries.push(...veg.geometries);
+  materials.push(...veg.materials);
 
   // Below eye height, so the limit reads as a low fence that never hides the view.
   add(boundaryGeometry(frame, ground, 1.1),
@@ -360,9 +243,12 @@ export function buildStreetScene(dataset: DetailDataset): StreetScene {
   return {
     scene,
     sky,
+    plants,
     dispose() {
       for (const g of geometries) g.dispose();
-      for (const m of materials) m.dispose();
+      for (const m of new Set(materials)) m.dispose();
+      for (const mesh of veg.meshes) mesh.dispose();
+      sun.shadow.dispose();
       scene.clear();
     },
   };

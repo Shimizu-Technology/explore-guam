@@ -134,7 +134,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     view: 'street',
     antialias: !hud.software,
     maxPixelRatio: hud.software ? 1 : 1.5,
-    shadows: false,
+    // Static sun shadows: the shadow map renders once per scene (see streetScene).
+    shadows: true,
     onContextLost: hud.onContextLost,
   });
   if (!handle) throw new Error('Street view needs WebGL 2.');
@@ -144,7 +145,9 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
 
   let street: ReturnType<typeof buildStreetScene>;
   try {
-    street = buildStreetScene(dataset);
+    // Software graphics and touch devices get the lighter planting and shadow map.
+    const lite = hud.software || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
+    street = buildStreetScene(dataset, { quality: lite ? 'lite' : 'full' });
   } catch (error) {
     handle.dispose();
     throw error;

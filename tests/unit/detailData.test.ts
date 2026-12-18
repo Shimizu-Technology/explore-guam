@@ -154,6 +154,21 @@ describe('Street data validation and bad data', () => {
       expect(validateDetailManifest({ ...good, ground: { ...good.ground, bytes } })).toMatch(/bytes/);
     }
   });
+  it('rejects malformed scenery inputs before building any meshes', () => {
+    for (const patch of [{ length: undefined }, { length: -1 }, { length: 1e20 }, { path: [[264150, 1492150], [264150, 1492501]] }, { class: 'unknown' }]) {
+      expect(validateDetailManifest({ ...good, roads: [{ ...good.roads[0], ...patch }] })).toMatch(/road/);
+    }
+    for (const patch of [{ storeys: 0 }, { storeys: 1.5 }, { storeys: 1e20 }, { area: -1 }, { area: NaN }]) {
+      expect(validateDetailManifest({ ...good, buildings: [{ ...good.buildings[0], ...patch }] })).toMatch(/building/);
+    }
+    const { detail, backdrop } = good.ground;
+    for (const patch of [{ cols: 150 }, { minN: backdrop.minN + 1 }, { step: 20 }]) {
+      const grid = { ...backdrop, ...patch };
+      const bytes = 2 * (detail.rows * detail.cols + grid.rows * grid.cols);
+      expect(validateDetailManifest({ ...good, ground: { ...good.ground, backdrop: grid, bytes } })).toMatch(/backdrop/i);
+    }
+  });
+
   const clone = () => JSON.parse(JSON.stringify(good)) as Record<string, unknown>;
 
   it('rejects shifted bounds, wrong CRS, malformed roads and buildings, and a start outside the sample', () => {

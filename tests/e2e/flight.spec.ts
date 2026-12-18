@@ -172,6 +172,7 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
   });
 
   test('accepts Space after a pointer takeoff and finishes switching behind Sources', async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
     const blocked = await enforceLocalOnly(page);
     await page.goto('/');
     const street = await enterStreetView(page, testInfo);
@@ -180,13 +181,20 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     const fly = page.getByTestId('street-fly-btn');
     await activate(fly, testInfo, false);
     const lifted = await waitModeSettled(page, 'fly');
+    await expect(viewport).toBeFocused();
     await page.keyboard.down('Space');
     try {
-      await expect.poll(async () => (await flightPose(page)).altitude, { timeout: 3000 }).toBeGreaterThan(lifted.altitude + 1);
+      // Sample on animation frames inside Chromium. With software WebGL a
+      // single traced locator round trip can take longer than the climb.
+      await page.waitForFunction((start) => {
+        const street = document.querySelector<HTMLElement>('[data-testid="street-view"]');
+        return street?.dataset.mode === 'fly' && Number(street.dataset.altitude) > start + 1;
+      }, lifted.altitude, { polling: 'raf', timeout: 8_000 });
     } finally {
       await page.keyboard.up('Space');
     }
     await expect(viewport).toBeFocused();
+    expect((await flightPose(page)).altitude).toBeGreaterThan(lifted.altitude + 1);
     await activate(page.getByTestId('street-walk-btn'), testInfo, false);
     await expect(viewport).toBeFocused();
     await waitModeSettled(page, 'walk');

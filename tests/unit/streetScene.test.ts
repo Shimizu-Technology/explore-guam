@@ -1,5 +1,6 @@
 import { Mesh } from 'three';
 import { expect, it } from 'vitest';
+import { roadEdgeDistance } from '../../src/detail/scenery/vegetation';
 import { buildStreetScene } from '../../src/detail/streetScene';
 import { distanceToPath } from '../../src/detail/walkModel';
 import { loadShippedDetail } from './detailFixture';
@@ -21,6 +22,8 @@ it('fits the narrow road and its kerbs between buildings', () => {
     }
     expect(radius).toBeGreaterThan(road.width / 2);
     expect(radius).toBeLessThan(road.minBuildingClearance);
+    const [e, n] = road.path[0]!;
+    expect(roadEdgeDistance({ roads: [road] }, e, n)).toBeCloseTo(-radius, 4);
   } finally {
     view.dispose();
   }

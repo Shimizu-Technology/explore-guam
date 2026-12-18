@@ -82,8 +82,12 @@ export interface Pose {
 }
 
 export async function pose(page: Page): Promise<Pose> {
-  return page.getByTestId('street-view').evaluate((el: HTMLElement) => {
-    const d = el.dataset;
+  // This is a hot path during long holds. Read all HUD fields in one
+  // browser call, without resolving a remote element handle for every frame.
+  return page.evaluate(() => {
+    const views = document.querySelectorAll<HTMLElement>('[data-testid="street-view"]');
+    if (views.length !== 1) throw new Error(`Expected one street view, found ${views.length}`);
+    const d = views[0]!.dataset;
     return {
       e: Number(d.e), n: Number(d.n), heading: Number(d.heading), pitch: Number(d.pitch),
       ground: Number(d.ground), eye: Number(d.eye), road: d.road ?? '', roadLabel: d.roadLabel ?? '', limit: d.limit ?? '',

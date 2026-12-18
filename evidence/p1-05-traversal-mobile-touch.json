@@ -1,0 +1,14 @@
+{
+  "project": "mobile-touch",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "traversal": "Start → Route 16 → west exit → first carriageway → north exit → second carriageway → N Sabana → Carinoso and back → Lirio and back, running",
+  "traversalMs": 156159,
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+  "gpuMode": "hardware",
+  "medianFrameMs": 16.7,
+  "p90FrameMs": 16.7,
+  "frames": 9369
+}

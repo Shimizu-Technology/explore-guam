@@ -1,12 +1,12 @@
 # Barrigada Heights street view data (`p1.03`)
 
-The street view loads two local files on demand when a visitor chooses **Walk N Sabana**:
+The street view loads two local files on demand when a visitor chooses **Walk N Sabana** or **Fly**.
 
 | File | Bytes | Contents |
 | --- | ---: | --- |
 | `public/data/barrigada-detail.json` | 33,220 | Roads, building solids, junction checks, start pose, input checksums |
 | `public/data/barrigada-ground.bin` | 547,604 | Ground heights, Uint16 little-endian centimetres above 73 m, rows south to north |
-| `dist/assets/streetView-*.js` | about 16,400 (6,760 gzip) | Street renderer and controls, loaded with the data |
+| `dist/assets/streetView-*.js` | 51,001 on disk (51,480 transferred in the integrated retest) | Street renderer, procedural streetscape and controls, loaded with the data |
 
 All horizontal coordinates are EPSG:8693 (NAD83(MA11) / UTM zone 55N) metres. Heights are GUVD04 (Geoid12B) metres from the NOAA DEM. The scene uses a local frame with `x = easting − 264250`, `y = height`, `z = 1492250 − northing`, so north is `−z` and the vertical scale is true.
 
@@ -74,13 +74,47 @@ The script stops if the DEM is not EPSG:8693 LZW float32 PixelIsPoint, if a quer
 
 ## Runtime behaviour
 
-- The island and street scenes share Three.js. The street module and its data load locally after **Walk**. A return visit reuses them until reload.
-- The loader rejects data whose bounds differ from 264000–264500 E and 1492000–1492500 N, whose grid does not cover the sample, or whose roads, buildings or start are malformed. A ground file of the wrong length is rejected. Visitors see **Street view unavailable** with Retry and Island and no technical detail.
+- The island and street scenes share Three.js. The street module and its data load locally after **Walk** or **Fly**. A return visit reuses them until reload.
+- The loader checks the centred 151 × 151 backdrop, each clipped road’s class and rounded path length, positive building area and one or two storeys. It rejects data whose bounds differ from 264000–264500 E and 1492000–1492500 N, whose grid does not cover the sample, or whose roads, buildings or start are malformed. A ground file of the wrong length is rejected. Visitors see **Street view unavailable** with Retry and Island and no technical detail.
 - Data with no roads or buildings shows **No street data found** with Retry and Island.
 - **Island** during loading aborts both requests. A late response is ignored.
 - Without WebGL 2 the Barrigada Heights card explains that street view needs 3D graphics and offers **Retry graphics**; the map keeps working. If the renderer fails at entry, or the context is lost, the street view shows **Street view needs 3D graphics** with Retry and Island.
 - Leaving street view disposes the renderer, geometry and materials and releases the WebGL context, so one WebGL view exists at a time. Loaded data stays in memory for the next entry.
 
-## Kept for later
+## Streetscape (`p1.05`)
 
-The solids (`buildings[].ring`, `base`, `top`) and the collision model (`src/detail/walkModel.ts`: `isFree`, `teleport`, `insideWalkable`) are written to serve flight landing (#5) and replacement architecture (#6) without changing the controls. Trees, vegetation, flight, shadows and detailed streetscape are not part of this slice.
+The streetscape is generated in the browser from the same data. No art, textures or models are downloaded, and the data files are unchanged. Every placement uses a fixed seed, so each visit shows the same scene. The implementation lives in `src/detail/scenery/` (`architecture.ts`, `vegetation.ts`, `landscape.ts`, `roads.ts`) and `src/detail/streetScene.ts`.
+
+### Buildings
+
+- Walls stand on each footprint ring. A darker concrete plinth shows where the ground falls away below the floor, which is taken as the highest ground under the footprint (`top − storeys × 3.2 − 0.4`).
+- Roof forms are chosen by pattern from the footprint. Rectangles and L-shapes under 600 m², whose rectangle corners lie within 15 cm of the outline (outlines are rounded to 0.1 m), can carry a hipped or gabled roof. 51 of the 111 buildings do: 33 hipped and 18 gabled. The other 60 have flat roofs. The eave sits at least 2.7 m above the floor, and the ridge reaches the solid's estimated top. Flat roofs are concrete, with a 0.9 m parapet around a deck, with a water tank, solar panels or a roof unit on some of them.
+- Windows are dark glass with a light frame, one or two per 3 m of wall on each storey. On flat-roofed buildings, about 60 % of windows have a concrete hood. Windows are skipped where the hillside would cover them. Colours come from a warm island palette.
+- **Envelope.** Nothing rises above the solid's `top`. Glass and frames sit 3 cm proud of the wall. Eaves and hoods reach at most 0.42 m past the outline (at an eave corner), and only from 2.2 m above the floor. Walls sink at least 0.6 m below the drawn ground, including edge buildings over the backdrop. The collision prism (`ring`, `top`) and the walk model are unchanged.
+
+### Planting
+
+- Coconut palms, round broadleaf trees, flame trees (about a third in bloom), shrubs (a quarter flowering) and, outside the sample, low-detail canopy clumps. A smooth noise field leaves open lawns between groves. Near buildings, palms and shrubs are more common.
+- **Clearances.** Every part of every plant in the sample stays at least 1 m outside the drawn kerb, more than its full reach (1.2 radii, plus a palm's lean) from each road edge. No plant stands within 14 m of a mapped junction or 15 m of the walk start. Both planting passes keep the full crown reach, including palm lean, plus 0.42 m for projecting eaves and hoods, clear of every footprint. Backdrop plants stay 12 m outside the sample, off the stitched edge, and out of a 14 m corridor beyond each road that leaves the sample.
+- **Maximum plant height: 11 m above the ground at the trunk** (`MAX_PLANT_HEIGHT_M`, exported from `streetScene.ts` for flight safety bounds). The tallest palms reach 10.1 m, broadleaf trees 8.3 m, flame trees 5.5 m and backdrop clumps 8.7 m.
+- Full quality draws 1,670 plants in the sample and 1,979 in the backdrop. Software graphics and coarse-pointer devices use simpler shapes and draw 919 and 903 plants respectively.
+
+### Light and shadow
+
+- A warm sun from the east-southeast, 52° above the horizon, with a sky and ground fill. One directional shadow map covers the sample (4096² full, 2048² lite) and is rendered once: the light and scene never move, so the shadow map is not redrawn while walking, and idle frames are still skipped.
+- Static contact shading darkens the ground under each canopy and along wall feet, so shadows read even where the map is coarse.
+- Route 16 carries an illustrative dashed lane line.
+
+### Landscape beyond the sample
+
+- The 10 m backdrop leaves out every cell within 10 m of the sample. A stitched strip joins the ground's 1,000 edge vertices (every 2 m, exact heights, colours and normals) to the backdrop posts 10 m outside, so there is no step, gap or seam. The soil skirt below the edge remains as a second guard.
+- Beyond the 1.5 km backdrop, an apron runs 2.6 km further. Its first row copies the backdrop edge exactly. Later rows smooth those heights along the edge, ease them to their average with a slight fall, and fade toward the haze colour. These distant heights are estimated.
+- Roads end flush with the sample edge. Each segment, rounded join and stripe is clipped at terrain rows, columns and triangle diagonals. The kerb, asphalt and paint follow the same planes as the ground with lifts of 5, 10 and 13 cm respectively. The orange boundary fence still marks the limit, and the backdrop is a muted colour so the edge stays legible.
+
+### Checks
+
+`tests/unit/scenery.test.ts` checks the built geometry: every roof and fitting under its solid's top, the projection limits, wall bottoms below the drawn surface at every outline vertex, a watertight surface from the ground to the apron (only the outermost apron ring is open), every terrain triangle facing up, no backdrop inside the sample, the edge strip at the ground's exact heights, roads draped 5–13 cm above the drawn ground inside the sample, plant heights and ground contact per instance, and every plant vertex off the kerbs. `scripts/render-scenery.mjs` renders `tests/visual/scenery.html` (a local Vite page that is never built) from ground, aerial and edge poses. It also renders all four edges and two corners from above against a magenta background and counts background pixels below the horizon.
+
+## Walking and flight
+
+Landing and walking share the same building solids. Off-road walkers can pass through trunks. The flight floor is 13 m above ground. To check sloping ground under a canopy, the tests compare each plant triangle’s highest point with the lowest elevation post in the 1 m cells under its bounding box plus the flight floor. They also measure each road triangle at all three corners, edge midpoints and the centre.
