@@ -99,3 +99,18 @@ export function iconRecenter(): string {
     <path d="M10 2.5v2.5M10 15v2.5M2.5 10H5M15 10h2.5"/>
   </svg>`;
 }
+
+export function iconLocalModel(): string {
+  return `<svg class="icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M10 2.8L16.5 6.4v7.2L10 17.2 3.5 13.6V6.4L10 2.8z"/>
+    <path d="M10 10l6.5-3.6M10 10L3.5 6.4M10 10v7.2"/>
+  </svg>`;
+}
+
+export function iconRemove(): string {
+  return `<svg class="icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4 5.5h12"/>
+    <path d="M8 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5"/>
+    <path d="M6 5.5l.7 10a1.3 1.3 0 0 0 1.3 1.2h4a1.3 1.3 0 0 0 1.3-1.2l.7-10"/>
+  </svg>`;
+}

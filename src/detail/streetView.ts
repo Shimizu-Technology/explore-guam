@@ -14,6 +14,13 @@ import {
   type LandingTarget,
 } from './flightModel';
 import { iconFly, iconWalk } from './icons';
+import {
+  localModelErrorMessage,
+  parseAndBuildLocalModel,
+  validateLocalModelFileSize,
+  type LocalModelResult,
+} from './localModel';
+import { createLocalModelSceneController } from './localModelScene';
 import { buildStreetScene } from './streetScene';
 import type { DetailDataset } from './types';
 import {
@@ -48,6 +55,10 @@ export interface StreetViewHandle {
   setMode(mode: DetailMode): void;
   dismissNotice(): void;
   setPaused(paused: boolean): void;
+  checkLocalModelFileSize(size: number): string | null;
+  applyLocalModel(rawBytes: ArrayBuffer | Uint8Array): LocalModelResult;
+  removeLocalModel(): boolean;
+  hasLocalModel(): boolean;
   dispose(): void;
 }
 
@@ -160,6 +171,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     throw error;
   }
   const entry = hud.entry ?? 'walk';
+  const localModels = createLocalModelSceneController(street.scene);
+  hud.layer.dataset.localModel = 'none';
   const entryStart = resolveStreetStart(dataset, entry);
   const walk = new WalkModel(dataset, entryStart);
   const flight = new FlightModel(dataset, entryStart);
@@ -624,6 +637,47 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
         finishTransition();
       }
     },
+    checkLocalModelFileSize(size: number): string | null {
+      const code = validateLocalModelFileSize(size);
+      return code ? localModelErrorMessage(code) : null;
+    },
+    applyLocalModel(rawBytes: ArrayBuffer | Uint8Array): LocalModelResult {
+      if (disposed) {
+        return { ok: false, code: 'read-failed', message: localModelErrorMessage('read-failed') };
+      }
+      const now = performance.now();
+      const { pose } = cameraFrame(now);
+      const result = parseAndBuildLocalModel(rawBytes, {
+        dataset,
+        plants: street.plants,
+        canopyTrunks: street.canopyTrunks,
+        cameraPose: { e: pose.e, n: pose.n, alt: pose.alt },
+      });
+      if (!result.ok) return result;
+      localModels.apply(result.model);
+      hud.layer.dataset.localModel = 'active';
+      renderer.shadowMap.needsUpdate = true;
+      dirty = false;
+      syncCamera(now);
+      renderer.render(street.scene, camera);
+      return result;
+    },
+    removeLocalModel(): boolean {
+      if (disposed) return false;
+      const removed = localModels.remove();
+      hud.layer.dataset.localModel = 'none';
+      if (removed) {
+        const now = performance.now();
+        renderer.shadowMap.needsUpdate = true;
+        dirty = false;
+        syncCamera(now);
+        renderer.render(street.scene, camera);
+      }
+      return removed;
+    },
+    hasLocalModel(): boolean {
+      return !disposed && localModels.isActive();
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -639,6 +693,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       document.removeEventListener('visibilitychange', onVisibility);
       for (const fn of padCleanups) fn();
       padRun = false;
+      localModels.dispose();
       street.dispose();
       handle.dispose();
       dismissNotice();
@@ -653,7 +708,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       for (const key of [
         'entry', 'gpu', 'gpuMode', 'mode', 'transition', 'e', 'n', 'heading', 'pitch',
         'ground', 'eye', 'altitude', 'agl', 'ceiling', 'moving', 'road', 'roadLabel',
-        'limit', 'repositioned', 'rendered',
+        'limit', 'repositioned', 'rendered', 'localModel',
       ]) delete d[key];
       d.mode = 'walk';
     },

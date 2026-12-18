@@ -363,14 +363,30 @@ export type DetailLoaderFn = (
   onProgress: (progress: DetailProgress) => void,
 ) => Promise<DetailDataset>;
 
+/** Computes lowercase hex SHA-256 over the exact raw bytes. */
+export async function computeSha256Hex(bytes: ArrayBuffer | Uint8Array): Promise<string> {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const copy = new Uint8Array(view.byteLength);
+  copy.set(view);
+  const digest = await crypto.subtle.digest('SHA-256', copy.buffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** Loads the local street data. Never contacts anything but this origin. */
 export const fetchDetailDataset: DetailLoaderFn = async (signal, onProgress) => {
   let loaded = 0;
   let total = 0;
   const manifestResponse = await fetch(DETAIL_MANIFEST_URL, { signal, cache: 'no-cache', credentials: 'same-origin' });
   if (!manifestResponse.ok) throw new Error(`Street data returned HTTP ${manifestResponse.status}`);
-  const manifestText = await manifestResponse.text();
-  loaded += manifestText.length;
+  const manifestBytes = await manifestResponse.arrayBuffer();
+  loaded += manifestBytes.byteLength;
+  const manifestSha256 = await computeSha256Hex(manifestBytes);
+  let manifestText: string;
+  try {
+    manifestText = new TextDecoder('utf-8', { fatal: true }).decode(manifestBytes);
+  } catch {
+    throw new InvalidDetailError('Street data is not valid UTF-8');
+  }
   let payload: unknown;
   try {
     payload = JSON.parse(manifestText);
@@ -391,7 +407,13 @@ export const fetchDetailDataset: DetailLoaderFn = async (signal, onProgress) => 
     onProgress({ loaded, total: Math.max(total, loaded) });
   });
   const { ground, backdrop } = decodeGround(manifest, buffer);
-  return { manifest, ground, backdrop, bytes: manifestText.length + buffer.byteLength };
+  return {
+    manifest,
+    ground,
+    backdrop,
+    bytes: manifestBytes.byteLength + buffer.byteLength,
+    manifestSha256,
+  };
 };
 
 /** Bilinear ground height at (e, n), clamped to the grid. */

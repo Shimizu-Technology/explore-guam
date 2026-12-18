@@ -1,6 +1,6 @@
 import { escapeHtml } from './escapeHtml';
 import { DISCLAIMERS, MODELED_FEATURES_NOTICE, SOURCE_CREDITS } from '../data/sources';
-import { iconAlert, iconClose, iconExternalLink } from './icons';
+import { iconAlert, iconClose, iconExternalLink, iconLocalModel, iconRemove } from './icons';
 
 export function renderSourcesModalMarkup(): string {
   const sourceItems = SOURCE_CREDITS.map((credit) => {
@@ -54,6 +54,60 @@ export function renderSourcesModalMarkup(): string {
         </button>
       </div>
       <div class="modal-content">
+        <section
+          class="local-model-section"
+          data-testid="local-model-section"
+          aria-labelledby="local-model-heading"
+          hidden
+        >
+          <h3 class="section-heading" id="local-model-heading">Compare a local exterior model</h3>
+          <p class="modeled-copy">
+            Choose a local exterior model file from this device to compare it in place on this street.
+            The file stays in this tab only — nothing is uploaded, saved or shared.
+          </p>
+          <ul class="local-model-notes">
+            <li><strong>Local to this tab:</strong> removed when you choose Remove, leave this street, reload or lose 3D graphics.</li>
+            <li><strong>Estimated geometry:</strong> exterior comparison is illustrative and leaves street collisions and flight clearances unchanged.</li>
+            <li><strong>On-screen visibility:</strong> showing a model on screen may reveal its location to anyone viewing or recording your screen.</li>
+          </ul>
+          <div class="local-model-actions">
+            <input
+              type="file"
+              class="sr-only"
+              accept=".json,application/json"
+              data-testid="local-model-input"
+              tabindex="-1"
+              aria-hidden="true"
+              disabled
+            />
+            <button
+              type="button"
+              class="control-btn control-btn--primary local-model-choose-btn"
+              data-testid="local-model-choose-btn"
+              disabled
+            >
+              ${iconLocalModel()}
+              <span data-testid="local-model-choose-label">Choose local model</span>
+            </button>
+            <button
+              type="button"
+              class="control-btn"
+              data-testid="local-model-remove-btn"
+              disabled
+            >
+              ${iconRemove()}
+              <span>Remove</span>
+            </button>
+          </div>
+          <p
+            class="local-model-status"
+            data-testid="local-model-status"
+            data-status="hidden"
+            role="status"
+            aria-live="polite"
+          ></p>
+        </section>
+
         <section class="warning-box" aria-label="Important map notices">
           <h3 class="warning-box-title">${iconAlert()} Not for navigation · Reference only</h3>
           <ul class="warning-list">
