@@ -8,6 +8,10 @@ import {
   compassSvg,
   iconArrowDown,
   iconArrowUp,
+  iconClimb,
+  iconDescend,
+  iconDismiss,
+  iconFly,
   iconIsland,
   iconRun,
   iconTurnAround,
@@ -23,9 +27,12 @@ import type { StreetViewHandle, StreetViewModule } from './streetView';
  */
 export function renderWalkEntry(state: MapSessionState): string {
   if (state.graphicsStatus === 'webgl2') {
-    return `<div class="walk-entry">
+    return `<div class="walk-entry walk-entry--modes">
       <button type="button" class="control-btn control-btn--primary walk-entry-btn" data-testid="walk-btn">
         ${iconWalk()}<span>Walk N Sabana</span>
+      </button>
+      <button type="button" class="control-btn walk-entry-btn" data-testid="fly-btn">
+        ${iconFly()}<span>Fly overhead</span>
       </button>
     </div>`;
   }
@@ -47,6 +54,9 @@ export function renderWalkEntry(state: MapSessionState): string {
 export function bindWalkEntry(container: HTMLElement, controller: MapSessionController): void {
   container.querySelector<HTMLButtonElement>('[data-testid="walk-btn"]')?.addEventListener('click', () => {
     controller.enterStreetView();
+  });
+  container.querySelector<HTMLButtonElement>('[data-testid="fly-btn"]')?.addEventListener('click', () => {
+    controller.enterStreetView('fly');
   });
   const retry = container.querySelector<HTMLButtonElement>('[data-testid="walk-retry-graphics-btn"]');
   retry?.addEventListener('click', () => {
@@ -81,16 +91,23 @@ export function mountStreetViewHost(
   layer.hidden = true;
   layer.dataset.testid = 'street-view';
   layer.dataset.state = 'hidden';
+  layer.dataset.mode = 'walk';
   layer.setAttribute('aria-label', 'Barrigada Heights street view');
   layer.innerHTML = `
     <div class="street-viewport" data-testid="street-viewport" tabindex="0"
-      aria-label="Street view of N Sabana Barrigada Drive. Use the arrow keys or W, A, S and D to walk, and drag to look around."></div>
+      aria-label="Street view of N Sabana Barrigada Drive. Use the arrow keys or W, A, S and D to move, Space or Page Up to climb when flying, and drag to look around."></div>
     <header class="street-topbar">
       <div class="street-status">
         <span class="street-mode" data-testid="street-mode">${iconWalk()}<span>Walking</span></span>
         <span class="street-location" data-testid="street-location">Barrigada Heights</span>
       </div>
       <nav class="street-controls" aria-label="Street view controls">
+        <button type="button" class="control-btn street-mode-btn" data-testid="street-walk-btn" aria-pressed="true" aria-label="Walk on the street">
+          ${iconWalk()}<span class="street-btn-label">Walk</span>
+        </button>
+        <button type="button" class="control-btn street-mode-btn" data-testid="street-fly-btn" aria-pressed="false" aria-label="Fly above the roofs">
+          ${iconFly()}<span class="street-btn-label">Fly</span>
+        </button>
         <button type="button" class="control-btn" data-testid="street-reset-btn" aria-label="Reset to the starting street">
           ${iconResetView()}<span class="street-btn-label">Reset</span>
         </button>
@@ -104,18 +121,37 @@ export function mountStreetViewHost(
     </header>
     <div class="street-compass" data-testid="street-compass" role="img" aria-label="North">${compassSvg()}</div>
     <p class="street-limit" data-testid="street-limit" aria-live="polite"></p>
+    <div class="street-notice" data-testid="street-notice" role="status" aria-live="polite" hidden>
+      <p class="street-notice-text" data-testid="street-notice-text"></p>
+      <div class="street-notice-actions">
+        <button type="button" class="control-btn street-notice-btn" data-testid="street-fallback-start-btn">
+          ${iconResetView()}<span>Return to start</span>
+        </button>
+        <button type="button" class="control-btn street-notice-close" data-testid="street-notice-dismiss-btn" aria-label="Dismiss notice">
+          ${iconDismiss()}
+        </button>
+      </div>
+    </div>
     <div class="street-bottom">
       <p class="street-hints" data-testid="street-hints">
-        <span class="hints-keys">W or ↑ walk · S or ↓ back · ← → turn · A D step · R F look · Shift run · drag to look · Esc island</span>
-        <span class="hints-touch">Hold an arrow to walk · drag the view to look</span>
+        <span class="hints-walk hints-keys">W or ↑ walk · S or ↓ back · ← → turn · A D step · R F look · Shift run · drag to look · Esc island</span>
+        <span class="hints-walk hints-touch">Hold an arrow to walk · drag the view to look</span>
+        <span class="hints-fly hints-keys">W or ↑ fly · S or ↓ back · ← → turn · A D strafe · Space / PgUp climb · C / PgDn descend · R F look · Shift fast · drag to look · Esc island</span>
+        <span class="hints-fly hints-touch">Hold arrows to steer · Climb / Descend for height · drag the view to look</span>
       </p>
-      <div class="street-pad" data-testid="street-pad" role="group" aria-label="Movement">
-        <button type="button" class="pad-btn" data-move="turn-left" aria-label="Turn left">${iconTurnLeft()}</button>
-        <button type="button" class="pad-btn" data-move="forward" aria-label="Walk forward">${iconArrowUp()}</button>
-        <button type="button" class="pad-btn" data-move="turn-right" aria-label="Turn right">${iconTurnRight()}</button>
-        <button type="button" class="pad-btn" data-move="turn-around" aria-label="Turn around">${iconTurnAround()}</button>
-        <button type="button" class="pad-btn" data-move="back" aria-label="Walk back">${iconArrowDown()}</button>
-        <button type="button" class="pad-btn" data-move="run" aria-label="Run" aria-pressed="false">${iconRun()}</button>
+      <div class="street-controls-bottom">
+        <div class="street-altitude" data-testid="street-altitude" role="group" aria-label="Flight altitude" hidden>
+          <button type="button" class="alt-btn" data-move="ascend" data-testid="fly-climb-btn" aria-label="Climb higher">${iconClimb()}</button>
+          <button type="button" class="alt-btn" data-move="descend" data-testid="fly-descend-btn" aria-label="Descend lower">${iconDescend()}</button>
+        </div>
+        <div class="street-pad" data-testid="street-pad" role="group" aria-label="Movement">
+          <button type="button" class="pad-btn" data-move="turn-left" aria-label="Turn left">${iconTurnLeft()}</button>
+          <button type="button" class="pad-btn" data-move="forward" aria-label="Walk forward">${iconArrowUp()}</button>
+          <button type="button" class="pad-btn" data-move="turn-right" aria-label="Turn right">${iconTurnRight()}</button>
+          <button type="button" class="pad-btn" data-move="turn-around" aria-label="Turn around">${iconTurnAround()}</button>
+          <button type="button" class="pad-btn" data-move="back" aria-label="Walk back">${iconArrowDown()}</button>
+          <button type="button" class="pad-btn" data-move="run" aria-label="Run" aria-pressed="false">${iconRun()}</button>
+        </div>
       </div>
     </div>
     <div class="street-state" data-testid="street-state" hidden></div>
@@ -125,9 +161,13 @@ export function mountStreetViewHost(
   const q = <T extends HTMLElement>(id: string) => layer.querySelector<T>(`[data-testid="${id}"]`)!;
   const viewport = q<HTMLElement>('street-viewport');
   const stateEl = q<HTMLElement>('street-state');
+  const walkBtn = q<HTMLButtonElement>('street-walk-btn');
+  const flyBtn = q<HTMLButtonElement>('street-fly-btn');
   const resetBtn = q<HTMLButtonElement>('street-reset-btn');
   const sourcesBtn = q<HTMLButtonElement>('street-sources-btn');
   const islandBtn = q<HTMLButtonElement>('street-island-btn');
+  const fallbackStartBtn = q<HTMLButtonElement>('street-fallback-start-btn');
+  const noticeDismissBtn = q<HTMLButtonElement>('street-notice-dismiss-btn');
   const atlasParts = ['.atlas-topbar', '.atlas-stage', '.atlas-legend', '.atlas-panels']
     .map((sel) => shell.querySelector<HTMLElement>(sel))
     .filter((el): el is HTMLElement => !!el);
@@ -141,7 +181,10 @@ export function mountStreetViewHost(
 
   const setHostState = (next: HostState) => {
     layer.dataset.state = next;
-    resetBtn.hidden = next !== 'ready';
+    const hideControls = next !== 'ready';
+    walkBtn.hidden = hideControls;
+    flyBtn.hidden = hideControls;
+    resetBtn.hidden = hideControls;
   };
 
   const destroyView = () => {
@@ -243,10 +286,16 @@ export function mountStreetViewHost(
       view = mod.createStreetView(viewport, dataset, {
         layer,
         software: controller.getState().softwareGraphics,
+        modeBadge: q('street-mode'),
+        walkBtn,
+        flyBtn,
         location: q('street-location'),
         compass: q('street-compass'),
         limit: q('street-limit'),
+        notice: q('street-notice'),
+        noticeText: q('street-notice-text'),
         pad: q('street-pad'),
+        altitude: q('street-altitude'),
         onContextLost: () => {
           destroyView();
           setHostState('unsupported');
@@ -265,6 +314,7 @@ export function mountStreetViewHost(
     layer.dataset.enterMs = String(Math.round(performance.now() - enterStarted));
     layer.dataset.detailBytes = String(dataset.bytes);
     if (layer.contains(document.activeElement) || document.activeElement === document.body) viewport.focus();
+    view.setMode(controller.getState().streetEntryMode);
     view.setPaused(controller.getState().sourcesOpen);
   }
 
@@ -308,26 +358,29 @@ export function mountStreetViewHost(
   };
 
   // One same-document entry per visit. Never put coordinates or a pose in history.
-  const isWalkEntry = () => window.history.state?.exploreGuam === 'walk';
+  const isStreetEntry = () => {
+    const mode = window.history.state?.exploreGuam;
+    return mode === 'walk' || mode === 'fly';
+  };
   // Reload always starts at the island, even when the browser retained a walk entry.
-  if (!controller.getState().streetView && isWalkEntry()) window.history.replaceState(null, '');
-  const pushWalkEntry = () => window.history.pushState({ exploreGuam: 'walk' }, '');
+  if (!controller.getState().streetView && isStreetEntry()) window.history.replaceState(null, '');
+  const pushStreetEntry = () => window.history.pushState({ exploreGuam: controller.getState().streetEntryMode }, '');
   let returningToIsland = false;
   const onHistoryChange = () => {
     const state = controller.getState();
     if (returningToIsland) {
       returningToIsland = false;
       // A newer Walk can open before the browser finishes the previous exit.
-      if (state.streetView && !isWalkEntry()) pushWalkEntry();
+      if (state.streetView && !isStreetEntry()) pushStreetEntry();
       return;
     }
-    if (isWalkEntry() === state.streetView) return;
+    if (isStreetEntry() === state.streetView) return;
     if (state.sourcesOpen) controller.closeSources();
-    if (!isWalkEntry()) {
+    if (!isStreetEntry()) {
       goIsland();
     } else if (state.dataset && state.graphicsStatus === 'webgl2') {
       controller.selectTarget(state.dataset.pilotTarget.id);
-      controller.enterStreetView();
+      controller.enterStreetView(window.history.state.exploreGuam);
     }
   };
   window.addEventListener('popstate', onHistoryChange);
@@ -335,12 +388,12 @@ export function mountStreetViewHost(
   const onMapState = (state: MapSessionState) => {
     if (state.streetView && !wasStreetView) {
       wasStreetView = true;
-      if (!returningToIsland && !isWalkEntry()) pushWalkEntry();
+      if (!returningToIsland && !isStreetEntry()) pushStreetEntry();
       open();
     } else if (!state.streetView && wasStreetView) {
       wasStreetView = false;
       // Island and Escape consume the same entry as browser Back.
-      if (!returningToIsland && isWalkEntry()) {
+      if (!returningToIsland && isStreetEntry()) {
         returningToIsland = true;
         window.history.back();
       }
@@ -364,8 +417,24 @@ export function mountStreetViewHost(
     wasSourcesOpen = state.sourcesOpen;
   };
 
+  for (const [button, mode] of [[walkBtn, 'walk'], [flyBtn, 'fly']] as const) {
+    button.addEventListener('click', (event) => {
+      if (!view || button.getAttribute('aria-disabled') === 'true') return;
+      view.setMode(mode);
+      // After a pointer selection Space should climb. Keyboard users keep button focus.
+      if (event.detail > 0) viewport.focus({ preventScroll: true });
+    });
+  }
   resetBtn.addEventListener('click', () => {
     view?.reset();
+  });
+  fallbackStartBtn.addEventListener('click', () => {
+    view?.reset();
+    viewport.focus({ preventScroll: true });
+  });
+  noticeDismissBtn.addEventListener('click', () => {
+    view?.dismissNotice();
+    viewport.focus({ preventScroll: true });
   });
   sourcesBtn.addEventListener('click', () => controller.openSources());
   islandBtn.addEventListener('click', goIsland);

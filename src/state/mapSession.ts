@@ -19,6 +19,8 @@ export interface MapSessionState {
   readonly selectedTargetId: string | null;
   /** Street view of the selected target (second tap after selection). */
   readonly streetView: boolean;
+  /** Initial mode only. The active street renderer handles later switches. */
+  readonly streetEntryMode: 'walk' | 'fly';
   readonly resetVersion: number;
   readonly graphicsStatus: GraphicsStatus;
   readonly softwareGraphics: boolean;
@@ -78,6 +80,7 @@ export class MapSessionController {
       terrain: null,
       selectedTargetId: null,
       streetView: false,
+      streetEntryMode: 'walk',
       resetVersion: 0,
       graphicsStatus: 'checking',
       softwareGraphics: false,
@@ -134,6 +137,7 @@ export class MapSessionController {
       terrainError: null,
       selectedTargetId: null,
       streetView: false,
+      streetEntryMode: 'walk',
       dataset: null,
       loadError: null,
       statusMessage: 'Loading Guam shoreline and coordinates…',
@@ -307,13 +311,14 @@ export class MapSessionController {
   /**
    * Opens street view for the selected target. Requires a prior selectTarget and WebGL 2.
    */
-  enterStreetView(): void {
+  enterStreetView(streetEntryMode: MapSessionState['streetEntryMode'] = 'walk'): void {
     const { dataset, selectedTargetId, streetView, graphicsStatus } = this.state;
     if (streetView || !dataset || selectedTargetId !== dataset.pilotTarget.id || graphicsStatus !== 'webgl2') {
       return;
     }
     this.setState({
       streetView: true,
+      streetEntryMode,
       sourcesOpen: false,
       statusMessage: `Opening ${dataset.pilotTarget.name} street view.`,
     });
@@ -327,6 +332,7 @@ export class MapSessionController {
       activeView: 'island',
       selectedTargetId: null,
       streetView: false,
+      streetEntryMode: 'walk',
       statusMessage: 'Returned to full Guam overview.',
     });
   }
@@ -336,6 +342,7 @@ export class MapSessionController {
       activeView: 'island',
       selectedTargetId: null,
       streetView: false,
+      streetEntryMode: 'walk',
       resetVersion: this.state.resetVersion + 1,
       statusMessage: 'Returned to full Guam overview.',
     });

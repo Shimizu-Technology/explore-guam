@@ -1,0 +1,266 @@
+import { describe, expect, it } from 'vitest';
+import {
+  FLIGHT_CLIMB_MPS,
+  FLIGHT_EDGE_MARGIN_M,
+  FLIGHT_LIFTOFF_AGL_M,
+  FLIGHT_GROUND_CLEARANCE_M,
+  FLIGHT_ROOF_CLEARANCE_M,
+  FLIGHT_SPEED_MPS,
+  FlightModel,
+  idleFlightInput,
+  sampleModeTransition,
+} from '../../src/detail/flightModel';
+import { EDGE_MARGIN_M, EYE_HEIGHT_M, pointInRing, WalkModel } from '../../src/detail/walkModel';
+import { loadShippedDetail } from './detailFixture';
+
+const data = loadShippedDetail();
+
+describe('FlightModel bounds, ceiling and clearances', () => {
+  it('computes a finite practical ceiling above the highest ridge and roof', () => {
+    const flight = new FlightModel(data);
+    const maxTop = Math.max(...data.manifest.buildings.map((b) => b.top));
+    expect(flight.ceiling).toBe(250);
+    expect(flight.ceiling).toBeGreaterThan(maxTop + 55);
+  });
+
+  it('lifts off vertically from the walk pose with heading preserved and roof clearance', () => {
+    const walk = new WalkModel(data);
+    const flight = new FlightModel(data);
+    const before = walk.getPose();
+    const lifted = flight.takeoffFrom(before);
+    expect(lifted.e).toBeCloseTo(before.e, 6);
+    expect(lifted.n).toBeCloseTo(before.n, 6);
+    expect(lifted.heading).toBeCloseTo(before.heading, 6);
+    expect(lifted.alt).toBeGreaterThanOrEqual(walk.groundAt(before.e, before.n) + FLIGHT_LIFTOFF_AGL_M - 1e-6);
+    expect(lifted.alt).toBeLessThanOrEqual(flight.ceiling);
+    expect(lifted.pitch).toBeLessThan(0);
+  });
+
+  it('stops ascent at the ceiling, signals the limit, and descends immediately', () => {
+    const walk = new WalkModel(data);
+    const flight = new FlightModel(data);
+    flight.takeoffFrom(walk.getPose());
+
+    let hitCeiling = false;
+    for (let i = 0; i < 60; i += 1) {
+      const res = flight.step({ ...idleFlightInput(), ascend: 1, run: true }, 0.25);
+      if (res.limits.includes('ceiling')) {
+        hitCeiling = true;
+        break;
+      }
+    }
+    expect(hitCeiling).toBe(true);
+    expect(flight.getPose().alt).toBeCloseTo(flight.ceiling, 5);
+
+    // Continued climb stays pinned at ceiling.
+    const pinned = flight.step({ ...idleFlightInput(), ascend: 1 }, 0.5);
+    expect(pinned.moved).toBeLessThan(0.01);
+    expect(pinned.limits).toContain('ceiling');
+
+    // Immediate descent works on the next step with no ceiling limit.
+    const down = flight.step({ ...idleFlightInput(), ascend: -1 }, 0.5);
+    expect(down.moved).toBeCloseTo(FLIGHT_CLIMB_MPS * 0.5, 4);
+    expect(down.limits).toEqual([]);
+    expect(flight.getPose().alt).toBeLessThan(flight.ceiling - 5);
+  });
+
+  it.each([
+    ['west', 264010, 1492250, 270],
+    ['east', 264490, 1492250, 90],
+    ['south', 264250, 1492010, 180],
+    ['north', 264250, 1492490, 0],
+  ] as const)('stops outward flight at the %s edge, signals it, and allows immediate return', (edge, e, n, heading) => {
+    const flight = new FlightModel(data);
+    expect(flight.setPose(e, n, 210, heading, -15)).toBe(true);
+
+    const out = flight.step({ ...idleFlightInput(), forward: 1, run: true }, 1);
+    expect(out.limits).toContain(edge);
+    const p = flight.getPose();
+    const b = data.manifest.bounds;
+    const inside = { west: p.e - b.minE, east: b.maxE - p.e, south: p.n - b.minN, north: b.maxN - p.n }[edge];
+    expect(inside).toBeCloseTo(FLIGHT_EDGE_MARGIN_M, 5);
+
+    // Pushing further stays put.
+    const pinned = flight.step({ ...idleFlightInput(), forward: 1 }, 0.5);
+    expect(pinned.moved).toBeLessThan(0.01);
+    expect(pinned.limits).toContain(edge);
+
+    // Immediate return moves back inside cleanly.
+    const back = flight.step({ ...idleFlightInput(), forward: -1 }, 0.5);
+    expect(back.moved).toBeCloseTo(FLIGHT_SPEED_MPS * 0.5, 3);
+    expect(back.limits).toEqual([]);
+  });
+
+  it('blocks horizontal entry into buildings below roof height and stops descent above roofs', () => {
+    // Give one real footprint a taller roof so its limit takes precedence over the canopy floor.
+    const footprint = data.manifest.buildings.find((bl) => bl.id === 'bldg-001')!;
+    const target = { ...footprint, top: footprint.top + 10 };
+    const flight = new FlightModel({ ...data, manifest: { ...data.manifest, buildings: [target] } });
+    const ce = target.ring.reduce((s, p) => s + p[0], 0) / target.ring.length;
+    const cn = target.ring.reduce((s, p) => s + p[1], 0) / target.ring.length;
+
+    // Above roof: can position over the building centre, and descent stops at top + ROOF_CLEARANCE.
+    expect(flight.setPose(ce, cn, target.top + 20, 45, -30)).toBe(true);
+    let hitRoof = false;
+    for (let i = 0; i < 40; i += 1) {
+      const res = flight.step({ ...idleFlightInput(), ascend: -1 }, 0.2);
+      if (res.limits.includes('roof')) {
+        hitRoof = true;
+        break;
+      }
+    }
+    expect(hitRoof).toBe(true);
+    expect(flight.getPose().alt).toBeGreaterThanOrEqual(target.top + FLIGHT_ROOF_CLEARANCE_M - 1e-4);
+
+    // Below roof height: horizontal movement cannot enter the building ring.
+    const lowAlt = Math.max(flight.groundAt(ce, cn) + 1, target.top - 1);
+    expect(flight.isHorizontallyClear(ce, cn, lowAlt)).toBe(false);
+    expect(pointInRing(ce, cn, target.ring)).toBe(true);
+  });
+
+  it('crosses a road edge at minimum height without a sudden climb', () => {
+    const flight = new FlightModel(data);
+    const { e, n } = data.manifest.start;
+    expect(flight.setPose(e, n, 0, 0)).toBe(true);
+    const walk = new WalkModel(data);
+    expect(flight.planLanding(walk).reason).toBe('direct');
+    for (let i = 0; i < 45; i++) {
+      const previous = flight.getPose().alt;
+      flight.step({ ...idleFlightInput(), forward: 1, ascend: -1 }, 0.01);
+      expect(Math.abs(flight.getPose().alt - previous)).toBeLessThan(0.25);
+    }
+    expect(flight.planLanding(walk).reason).toBe('off-road');
+  });
+
+  it('keeps the same terrain clearance over streets and yards', () => {
+    const flight = new FlightModel(data);
+    const start = data.manifest.start;
+    const roadFloor = flight.minAltitudeAt(start.e, start.n);
+    expect(roadFloor.kind).toBe('ground');
+    expect(roadFloor.minAlt - flight.groundAt(start.e, start.n)).toBeCloseTo(FLIGHT_GROUND_CLEARANCE_M, 4);
+
+    // Pick an off-road point inside the sample clear of buildings.
+    const offE = 264350;
+    const offN = 1492100;
+    const offFloor = flight.minAltitudeAt(offE, offN);
+    expect(offFloor.minAlt - flight.groundAt(offE, offN)).toBeGreaterThanOrEqual(FLIGHT_GROUND_CLEARANCE_M - 1e-4);
+  });
+});
+
+describe('FlightModel safe street landing', () => {
+  it('keeps the camera on the vertical path for a direct descent', () => {
+    const flight = new FlightModel(data);
+    const walk = new WalkModel(data);
+    const from = flight.takeoffFrom(walk.getPose());
+    const landing = flight.planLanding(walk);
+    const to = { ...landing, alt: landing.eye };
+    const { pose, opacity } = sampleModeTransition(from, to, 0.5);
+    expect(opacity).toBe(1);
+    expect(pose.e).toBe(from.e);
+    expect(pose.n).toBe(from.n);
+    expect(pose.alt).toBeGreaterThan(to.alt);
+    expect(pose.alt).toBeLessThan(from.alt);
+  });
+
+  it('never interpolates through buildings when landing from the shipped roofs', () => {
+    const flight = new FlightModel(data);
+    const walk = new WalkModel(data);
+    let checked = 0;
+    for (const { ring } of data.manifest.buildings) {
+      const e = ring.reduce((sum, p) => sum + p[0], 0) / ring.length;
+      const n = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
+      if (!pointInRing(e, n, ring) || !flight.setPose(e, n, 0, 307, -35)) continue;
+      const from = flight.getPose();
+      const landing = flight.planLanding(walk);
+      const to = { ...landing, alt: landing.eye };
+      expect(landing.reason).toBe('building');
+      expect(walk.isFree(to.e, to.n)).toBe(true);
+      expect(to.heading).toBe(from.heading);
+      for (const t of [0, 0.25, 0.49, 0.5, 0.51, 0.75, 1]) {
+        const frame = sampleModeTransition(from, to, t);
+        expect(frame.pose).toBe(t < 0.5 ? from : to);
+        expect(frame.opacity).toBeCloseTo(Math.abs(1 - 2 * t));
+      }
+      checked++;
+    }
+    expect(checked).toBe(99);
+  });
+
+
+  it('reports the start and preserves heading if final placement is refused', () => {
+    const walk = new WalkModel(data);
+    const flight = new FlightModel(data);
+    expect(flight.setPose(264350, 1492100, 220, 237.4, -65)).toBe(true);
+    const planned = flight.planLanding(walk);
+    const actual = flight.completeLanding(walk, { ...planned, e: 0, roadLabel: 'Unavailable' });
+    expect(actual.reason).toBe('fallback');
+    expect(actual.roadLabel).toBe(data.manifest.start.roadLabel);
+    expect(walk.getPose()).toMatchObject({ e: actual.e, n: actual.n, heading: actual.heading, pitch: actual.pitch });
+    expect(actual.heading).toBeCloseTo(237.4);
+    expect(actual.e).toBe(walk.getStart().e);
+    expect(actual.n).toBe(walk.getStart().n);
+  });
+
+  it('lands vertically without repositioning when already over a clear street', () => {
+    const walk = new WalkModel(data);
+    const flight = new FlightModel(data);
+    const start = walk.getPose();
+    flight.takeoffFrom(start);
+    flight.look(42, -30);
+
+    const landing = flight.planLanding(walk);
+    expect(landing.repositioned).toBe(false);
+    expect(landing.reason).toBe('direct');
+    expect(landing.distance).toBe(0);
+    expect(landing.e).toBeCloseTo(start.e, 5);
+    expect(landing.n).toBeCloseTo(start.n, 5);
+    expect(landing.heading).toBeCloseTo(flight.getPose().heading, 5);
+    expect(landing.eye - landing.ground).toBeCloseTo(EYE_HEIGHT_M, 5);
+  });
+
+  it('lands on the nearest safe street when over a building, preserving heading', () => {
+    const walk = new WalkModel(data);
+    const flight = new FlightModel(data);
+    const target = data.manifest.buildings.find((bl) => bl.centreInside && bl.area > 150)!;
+    const ce = target.ring.reduce((s, p) => s + p[0], 0) / target.ring.length;
+    const cn = target.ring.reduce((s, p) => s + p[1], 0) / target.ring.length;
+
+    const heading = 237.4;
+    expect(flight.setPose(ce, cn, target.top + 20, heading, -65)).toBe(true);
+    const landing = flight.planLanding(walk);
+
+    expect(landing.repositioned).toBe(true);
+    expect(landing.reason).toBe('building');
+    expect(landing.distance).toBeGreaterThan(1);
+    expect(landing.heading).toBeCloseTo(heading, 5);
+    expect(landing.pitch).toBeGreaterThanOrEqual(-30);
+    expect(landing.pitch).toBeLessThanOrEqual(30);
+    expect(walk.insideWalkable(landing.e, landing.n)).toBe(true);
+    expect(walk.isFree(landing.e, landing.n)).toBe(true);
+    expect(pointInRing(landing.e, landing.n, target.ring)).toBe(false);
+    expect(walk.teleport(landing.e, landing.n, landing.heading, landing.pitch)).toBe(true);
+  });
+
+  it.each([
+    ['west corner', 264000.6, 1492490, 301.2],
+    ['east edge', 264499.4, 1492020, 123.5],
+    ['south edge', 264250, 1492000.6, 15.0],
+    ['north edge', 264480, 1492499.4, 180.0],
+  ] as const)('lands safely inside the sample from near the %s with heading preserved', (_label, e, n, heading) => {
+    const walk = new WalkModel(data);
+    const flight = new FlightModel(data);
+    expect(flight.setPose(e, n, 220, heading, -45)).toBe(true);
+
+    const landing = flight.planLanding(walk);
+    expect(landing.repositioned).toBe(true);
+    expect(landing.heading).toBeCloseTo(heading, 5);
+    expect(walk.insideWalkable(landing.e, landing.n)).toBe(true);
+    expect(walk.isFree(landing.e, landing.n)).toBe(true);
+    const b = data.manifest.bounds;
+    expect(landing.e).toBeGreaterThanOrEqual(b.minE + EDGE_MARGIN_M - 1e-6);
+    expect(landing.e).toBeLessThanOrEqual(b.maxE - EDGE_MARGIN_M + 1e-6);
+    expect(landing.n).toBeGreaterThanOrEqual(b.minN + EDGE_MARGIN_M - 1e-6);
+    expect(landing.n).toBeLessThanOrEqual(b.maxN - EDGE_MARGIN_M + 1e-6);
+    expect(walk.teleport(landing.e, landing.n, landing.heading, landing.pitch)).toBe(true);
+  });
+});
