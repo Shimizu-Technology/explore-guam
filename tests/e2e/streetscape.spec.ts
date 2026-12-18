@@ -37,7 +37,9 @@ const manifest = JSON.parse(fs.readFileSync(path.resolve('public/data/barrigada-
   roads: Road[];
   junctions: { id: string; label: string; e: number; n: number; ground: number }[];
 };
-const road = (id: string) => manifest.roads.find((r) => r.id === id)!.path;
+const roadsByLabel = (label: string) => manifest.roads.filter((r) => r.label === label);
+const hasVertex = (r: Road, pt: readonly [number, number]) =>
+  r.path.some(([e, n]) => Math.hypot(e - pt[0], n - pt[1]) < 0.05);
 const junction = (id: string) => manifest.junctions.find((j) => j.id === id)!;
 const DRAG_DEG_PER_PX = 0.22;
 
@@ -161,7 +163,7 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
     }
 
     // Frame the turn from N Sabana before entering the intersection.
-    const sabana = road('road-10');
+    const sabana = roadsByLabel('N Sabana Barrigada Drive')[0]!.path;
     const r16 = junction('route-16');
     await walkPath(page, testInfo, [sabana[2]!, sabana[1]!, [264030, 1492204.6]]);
     await face(page, testInfo, [r16.e, r16.n]);
@@ -171,23 +173,32 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
 
     // Follow the actual road to its west and north limits, using the other
     // carriageway for the return through the split. Stop just inside the fence.
-    const west = road('road-03');
-    const north = road('road-06');
+    const route16 = roadsByLabel('Route 16 (Army Drive)');
+    const splitPt: readonly [number, number] = [264022.9, 1492222.4];
+    const mergePt: readonly [number, number] = [264052.9, 1492309.6];
+    const west = route16.find((r) => r.path.some(([e]) => e === 264000))!.path;
+    const north = route16.find((r) => r.path.some(([, n]) => n === 1492500))!.path;
+    const carriageways = route16.filter((r) => hasVertex(r, splitPt) && hasVertex(r, mergePt));
+    const upCarriageway = carriageways[0]!.path;
+    const downCarriageway = carriageways[1]!.path;
+    const oriented = (pts: readonly [number, number][], startPt: readonly [number, number]) =>
+      Math.hypot(pts[0]![0] - startPt[0], pts[0]![1] - startPt[1]) < 0.5 ? pts : [...pts].reverse();
+
     await walkTo(page, testInfo, west[0]!);
     expect((await settled(page)).e).toBeLessThan(264004);
     await walkPath(page, testInfo, west.slice(1));
-    await walkPath(page, testInfo, road('road-04').slice(1));
-    await walkPath(page, testInfo, north.slice(1));
+    await walkPath(page, testInfo, oriented(upCarriageway, splitPt).slice(1));
+    await walkPath(page, testInfo, oriented(north, mergePt).slice(1));
     expect((await settled(page)).n).toBeGreaterThan(1492496);
-    await walkPath(page, testInfo, north.slice(0, -1).reverse());
-    await walkPath(page, testInfo, road('road-05').slice(1));
+    await walkPath(page, testInfo, oriented(north, mergePt).slice(0, -1).reverse());
+    await walkPath(page, testInfo, oriented(downCarriageway, mergePt).slice(1));
     await walkPath(page, testInfo, [west[2]!, west[1]!]);
     await expectAtJunction(page, 'route-16');
 
     // Uphill along N Sabana to Carinoso, a short way down Carinoso and back.
     await walkPath(page, testInfo, sabana.slice(1, 11));
     await expectAtJunction(page, 'carinoso');
-    const carinoso = road('road-02');
+    const carinoso = roadsByLabel('Carinoso')[0]!.path;
     await walkPath(page, testInfo, [carinoso[1]!, carinoso[2]!]);
     expect((await settled(page)).roadLabel).toBe('Carinoso');
     await walkTo(page, testInfo, carinoso[0]!);
@@ -195,13 +206,26 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
     await face(page, testInfo, carinoso[3]!);
     await capture(page, testInfo, 'junction-carinoso-ground');
 
-    // On to Lirio Avenue, down Lirio and back.
+    // On to Lirio Avenue, down Lirio past both Flores Rosa Loop junctions across the former 1492000 boundary to S Sabana, and back.
     await walkPath(page, testInfo, sabana.slice(11, 15));
     await expectAtJunction(page, 'lirio');
-    const lirio = road('road-09');
-    await walkPath(page, testInfo, [lirio[1]!, lirio[2]!]);
-    expect((await settled(page)).roadLabel).toBe('Lirio Avenue');
-    await walkTo(page, testInfo, lirio[0]!);
+    const lirio = roadsByLabel('Lirio Avenue')[0]!.path;
+    const flNorth = junction('flores-rosa-north');
+    const flSouth = junction('flores-rosa-south');
+    const sSabanaJ = junction('s-sabana');
+    const flNorthIdx = lirio.findIndex(([e, n]) => Math.hypot(e - flNorth.e, n - flNorth.n) < 0.5);
+    const flSouthIdx = lirio.findIndex(([e, n]) => Math.hypot(e - flSouth.e, n - flSouth.n) < 0.5);
+    await walkPath(page, testInfo, lirio.slice(1, flNorthIdx + 1));
+    await expectAtJunction(page, 'flores-rosa-north');
+    await walkPath(page, testInfo, lirio.slice(flNorthIdx + 1, flSouthIdx + 1));
+    const atFlSouth = await expectAtJunction(page, 'flores-rosa-south');
+    expect(atFlSouth.n).toBeLessThan(1492000);
+    await walkPath(page, testInfo, lirio.slice(flSouthIdx + 1));
+    const atSSabana = await expectAtJunction(page, 's-sabana');
+    expect(atSSabana.n).toBeLessThan(1491835);
+    expect(Math.hypot(atSSabana.e - sSabanaJ.e, atSSabana.n - sSabanaJ.n)).toBeLessThan(12);
+    // Return north along Lirio across the former 1492000 boundary back to N Sabana.
+    await walkPath(page, testInfo, [...lirio].slice(0, -1).reverse());
     const atLirio = await expectAtJunction(page, 'lirio');
     expect(atLirio.ground).toBeGreaterThan(150);
     await face(page, testInfo, sabana[12]!);

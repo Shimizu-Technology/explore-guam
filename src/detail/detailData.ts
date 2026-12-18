@@ -6,8 +6,8 @@ import type {
   HeightGrid,
 } from './types';
 
-/** Approved sample: NOAA lidar tile 20200123_264000e_1492500n nominal bounds (EPSG:8693). */
-export const DETAIL_BOUNDS = { minE: 264000, maxE: 264500, minN: 1492000, maxN: 1492500 } as const;
+/** Approved sample: Barrigada Heights 500 m × 750 m area (EPSG:8693). */
+export const DETAIL_BOUNDS = { minE: 264000, maxE: 264500, minN: 1491750, maxN: 1492500 } as const;
 export const DETAIL_MANIFEST_URL = '/data/barrigada-detail.json';
 
 /** Thrown when the data is well formed but holds nothing to walk. */
@@ -65,10 +65,10 @@ export function validateDetailManifest(payload: unknown): string | null {
     return 'Missing ground grid';
   }
   const d = ground.detail;
-  // Version 1 uses a centred 1.5 km backdrop. The apron and stitched edge
-  // depend on square, aligned 10 m cells around the entire 1 m sample.
+  // Version 1 uses a centred 1.5 km × 1.75 km backdrop (500 m margin on all sides).
+  // The apron and stitched edge depend on aligned 10 m cells around the entire 1 m sample.
   const bg = ground.backdrop;
-  if (bg.step !== 10 || bg.cols !== 151 || bg.rows !== bg.cols
+  if (bg.step !== 10 || bg.cols !== 151 || bg.rows !== 176
     || bg.minE !== DETAIL_BOUNDS.minE - 500 || bg.minN !== DETAIL_BOUNDS.minN - 500) {
     return 'Invalid backdrop grid';
   }

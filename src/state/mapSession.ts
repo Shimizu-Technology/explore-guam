@@ -304,7 +304,7 @@ export class MapSessionController {
     this.setState({
       activeView: 'detail',
       selectedTargetId: targetId,
-      statusMessage: `${this.state.dataset.pilotTarget.name} selected (500 m sample in EPSG:8693).`,
+      statusMessage: `${this.state.dataset.pilotTarget.name} selected (500 m × 750 m sample in EPSG:8693).`,
     });
   }
 

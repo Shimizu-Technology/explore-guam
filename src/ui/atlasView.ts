@@ -74,7 +74,7 @@ export function renderGuamAtlasSvg(
     );
   }
 
-  // Pilot target: Barrigada Heights (264000–264500 E, 1492000–1492500 N)
+  // Pilot target: Barrigada Heights (264000–264500 E, 1491750–1492500 N)
   const target = dataset.pilotTarget;
   const [tx, ty] = projection.project(target.center);
   const [tileMinX, tileMaxY] = projection.project([target.bounds.minE, target.bounds.minN]);
@@ -169,12 +169,12 @@ export function renderGuamAtlasSvg(
       ${landmarkMarkup}
     </g>
 
-    <!-- Barrigada Heights 500 m pilot target (keyboard & pointer/touch interactive) -->
+    <!-- Barrigada Heights 500 m × 750 m pilot target (keyboard & pointer/touch interactive) -->
     <g
       class="pilot-target-group"
       role="button"
       tabindex="0"
-      aria-label="Barrigada Heights — 500 meter neighborhood sample"
+      aria-label="Barrigada Heights — 500 by 750 meter neighborhood sample"
       aria-pressed="${isSelected ? 'true' : 'false'}"
       data-testid="target-barrigada-heights"
       data-selected="${isSelected ? 'true' : 'false'}"

@@ -36,9 +36,9 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     license: 'Public Domain (U.S. Government Work)',
     sourceUrl: 'https://www.fisheries.noaa.gov/inport/item/64812',
     provenance:
-      'InPort 64812 (NGS_Guam_topobathy_DEM_2020_9323), 47 1 m GeoTIFF tiles in EPSG:8693 (NAD83(MA11) / UTM zone 55N) and GUVD04 vertical meters. Also defines the 500 m × 500 m Barrigada Heights sample bounds (tile 20200123_264000e_1492500n: 264000–264500 E, 1492000–1492500 N).',
+      'InPort 64812 (NGS_Guam_topobathy_DEM_2020_9323), 47 1 m GeoTIFF tiles in EPSG:8693 (NAD83(MA11) / UTM zone 55N) and GUVD04 vertical meters. Also covers the 500 m × 750 m Barrigada Heights sample bounds (264000–264500 E, 1491750–1492500 N, within tile 2020_260000e_1495000n).',
     edits:
-      'Downsampled offline to a 150 m overview grid (268 × 337 samples, 0.1 m Int16 quantization, 15 m node window mean) at true 1:1 vertical scale with no exaggeration. Where the survey has gaps, the model shows water at an assumed depth. Coarse overview spacing smooths fine cliffs and predates post-2020 grading or coastal change. For street view, we resampled bare-earth tile 2020_260000e_1495000n bilinearly at 1 m spacing in the sample and 10 m across the surrounding 1.5 km, storing heights to 1 cm. The walking camera sits 1.6 m above the ground. Outside the sample the 10 m backdrop is joined to the 1 m ground without a step. Beyond 1.5 km the distant land is estimated: it eases from the last measured heights to their average and fades into the haze.',
+      'Downsampled offline to a 150 m overview grid (268 × 337 samples, 0.1 m Int16 quantization, 15 m node window mean) at true 1:1 vertical scale with no exaggeration. Where the survey has gaps, the model shows water at an assumed depth. Coarse overview spacing smooths fine cliffs and predates post-2020 grading or coastal change. For street view, we resampled bare-earth tile 2020_260000e_1495000n bilinearly at 1 m spacing in the 500 m × 750 m sample (501 × 751 posts) and 10 m across the surrounding 1.5 km × 1.75 km (151 × 176 posts), storing heights to 1 cm. The walking camera sits 1.6 m above the ground. Outside the sample the 10 m backdrop is joined to the 1 m ground without a step. Beyond the backdrop the distant land is estimated: it eases from the last measured heights to their average and fades into the haze.',
   },
   {
     id: 'census-tigerweb-roads',
@@ -50,8 +50,8 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     license: 'Public Domain (U.S. Government Work)',
     sourceUrl: 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer',
     provenance:
-      'Secondary roads (Layer 6, Route 16 / Army Drive) and local roads (Layer 8, N Sabana Barrigada Drive, Carinoso, Lirio Avenue).',
-    edits: 'Street view clips both layers to the sample in EPSG:8693 and rounds to 0.1 m. Paths repeated under an alias (Rte 16 and Army Dr, Carinoso St and Ave, Asusena and Asucena Ave) are drawn once and keep every name. Route 16 keeps its two split carriageways. Road widths of 7.2 m (Route 16) and 5.6 m (local) are estimates; one unnamed road is narrowed to 4.4 m where a footprint is 2.5 m from its centreline.',
+      'Secondary roads (Layer 6, Route 16 / Army Drive) and local roads (Layer 8, N Sabana Barrigada Drive, S Sabana Barrigada Drive, Carinoso, Lirio Avenue, Flores Rosa Loop and adjoining streets).',
+    edits: 'Street view clips both layers to the 500 m × 750 m sample in EPSG:8693 and rounds to 0.1 m. Paths repeated under an alias (Rte 16 and Army Dr, Carinoso St and Ave, Asusena and Asucena Ave, Colina Barrigada Loop and Adelfa Loop) are drawn once and keep every name. Route 16 keeps its two split carriageways. Road widths of 7.2 m (Route 16) and 5.6 m (local) are estimates; one unnamed road is narrowed to 4.4 m where a footprint is 2.5 m from its centreline.',
   },
   {
     id: 'usa-structures',
@@ -63,8 +63,8 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     license: 'CC BY 4.0',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     sourceUrl: 'https://www.arcgis.com/home/item.html?id=0ec8512ad21e4bb987d7e848d14e7e24',
-    provenance: 'Of 111 local outlines, 107 use imagery from July 7, 2026 and four use imagery from November 10, 2018.',
-    edits: 'Street view keeps only the exterior outline of the 111 footprints that intersect the sample, rounded to 0.1 m, and discards every attribute. Edge buildings keep their full outlines. Each outline becomes an illustrative low-rise building sunk at least 0.6 m below the ground around it. Heights (one storey of 3.2 m, two storeys over 600 m², plus a 0.4 m parapet) are estimates. Roof forms are chosen by pattern, not observed: flat concrete roofs with parapets, or hipped and gabled roofs on rectangular and L-shaped outlines. Windows, window hoods, water tanks, solar panels, roof units and colours are generic and do not show any real home. Nothing rises above the estimated height; eaves reach at most 0.42 m past an outline, above 2.2 m. The static map omits buildings.',
+    provenance: 'Of 180 local outlines, 174 use imagery from July 7, 2026 and six use imagery from November 10, 2018.',
+    edits: 'Street view keeps only the exterior outline of the 180 footprints that intersect the 500 m × 750 m sample, rounded to 0.1 m, oriented counterclockwise from the smallest coordinate, and discards every attribute. Edge buildings keep their full outlines. Each outline becomes an illustrative low-rise building sunk at least 0.6 m below the ground around it. Heights (one storey of 3.2 m, two storeys over 600 m², plus a 0.4 m parapet) are estimates. Roof forms are chosen by pattern, not observed: flat concrete roofs with parapets, or hipped and gabled roofs on rectangular and L-shaped outlines. Windows, window hoods, water tanks, solar panels, roof units and colours are generic and do not show any real home. Nothing rises above the estimated height; eaves reach at most 0.42 m past an outline, above 2.2 m. The static map omits buildings.',
   },
 ];
 

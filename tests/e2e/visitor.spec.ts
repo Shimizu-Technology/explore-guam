@@ -146,7 +146,7 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     }
     await detailCard.locator('summary').click();
     await expect(detailCard).toContainText('264000–264500 E');
-    await expect(detailCard).toContainText('1492000–1492500 N');
+    await expect(detailCard).toContainText('1491750–1492500 N');
 
     // Reset view returns to island overview and stays stable on repeat taps (UI-07)
     const resetBtn = page.getByTestId('reset-view-btn');

@@ -264,7 +264,7 @@ function buildPilotMarkerGroup(
 
   const centerElev = sampleTerrainElevation(terrain, target.center[0], target.center[1]) ?? 133;
 
-  // Drape the true-scale 500 m x 500 m perimeter onto the real NOAA terrain
+  // Drape the true-scale 500 m x 750 m perimeter onto the real NOAA terrain
   const steps = 8;
   const perimeterPts: THREE.Vector3[] = [];
   const edges: readonly (readonly [number, number, number, number])[] = [
@@ -291,7 +291,7 @@ function buildPilotMarkerGroup(
   const borderLoop = new THREE.LineLoop(borderGeom, borderMaterial);
   group.add(borderLoop);
 
-  // Subtle elevated fill patch for the 500 m square
+  // Subtle elevated fill patch for the 500 m x 750 m sample area
   const [cx, , cz] = epsg8693ToLocal(target.center[0], target.center[1], centerElev, origin);
   const squareGeom = new THREE.PlaneGeometry(maxE - minE, maxN - minN, steps, steps);
   squareGeom.rotateX(-Math.PI / 2);

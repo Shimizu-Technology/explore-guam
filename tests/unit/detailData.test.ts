@@ -21,31 +21,49 @@ const sameVertex = (a: EN, b: EN) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.05
 const hasVertex = (road: DetailRoad, p: EN) => road.path.some((v) => sameVertex(v, p));
 
 describe('Barrigada Heights street data (EPSG:8693)', () => {
-  it('uses the approved 500 m bounds, a 1 m ground grid and the stored checksum', () => {
+  it('uses the approved 500 m × 750 m bounds, a 1 m ground grid, 10 m backdrop and the stored checksum', () => {
     expect(manifest.bounds).toEqual(DETAIL_BOUNDS);
     expect(manifest.crs).toBe('EPSG:8693');
-    expect(manifest.ground.detail).toMatchObject({ minE: 264000, minN: 1492000, step: 1, cols: 501, rows: 501 });
+    expect(manifest.ground.detail).toMatchObject({ minE: 264000, minN: 1491750, step: 1, cols: 501, rows: 751 });
+    expect(manifest.ground.backdrop).toMatchObject({ minE: 263500, minN: 1491250, step: 10, cols: 151, rows: 176 });
     const sha = crypto.createHash('sha256').update(fs.readFileSync(groundPath)).digest('hex');
     expect(sha).toBe(manifest.ground.sha256);
     expect(fs.statSync(groundPath).size).toBe(manifest.ground.bytes);
     expect(validateDetailManifest(manifest)).toBeNull();
   });
 
-  it('matches the independent junction heights within 1 m and climbs about 30 m to Lirio', () => {
-    const refs = { 'route-16': 125.0, carinoso: 136.5, lirio: 155.5 } as Record<string, number>;
+  it('matches the independent junction heights within 1 m and climbs from Route 16 to Lirio and S Sabana', () => {
+    const refs: Record<string, number> = {
+      'route-16': 125.0,
+      carinoso: 136.5,
+      lirio: 155.5,
+      'flores-rosa-north': 160.2,
+      'flores-rosa-south': 164.1,
+      's-sabana': 166.1,
+    };
+    expect(manifest.junctions.map((j) => j.id)).toEqual(Object.keys(refs));
     for (const j of manifest.junctions) {
       const ground = sampleGrid(data.ground, j.e, j.n);
       expect(Math.abs(ground - refs[j.id]!)).toBeLessThan(1.0);
       expect(Math.abs(ground - j.ground)).toBeLessThan(0.05);
     }
-    const [r16, , lirio] = manifest.junctions;
-    const rise = sampleGrid(data.ground, lirio!.e, lirio!.n) - sampleGrid(data.ground, r16!.e, r16!.n);
+    const r16 = manifest.junctions.find((j) => j.id === 'route-16')!;
+    const lirio = manifest.junctions.find((j) => j.id === 'lirio')!;
+    const sSabana = manifest.junctions.find((j) => j.id === 's-sabana')!;
+    const rise = sampleGrid(data.ground, lirio.e, lirio.n) - sampleGrid(data.ground, r16.e, r16.n);
     expect(rise).toBeGreaterThan(28);
     expect(rise).toBeLessThan(33);
+    expect(sampleGrid(data.ground, sSabana.e, sSabana.n)).toBeGreaterThan(sampleGrid(data.ground, lirio.e, lirio.n) + 9);
   });
 
-  it('keeps the backdrop continuous with the detail ground at the sample edge', () => {
-    for (const [e, n] of [[264000, 1492250], [264500, 1492100], [264200, 1492000], [264300, 1492500]] as EN[]) {
+  it('keeps the backdrop continuous with the detail ground at all sample edges and across the former boundary', () => {
+    for (const [e, n] of [
+      [264000, 1492125],
+      [264500, 1491900],
+      [264200, 1491750],
+      [264300, 1492500],
+      [264350, 1492000],
+    ] as EN[]) {
       expect(Math.abs(sampleGrid(data.backdrop, e, n) - sampleGrid(data.ground, e, n))).toBeLessThan(1.5);
     }
   });
@@ -80,37 +98,80 @@ describe('Barrigada Heights street data (EPSG:8693)', () => {
     expect([...byLabel('Carinoso')[0]!.sourceNames].sort()).toEqual(['Carinoso Ave', 'Carinoso St']);
   });
 
-  it('connects N Sabana to Route 16, Carinoso and Lirio at shared vertices with 250 m or more of road', () => {
+  it('connects N Sabana, Lirio, both Flores Rosa Loop junctions and S Sabana at shared vertices', () => {
     const [sabana] = byLabel('N Sabana Barrigada Drive');
+    const [lirio] = byLabel('Lirio Avenue');
+    const [floresRosa] = byLabel('Flores Rosa Loop');
+    const [sSabana] = byLabel('S Sabana Barrigada Drive');
     expect(sabana!.length).toBeGreaterThanOrEqual(250);
     expect(sabana!.length).toBeCloseTo(500.3, 0);
-    expect(byLabel('Carinoso')[0]!.length).toBeCloseTo(235.8, 0);
-    for (const j of manifest.junctions) {
-      const p: EN = [j.e, j.n];
-      expect(hasVertex(sabana!, p)).toBe(true);
+    expect(byLabel('Carinoso')[0]!.length).toBeCloseTo(411.1, 0);
+    expect(lirio!.length).toBeCloseTo(475.0, 0);
+    // Lirio runs north to south from N Sabana to S Sabana across the former 1492000 N boundary.
+    expect(lirio!.path[0]![1]).toBeGreaterThan(1492200);
+    expect(lirio!.path.at(-1)![1]).toBeLessThan(1491900);
+    expect(floresRosa!.length).toBeCloseTo(322.0, 0);
+    expect(sSabana!.length).toBeCloseTo(500.4, 0);
+
+    const byId = (id: string) => manifest.junctions.find((j) => j.id === id)!;
+    for (const id of ['route-16', 'carinoso', 'lirio']) {
+      const j = byId(id);
+      expect(hasVertex(sabana!, [j.e, j.n])).toBe(true);
+    }
+    for (const id of ['lirio', 'flores-rosa-north', 'flores-rosa-south', 's-sabana']) {
+      const j = byId(id);
+      expect(hasVertex(lirio!, [j.e, j.n])).toBe(true);
     }
     const r16 = byLabel('Route 16 (Army Drive)');
     expect(r16.some((r) => hasVertex(r, sabana!.path[0]!))).toBe(true);
     expect(hasVertex(byLabel('Carinoso')[0]!, [264260.3, 1492225.1])).toBe(true);
-    expect(hasVertex(byLabel('Lirio Avenue')[0]!, [264442.5, 1492279.6])).toBe(true);
+    expect(hasVertex(floresRosa!, [264388.8, 1492081.9])).toBe(true);
+    expect(hasVertex(floresRosa!, [264342.1, 1491947.3])).toBe(true);
+    expect(hasVertex(sSabana!, [264332.3, 1491823.5])).toBe(true);
     // The west junction sits 18.4 m inside the edge.
     expect(sabana!.path[0]![0] - DETAIL_BOUNDS.minE).toBeCloseTo(18.4, 1);
   });
 
-  it('keeps 111 credited outlines, 100 centred inside, with no attributes and no floating solids', () => {
-    expect(manifest.buildings).toHaveLength(111);
-    expect(manifest.buildings.filter((b) => b.centreInside)).toHaveLength(100);
+  it('keeps 180 credited canonical outlines, 167 centred inside, with no attributes and no floating solids', () => {
+    expect(manifest.buildings).toHaveLength(180);
+    expect(manifest.buildings.filter((b) => b.centreInside)).toHaveLength(167);
     const raw = fs.readFileSync(manifestPath, 'utf-8');
     expect(raw).not.toMatch(/IMAGE_NAME|ADDRESS|PARCEL|OBJECTID|BUILD_ID|attributes/i);
+    const seenRings = new Set<string>();
+    let northCount = 0;
+    let southCount = 0;
     for (const b of manifest.buildings) {
       expect(Object.keys(b).sort()).toEqual(['area', 'base', 'centreInside', 'id', 'ring', 'storeys', 'top']);
-      for (const [e, n] of b.ring) {
-        if (e < 264000 || e > 264500 || n < 1492000 || n > 1492500) continue;
+      // Canonical ring rule (matches p1.09): 0.1 m rounded, no closure/consecutive dupes, CCW, rotated to lex-min.
+      const ring = b.ring;
+      expect(ring.length).toBeGreaterThanOrEqual(3);
+      expect(ring[0]).not.toEqual(ring.at(-1));
+      let signedArea = 0;
+      for (let i = 0; i < ring.length; i += 1) {
+        const [e, n] = ring[i]!;
+        const [ne, nn] = ring[(i + 1) % ring.length]!;
+        expect(Math.round(e * 10) / 10).toBe(e);
+        expect(Math.round(n * 10) / 10).toBe(n);
+        expect(e === ne && n === nn).toBe(false);
+        signedArea += e * nn - ne * n;
+        if (i > 0) {
+          const [mE, mN] = ring[0]!;
+          expect(mE < e || (mE === e && mN < n)).toBe(true);
+        }
+        if (e < DETAIL_BOUNDS.minE || e > DETAIL_BOUNDS.maxE || n < DETAIL_BOUNDS.minN || n > DETAIL_BOUNDS.maxN) continue;
         const ground = sampleGrid(data.ground, e, n);
         expect(b.base).toBeLessThan(ground);
         expect(b.top - ground).toBeGreaterThan(3.2);
       }
+      expect(signedArea / 2).toBeGreaterThan(1);
+      const key = JSON.stringify(ring);
+      expect(seenRings.has(key)).toBe(false);
+      seenRings.add(key);
+      if (ring[0]![1] >= 1492000) northCount += 1;
+      else southCount += 1;
     }
+    expect(northCount).toBeGreaterThan(90);
+    expect(southCount).toBeGreaterThan(50);
   });
 
   it('keeps every road centreline clear of footprints (block buildings, not roads)', () => {
@@ -124,7 +185,7 @@ describe('Barrigada Heights street data (EPSG:8693)', () => {
     // Independent figures from the geography check (geography-qa.md, December 18, 2026).
     expect(byLabel('N Sabana Barrigada Drive')[0]!.minBuildingClearance).toBeCloseTo(5.4, 0);
     expect(byLabel('Lirio Avenue')[0]!.minBuildingClearance).toBeCloseTo(5.3, 0);
-    expect(byLabel('Carinoso')[0]!.minBuildingClearance).toBeCloseTo(13.6, 0);
+    expect(byLabel('Carinoso')[0]!.minBuildingClearance).toBeCloseTo(10.6, 0);
     expect(Math.min(...byLabel('Route 16 (Army Drive)').map((r) => r.minBuildingClearance))).toBeCloseTo(17.2, 0);
   });
 
@@ -162,10 +223,15 @@ describe('Street data validation and bad data', () => {
       expect(validateDetailManifest({ ...good, buildings: [{ ...good.buildings[0], ...patch }] })).toMatch(/building/);
     }
     const { detail, backdrop } = good.ground;
-    for (const patch of [{ cols: 150 }, { minN: backdrop.minN + 1 }, { step: 20 }]) {
+    for (const patch of [{ cols: 150 }, { rows: 151 }, { cols: 176, rows: 151 }, { minN: backdrop.minN + 1 }, { step: 20 }]) {
       const grid = { ...backdrop, ...patch };
       const bytes = 2 * (detail.rows * detail.cols + grid.rows * grid.cols);
       expect(validateDetailManifest({ ...good, ground: { ...good.ground, backdrop: grid, bytes } })).toMatch(/backdrop/i);
+    }
+    for (const patch of [{ rows: 501 }, { cols: 751, rows: 501 }, { cols: 500 }, { minN: 1492000 }]) {
+      const grid = { ...detail, ...patch };
+      const bytes = 2 * (grid.rows * grid.cols + backdrop.rows * backdrop.cols);
+      expect(validateDetailManifest({ ...good, ground: { ...good.ground, detail: grid, bytes } })).toMatch(/Ground grid/i);
     }
   });
 
@@ -206,7 +272,7 @@ describe('Street data validation and bad data', () => {
     const progress: number[] = [];
     vi.stubGlobal('fetch', mockFetch(good, readGroundBuffer()));
     const ok = await fetchDetailDataset(new AbortController().signal, (p) => progress.push(p.loaded / p.total));
-    expect(ok.ground.heights).toHaveLength(501 * 501);
+    expect(ok.ground.heights).toHaveLength(501 * 751);
     expect(progress.at(-1)).toBe(1);
 
     const empty = clone();

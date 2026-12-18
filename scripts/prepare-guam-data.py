@@ -182,19 +182,19 @@ def main() -> None:
         feature("1390141", "tumon-bay", "water"),
     ]
 
-    # Barrigada Heights nominal 500 m NOAA lidar tile bounds (EPSG:8693)
+    # Barrigada Heights 500 m × 750 m neighborhood area (EPSG:8693)
     pilot_target = {
         "id": "barrigada-heights",
         "name": "Barrigada Heights",
-        "subtitle": "500 m neighborhood sample",
-        "tileId": "20200123_264000e_1492500n",
+        "subtitle": "500 m × 750 m neighborhood sample",
+        "tileId": "2020_260000e_1495000n",
         "bounds": {
             "minE": 264000,
             "maxE": 264500,
-            "minN": 1492000,
+            "minN": 1491750,
             "maxN": 1492500,
         },
-        "center": [264250, 1492250],
+        "center": [264250, 1492125],
         "referenceStreets": [
             "N Sabana Barrigada Drive",
             "Route 16 (Army Drive)",

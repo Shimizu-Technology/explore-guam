@@ -54,7 +54,7 @@ export interface Plant {
   readonly trunk: number;
   readonly yaw: number;
   readonly tint: number;
-  /** Inside the 500 m sample (true) or part of the backdrop. */
+  /** Inside the sample (true) or part of the backdrop. */
   readonly inSample: boolean;
 }
 
@@ -64,8 +64,10 @@ export interface PlacementOptions {
   readonly groundAt: (e: number, n: number) => number;
   /** Drawn backdrop height outside the sample. */
   readonly backdropAt: (e: number, n: number) => number;
-  /** Half size of the backdrop square around the sample centre. */
-  readonly backdropHalf: number;
+  /** Half width (E–W) of the backdrop rectangle around the sample centre. */
+  readonly backdropHalfE: number;
+  /** Half height (N–S) of the backdrop rectangle around the sample centre. */
+  readonly backdropHalfN: number;
   readonly stitchWidth: number;
 }
 
@@ -188,17 +190,31 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
       // Reserve the crown (including palm lean) and overhanging architecture.
       if (near < plant.reach + MAX_PROJECTION_M) continue;
       if (pe - plant.reach < b.minE || pe + plant.reach > b.maxE || pn - plant.reach < b.minN || pn + plant.reach > b.maxN) continue;
+      // On steep slopes, ensure the canopy stays within MAX_PLANT_HEIGHT_M of the downhill ground under its reach.
+      if (plant.top - plant.ground > 7) {
+        const r = plant.reach + 1;
+        let minNearby = plant.ground;
+        for (let k = 0; k < 8; k += 1) {
+          const a = (k * Math.PI) / 4;
+          const ge = Math.min(b.maxE, Math.max(b.minE, pe + Math.cos(a) * r));
+          const gn = Math.min(b.maxN, Math.max(b.minN, pn + Math.sin(a) * r));
+          minNearby = Math.min(minNearby, opts.groundAt(ge, gn));
+        }
+        if (plant.top - minNearby > MAX_PLANT_HEIGHT_M) continue;
+      }
       plants.push(plant);
     }
   }
 
   // Backdrop: the same mix near the sample, fading to low-detail canopy clumps.
-  const half = opts.backdropHalf;
+  const halfE = opts.backdropHalfE;
+  const halfN = opts.backdropHalfN;
+  const maxHalf = Math.max(halfE, halfN);
   const cE = (b.minE + b.maxE) / 2;
   const cN = (b.minN + b.maxN) / 2;
   const step = opts.lite ? 24 : 16;
-  for (let n = cN - half + step / 2; n < cN + half; n += step) {
-    for (let e = cE - half + step / 2; e < cE + half; e += step) {
+  for (let n = cN - halfN + step / 2; n < cN + halfN; n += step) {
+    for (let e = cE - halfE + step / 2; e < cE + halfE; e += step) {
       const pe = e + (rand() - 0.5) * step * 0.9;
       const pn = n + (rand() - 0.5) * step * 0.9;
       const roll = rand();
@@ -210,10 +226,10 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
       const d = Math.hypot(dx, dy);
       // Stay off the stitched strip (10 m) so every trunk stands on the plain backdrop.
       if (Math.max(dx, dy) < opts.stitchWidth + 2) continue;
-      if (Math.abs(pe - cE) > half - 12 || Math.abs(pn - cN) > half - 12) continue;
+      if (Math.abs(pe - cE) > halfE - 12 || Math.abs(pn - cN) > halfN - 12) continue;
       // Patchy woodland: dense groves, open fields, thinning with distance.
       const grove = smoothstep(0.3, 0.72, patch(pe, pn));
-      const density = (d < 60 ? 0.55 : 0) + grove * 0.9 * (1 - d / (half * 1.6));
+      const density = (d < 60 ? 0.55 : 0) + grove * 0.9 * (1 - d / (maxHalf * 1.6));
       if (roll > density) continue;
       if (inCorridor(rays, pe, pn)) continue;
       const kindRoll = rand();

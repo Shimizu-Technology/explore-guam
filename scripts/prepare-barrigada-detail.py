@@ -27,18 +27,21 @@ import pathlib
 import struct
 import sys
 
-# Approved sample: NOAA lidar tile 20200123_264000e_1492500n nominal bounds.
+# Approved sample: Barrigada Heights 500 m x 750 m area (EPSG:8693),
+# extending 250 m south of NOAA lidar tile 20200123_264000e_1492500n.
 MIN_E, MAX_E = 264000.0, 264500.0
-MIN_N, MAX_N = 1492000.0, 1492500.0
-ORIGIN_E, ORIGIN_N = 264250.0, 1492250.0
+MIN_N, MAX_N = 1491750.0, 1492500.0
+ORIGIN_E, ORIGIN_N = 264250.0, 1492125.0
 
-# Detail ground: 1 m posts at integer coordinates, 501 x 501.
+# Detail ground: 1 m posts at integer coordinates, 501 x 751.
 DETAIL_STEP = 1.0
-DETAIL_COUNT = 501
-# Backdrop ground: 10 m posts over a 1.5 km square centred on the sample.
-BACK_MIN_E, BACK_MIN_N = 263500.0, 1491500.0
+DETAIL_COLS = 501
+DETAIL_ROWS = 751
+# Backdrop ground: 10 m posts over a 1.5 km x 1.75 km area centred on the sample (500 m margin).
+BACK_MIN_E, BACK_MIN_N = 263500.0, 1491250.0
 BACK_STEP = 10.0
-BACK_COUNT = 151
+BACK_COLS = 151
+BACK_ROWS = 176
 
 NODATA = -999999.0
 
@@ -336,8 +339,16 @@ def path_ring_distance(path, ring) -> float:
 def display_name(raw: str | None) -> str | None:
     if raw is None:
         return None
-    replacements = {"N Sabana Barrigada Dr": "N Sabana Barrigada Drive", "Lirio Ave": "Lirio Avenue",
-                    "Old Coral Pit Rd": "Old Coral Pit Road", "Daua Ct": "Daua Court"}
+    replacements = {
+        "N Sabana Barrigada Dr": "N Sabana Barrigada Drive",
+        "S Sabana Barrigada Dr": "S Sabana Barrigada Drive",
+        "Lirio Ave": "Lirio Avenue",
+        "Calachucha Ave": "Calachucha Avenue",
+        "Old Coral Pit Rd": "Old Coral Pit Road",
+        "Daua Ct": "Daua Court",
+        "Puti Tai Nobio St": "Puti Tai Nobio Street",
+        "US Army Jose S Perez St": "US Army Jose S Perez Street",
+    }
     return replacements.get(raw, raw)
 
 
@@ -411,23 +422,46 @@ def prepare_roads(layer6: dict, layer8: dict):
 # --------------------------------------------------------------------------------------
 
 
+def canonical_ring(raw_ring) -> list[tuple[float, float]]:
+    """Canonical exterior ring: rounded to 0.1 m, deduped closure and consecutive
+    duplicates, oriented counter-clockwise, rotated to lexicographically smallest vertex."""
+    ring: list[tuple[float, float]] = []
+    for x, y in raw_ring:
+        pt = (r1(x), r1(y))
+        if not ring or ring[-1] != pt:
+            ring.append(pt)
+    if len(ring) > 1 and ring[0] == ring[-1]:
+        ring.pop()
+    if len(ring) < 3:
+        raise ValueError("Degenerate footprint: fewer than 3 unique vertices")
+    if ring_area(ring) < 0:
+        ring = list(reversed(ring))  # counter-clockwise in E/N
+    area = ring_area(ring)
+    if area <= 1:
+        raise ValueError("Degenerate footprint: area <= 1 m^2")
+    min_pt = min(ring)
+    if ring.count(min_pt) != 1:
+        raise ValueError(f"Ambiguous footprint ring: duplicate minimum vertex {min_pt}")
+    min_idx = ring.index(min_pt)
+    return ring[min_idx:] + ring[:min_idx]
+
+
 def prepare_buildings(structures: dict, dem: GeoTiff, roads):
     wkid = structures.get("spatialReference", {}).get("latestWkid")
     if wkid != 8693:
         raise ValueError("Structures are not EPSG:8693")
     buildings = []
+    seen_rings: set[tuple[tuple[float, float], ...]] = set()
     min_clearance = {}
     for feature in structures["features"]:
         rings = feature["geometry"]["rings"]
         # Exterior ring only (geometry only; every attribute is discarded).
-        ring = [(r1(x), r1(y)) for x, y in rings[0]]
-        if ring[0] == ring[-1]:
-            ring = ring[:-1]
-        if ring_area(ring) < 0:
-            ring = list(reversed(ring))  # counter-clockwise in E/N
+        ring = canonical_ring(rings[0])
+        ring_key = tuple(ring)
+        if ring_key in seen_rings:
+            raise ValueError(f"Ambiguous duplicate footprint ring starting at {ring[0]}")
+        seen_rings.add(ring_key)
         area = ring_area(ring)
-        if area <= 1:
-            raise ValueError("Degenerate footprint")
         xs = [p[0] for p in ring]
         ys = [p[1] for p in ring]
         samples = list(ring)
@@ -457,7 +491,7 @@ def prepare_buildings(structures: dict, dem: GeoTiff, roads):
             d = path_ring_distance([tuple(p) for p in road["path"]], ring)
             key = road["id"]
             min_clearance[key] = min(min_clearance.get(key, math.inf), d)
-    buildings.sort(key=lambda b: (b["ring"][0][0], b["ring"][0][1]))
+    buildings.sort(key=lambda b: (b["ring"][0][0], b["ring"][0][1], b["ring"]))
     for i, b in enumerate(buildings):
         b["id"] = f"bldg-{i + 1:03d}"
     return buildings, min_clearance
@@ -468,11 +502,11 @@ def prepare_buildings(structures: dict, dem: GeoTiff, roads):
 # --------------------------------------------------------------------------------------
 
 
-def grid(dem: GeoTiff, min_e: float, min_n: float, step: float, count: int):
+def grid(dem: GeoTiff, min_e: float, min_n: float, step: float, cols: int, rows: int):
     values = []
-    for row in range(count):  # row 0 = south edge
+    for row in range(rows):  # row 0 = south edge
         n = min_n + row * step
-        for col in range(count):
+        for col in range(cols):
             values.append(dem.sample(min_e + col * step, n))
     return values
 
@@ -491,12 +525,16 @@ def main(argv: list[str]) -> int:
     layer8 = json.loads(r8_path.read_text())
     structures = json.loads(st_path.read_text())
 
-    if len(structures["features"]) != 111:
-        raise ValueError(f"Expected 111 intersecting outlines, found {len(structures['features'])}")
+    if len(structures["features"]) != 180:
+        raise ValueError(f"Expected 180 intersecting outlines, found {len(structures['features'])}")
 
-    detail = grid(dem, MIN_E, MIN_N, DETAIL_STEP, DETAIL_COUNT)
-    backdrop = grid(dem, BACK_MIN_E, BACK_MIN_N, BACK_STEP, BACK_COUNT)
-    base = math.floor(min(min(detail), min(backdrop)))
+    detail = grid(dem, MIN_E, MIN_N, DETAIL_STEP, DETAIL_COLS, DETAIL_ROWS)
+    backdrop = grid(dem, BACK_MIN_E, BACK_MIN_N, BACK_STEP, BACK_COLS, BACK_ROWS)
+    min_h = min(min(detail), min(backdrop))
+    max_h = max(max(detail), max(backdrop))
+    base = math.floor(min_h)
+    if (max_h - base) * 100 > 65535:
+        raise ValueError(f"Height span {min_h:.2f}..{max_h:.2f} m exceeds Uint16 cm range")
     encoded = bytearray()
     for v in detail + backdrop:
         cm = round((v - base) * 100)
@@ -527,6 +565,9 @@ def main(argv: list[str]) -> int:
         ("route-16", "N Sabana and Route 16", 264018.4, 1492208.1, 125.0),
         ("carinoso", "N Sabana and Carinoso", 264260.3, 1492225.1, 136.5),
         ("lirio", "N Sabana and Lirio Avenue", 264442.5, 1492279.6, 155.5),
+        ("flores-rosa-north", "Lirio Avenue and Flores Rosa Loop (north)", 264388.8, 1492081.9, 160.2),
+        ("flores-rosa-south", "Lirio Avenue and Flores Rosa Loop (south)", 264342.1, 1491947.3, 164.1),
+        ("s-sabana", "S Sabana and Lirio Avenue", 264332.3, 1491823.5, 166.1),
     ]
     junctions = [{"id": jid, "label": label, "e": e, "n": n,
                   "ground": round(dem.sample(e, n), 2), "reference": ref}
@@ -545,8 +586,8 @@ def main(argv: list[str]) -> int:
             "sha256": hashlib.sha256(bytes(encoded)).hexdigest(),
             "encoding": "uint16le centimetres above baseHeight, rows south to north",
             "baseHeight": base,
-            "detail": {"minE": MIN_E, "minN": MIN_N, "step": DETAIL_STEP, "cols": DETAIL_COUNT, "rows": DETAIL_COUNT},
-            "backdrop": {"minE": BACK_MIN_E, "minN": BACK_MIN_N, "step": BACK_STEP, "cols": BACK_COUNT, "rows": BACK_COUNT},
+            "detail": {"minE": MIN_E, "minN": MIN_N, "step": DETAIL_STEP, "cols": DETAIL_COLS, "rows": DETAIL_ROWS},
+            "backdrop": {"minE": BACK_MIN_E, "minN": BACK_MIN_N, "step": BACK_STEP, "cols": BACK_COLS, "rows": BACK_ROWS},
         },
         "roads": roads,
         "buildings": buildings,

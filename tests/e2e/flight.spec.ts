@@ -314,7 +314,8 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await settled(page);
     const overRoof = await flightPose(page);
     const building = readManifestJson().buildings.find((b) => pointInRing(overRoof.e, overRoof.n, b.ring));
-    expect(building?.id).toBe('bldg-014');
+    expect(building).toBeDefined();
+    expect(building!.centreInside).toBe(true);
     expect(overRoof.eye).toBeGreaterThan(building!.top);
 
     // Tap Walk: lands on nearest safe street with heading preserved and shows explanation + Return to start.

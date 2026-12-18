@@ -198,7 +198,7 @@ export function mountStreetViewHost(
     if (kind === 'loading') {
       stateEl.innerHTML = `<div class="state-card street-card" role="status" data-testid="street-loading">
         <h2 class="state-card-heading"><span class="spinner" aria-hidden="true"></span><span>Loading Barrigada Heights</span></h2>
-        <p class="state-card-text">Loading ground, roads and buildings for the 500 m sample.</p>
+        <p class="state-card-text">Loading ground, roads and buildings for the 500 m × 750 m sample.</p>
         <div class="street-progress" role="progressbar" aria-label="Street data loaded" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-testid="street-progress">
           <span class="street-progress-bar"></span>
         </div>

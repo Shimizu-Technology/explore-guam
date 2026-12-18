@@ -461,7 +461,7 @@ export function mountExploreGuamApp(
         >
           <div class="floating-card-header">
             <div>
-              <p class="floating-card-kicker">500 m × 500 m</p>
+              <p class="floating-card-kicker">500 m × 750 m</p>
               <h2 class="floating-card-title" id="target-card-title">${escapeHtml(target.name)}</h2>
             </div>
             <button
