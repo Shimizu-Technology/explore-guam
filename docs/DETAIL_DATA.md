@@ -6,7 +6,7 @@ The street view loads two local files on demand when a visitor chooses **Walk N 
 | --- | ---: | --- |
 | `public/data/barrigada-detail.json` | 33,220 | Roads, building solids, junction checks, start pose, input checksums |
 | `public/data/barrigada-ground.bin` | 547,604 | Ground heights, Uint16 little-endian centimetres above 73 m, rows south to north |
-| `dist/assets/streetView-*.js` | 51,687 on disk (52,166 transferred in the integrated test) | Street renderer, procedural streetscape and controls, loaded with the data |
+| `dist/assets/streetView-*.js` | 51,001 on disk (51,480 transferred in the integrated retest) | Street renderer, procedural streetscape and controls, loaded with the data |
 
 All horizontal coordinates are EPSG:8693 (NAD83(MA11) / UTM zone 55N) metres. Heights are GUVD04 (Geoid12B) metres from the NOAA DEM. The scene uses a local frame with `x = easting − 264250`, `y = height`, `z = 1492250 − northing`, so north is `−z` and the vertical scale is true.
 
@@ -75,7 +75,7 @@ The script stops if the DEM is not EPSG:8693 LZW float32 PixelIsPoint, if a quer
 ## Runtime behaviour
 
 - The island and street scenes share Three.js. The street module and its data load locally after **Walk** or **Fly**. A return visit reuses them until reload.
-- The loader rejects data whose bounds differ from 264000–264500 E and 1492000–1492500 N, whose grid does not cover the sample, or whose roads, buildings or start are malformed. A ground file of the wrong length is rejected. Visitors see **Street view unavailable** with Retry and Island and no technical detail.
+- The loader checks the centred 151 × 151 backdrop, each clipped road’s class and rounded path length, positive building area and one or two storeys. It rejects data whose bounds differ from 264000–264500 E and 1492000–1492500 N, whose grid does not cover the sample, or whose roads, buildings or start are malformed. A ground file of the wrong length is rejected. Visitors see **Street view unavailable** with Retry and Island and no technical detail.
 - Data with no roads or buildings shows **No street data found** with Retry and Island.
 - **Island** during loading aborts both requests. A late response is ignored.
 - Without WebGL 2 the Barrigada Heights card explains that street view needs 3D graphics and offers **Retry graphics**; the map keeps working. If the renderer fails at entry, or the context is lost, the street view shows **Street view needs 3D graphics** with Retry and Island.
@@ -95,7 +95,7 @@ The streetscape is generated in the browser from the same data. No art, textures
 ### Planting
 
 - Coconut palms, round broadleaf trees, flame trees (about a third in bloom), shrubs (a quarter flowering) and, outside the sample, low-detail canopy clumps. A smooth noise field leaves open lawns between groves. Near buildings, palms and shrubs are more common.
-- **Clearances.** Every part of every plant in the sample stays at least 0.5 m outside the drawn kerb, more than its full reach (1.2 radii, plus a palm's lean) from each road edge. No plant stands within 14 m of a mapped junction or 15 m of the walk start. Both planting passes keep the full crown reach, including palm lean, plus 0.42 m for projecting eaves and hoods, clear of every footprint. Backdrop plants stay 12 m outside the sample, off the stitched edge, and out of a 14 m corridor beyond each road that leaves the sample.
+- **Clearances.** Every part of every plant in the sample stays at least 1 m outside the drawn kerb, more than its full reach (1.2 radii, plus a palm's lean) from each road edge. No plant stands within 14 m of a mapped junction or 15 m of the walk start. Both planting passes keep the full crown reach, including palm lean, plus 0.42 m for projecting eaves and hoods, clear of every footprint. Backdrop plants stay 12 m outside the sample, off the stitched edge, and out of a 14 m corridor beyond each road that leaves the sample.
 - **Maximum plant height: 11 m above the ground at the trunk** (`MAX_PLANT_HEIGHT_M`, exported from `streetScene.ts` for flight safety bounds). The tallest palms reach 10.1 m, broadleaf trees 8.3 m, flame trees 5.5 m and backdrop clumps 8.7 m.
 - Full quality draws 1,670 plants in the sample and 1,979 in the backdrop. Software graphics and coarse-pointer devices use simpler shapes and draw 919 and 903 plants respectively.
 

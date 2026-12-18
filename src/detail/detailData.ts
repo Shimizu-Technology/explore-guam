@@ -65,11 +65,18 @@ export function validateDetailManifest(payload: unknown): string | null {
     return 'Missing ground grid';
   }
   const d = ground.detail;
+  // Version 1 uses a centred 1.5 km backdrop. The apron and stitched edge
+  // depend on square, aligned 10 m cells around the entire 1 m sample.
+  const bg = ground.backdrop;
+  if (bg.step !== 10 || bg.cols !== 151 || bg.rows !== bg.cols
+    || bg.minE !== DETAIL_BOUNDS.minE - 500 || bg.minN !== DETAIL_BOUNDS.minN - 500) {
+    return 'Invalid backdrop grid';
+  }
   const expectedBytes = (gridCells(d) + gridCells(ground.backdrop)) * Uint16Array.BYTES_PER_ELEMENT;
   if (!Number.isSafeInteger(ground.bytes) || ground.bytes !== expectedBytes) {
     return 'Ground bytes do not match the grids';
   }
-  if (d.minE !== DETAIL_BOUNDS.minE || d.minN !== DETAIL_BOUNDS.minN
+  if (d.step !== 1 || d.minE !== DETAIL_BOUNDS.minE || d.minN !== DETAIL_BOUNDS.minN
     || d.minE + d.step * (d.cols - 1) !== DETAIL_BOUNDS.maxE
     || d.minN + d.step * (d.rows - 1) !== DETAIL_BOUNDS.maxN) {
     return 'Ground grid does not cover the sample';
@@ -88,15 +95,27 @@ export function validateDetailManifest(payload: unknown): string | null {
     if (!road || typeof road !== 'object') return 'Malformed road';
     const r = road as Record<string, unknown>;
     if (typeof r.id !== 'string' || typeof r.label !== 'string' || !isNum(r.width) || r.width <= 0
+      || (r.class !== 'local' && r.class !== 'secondary') || !isNum(r.length) || r.length <= 0
       || !isNum(r.minBuildingClearance) || r.minBuildingClearance <= r.width / 2
       || !Array.isArray(r.path) || r.path.length < 2 || !r.path.every(isEN)) {
       return 'Malformed road';
     }
+    // The stripe generator advances along this length. The exporter rounds
+    // the length of the clipped, rounded path to the nearest decimetre.
+    let length = 0;
+    for (const [i, [e, n]] of r.path.entries()) {
+      if (e < DETAIL_BOUNDS.minE || e > DETAIL_BOUNDS.maxE
+        || n < DETAIL_BOUNDS.minN || n > DETAIL_BOUNDS.maxN) return 'Malformed road';
+      const previous = r.path[i - 1];
+      if (previous) length += Math.hypot(e - previous[0], n - previous[1]);
+    }
+    if (!length || Math.abs(length - r.length) > 0.05 + 1e-6) return 'Malformed road length';
   }
   for (const building of m.buildings as unknown[]) {
     if (!building || typeof building !== 'object') return 'Malformed building';
     const bl = building as Record<string, unknown>;
     if (typeof bl.id !== 'string' || !isNum(bl.base) || !isNum(bl.top) || bl.top <= bl.base
+      || (bl.storeys !== 1 && bl.storeys !== 2) || !isNum(bl.area) || bl.area <= 0
       || !Array.isArray(bl.ring) || bl.ring.length < 3 || !bl.ring.every(isEN)) {
       return 'Malformed building';
     }

@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, ShapeUtils, Vector2 } from 'three';
 import type { DetailBuilding, EN } from '../types';
 import { epsg8693ToLocal, type LocalOrigin } from '../../graphics/threeRenderer';
+import { distanceToPath, distanceToSegment, pointInRing } from '../walkModel';
 import { hash } from './random';
 
 /**
@@ -146,7 +147,7 @@ function fitsRing(rects: RoofRect[], ring: readonly EN[]): RoofRect[] {
     for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
       const e = r.ce + r.ue * r.a * su - r.un * r.b * sv;
       const n = r.cn + r.un * r.a * su + r.ue * r.b * sv;
-      if (!pointIn(e, n, ring) && distToRing(e, n, ring) > 0.15) return [];
+      if (!pointInRing(e, n, ring) && distToRing(e, n, ring) > 0.15) return [];
     }
   }
   return rects;
@@ -455,7 +456,7 @@ function flatRoof(
     for (const off of [-w - 0.05, w + 0.05]) {
       const e0 = se + off - w;
       const e1 = se + off + w;
-      if (!pointIn(e0, sn - d, inner) || !pointIn(e1, sn + d, inner) || !pointIn(e0, sn + d, inner) || !pointIn(e1, sn - d, inner)) continue;
+      if (!pointInRing(e0, sn - d, inner) || !pointInRing(e1, sn + d, inner) || !pointInRing(e0, sn + d, inner) || !pointInRing(e1, sn - d, inner)) continue;
       out.quad(L(e0, sn - d, lo), L(e1, sn - d, lo), L(e1, sn + d, hi), L(e0, sn + d, hi), SOLAR, UP);
       out.quad(L(e0, sn - d, deck), L(e1, sn - d, deck), L(e1, sn - d, lo), L(e0, sn - d, lo), UNIT, [0, 0, 1]);
     }
@@ -472,28 +473,8 @@ function box(out: Builder, L: (e: number, n: number, h: number) => V3, ce: numbe
   out.quad(L(c[0][0], c[0][1], y1), L(c[1][0], c[1][1], y1), L(c[2][0], c[2][1], y1), L(c[3][0], c[3][1], y1), color, UP);
 }
 
-function pointIn(e: number, n: number, ring: readonly EN[]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const [xi, yi] = ring[i]!;
-    const [xj, yj] = ring[j]!;
-    if ((yi > n) !== (yj > n) && e < ((xj - xi) * (n - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
 function distToRing(e: number, n: number, ring: readonly EN[]): number {
-  let best = Infinity;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const [ax, ay] = ring[j]!;
-    const [bx, by] = ring[i]!;
-    const dx = bx - ax;
-    const dy = by - ay;
-    const l2 = dx * dx + dy * dy;
-    const t = l2 ? Math.max(0, Math.min(1, ((e - ax) * dx + (n - ay) * dy) / l2)) : 0;
-    best = Math.min(best, Math.hypot(e - ax - t * dx, n - ay - t * dy));
-  }
-  return best;
+  return Math.min(distanceToPath(e, n, ring), distanceToSegment(e, n, ring[ring.length - 1]!, ring[0]!));
 }
 
 /** A deck point at least 2 m inside the parapet, or null. */
@@ -507,7 +488,7 @@ function fittingSpot(inner: readonly EN[], bi: number): EN | null {
   for (let k = 0; k < 24; k += 1) {
     const e = minE + (maxE - minE) * hash(bi * 41 + k * 3);
     const n = minN + (maxN - minN) * hash(bi * 43 + k * 5 + 1);
-    if (pointIn(e, n, inner) && distToRing(e, n, inner) >= 2) return [e, n];
+    if (pointInRing(e, n, inner) && distToRing(e, n, inner) >= 2) return [e, n];
   }
   return null;
 }

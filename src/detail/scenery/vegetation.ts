@@ -14,6 +14,8 @@ import {
 } from 'three';
 import type { DetailBuilding, DetailManifest, EN } from '../types';
 import { epsg8693ToLocal, type LocalOrigin } from '../../graphics/threeRenderer';
+import { distanceToPath, distanceToSegment, pointInRing } from '../walkModel';
+import { kerbRadius } from './roads';
 import { MAX_PROJECTION_M } from './architecture';
 import { hash, seeded } from './random';
 
@@ -25,8 +27,8 @@ import { hash, seeded } from './random';
 
 /** Tallest plant anywhere in the scene, in metres above the ground at its trunk. For flight integration (#5). */
 export const MAX_PLANT_HEIGHT_M = 11;
-/** Clear gap between any canopy and the drawn kerb edge (0.5 m beyond the road edge). */
-export const ROAD_CANOPY_GAP_M = 1.5;
+/** Clear gap between any canopy and the drawn kerb edge. */
+export const ROAD_CANOPY_GAP_M = 1;
 /** No plant stands within this distance of a mapped junction. */
 export const JUNCTION_CLEARANCE_M = 14;
 /** No plant stands within this distance of the walk start. */
@@ -67,34 +69,10 @@ export interface PlacementOptions {
   readonly stitchWidth: number;
 }
 
-function segDist(e: number, n: number, a: EN, b: EN): number {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const l2 = dx * dx + dy * dy;
-  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((e - a[0]) * dx + (n - a[1]) * dy) / l2));
-  return Math.hypot(e - a[0] - t * dx, n - a[1] - t * dy);
-}
-
-function pathDist(e: number, n: number, path: readonly EN[]): number {
-  let best = Infinity;
-  for (let i = 1; i < path.length; i += 1) best = Math.min(best, segDist(e, n, path[i - 1]!, path[i]!));
-  return best;
-}
-
-function inRing(e: number, n: number, ring: readonly EN[]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const [xi, yi] = ring[i]!;
-    const [xj, yj] = ring[j]!;
-    if ((yi > n) !== (yj > n) && e < ((xj - xi) * (n - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
 /** Distance from the drawn kerb edge of the nearest road (negative on the road). */
 export function roadEdgeDistance(manifest: Pick<DetailManifest, 'roads'>, e: number, n: number): number {
   let best = Infinity;
-  for (const r of manifest.roads) best = Math.min(best, pathDist(e, n, r.path) - r.width / 2 - 1);
+  for (const r of manifest.roads) best = Math.min(best, distanceToPath(e, n, r.path) - kerbRadius(r));
   return best;
 }
 
@@ -112,8 +90,8 @@ function nearestBuilding(fps: readonly Footprint[], e: number, n: number, within
   for (const f of fps) {
     if (e < f.minE - within || e > f.maxE + within || n < f.minN - within || n > f.maxN + within) continue;
     const ring = f.b.ring;
-    let dd = inRing(e, n, ring) ? 0 : Infinity;
-    if (dd > 0) for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) dd = Math.min(dd, segDist(e, n, ring[j]!, ring[i]!));
+    let dd = pointInRing(e, n, ring) ? 0 : Infinity;
+    if (dd > 0) for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) dd = Math.min(dd, distanceToSegment(e, n, ring[j]!, ring[i]!));
     d = Math.min(d, dd);
   }
   return d;
@@ -204,7 +182,7 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
       if (kind === 'none') continue;
       const plant = makePlant(kind, pe, pn, opts.groundAt(pe, pn), sizeRoll, yaw, tint, true);
       // Canopy and trunk stay off every road, kerb, junction and the start.
-      if (roadEdgeDistance(manifest, pe, pn) < plant.reach + ROAD_CANOPY_GAP_M - 1) continue;
+      if (roadEdgeDistance(manifest, pe, pn) < plant.reach + ROAD_CANOPY_GAP_M) continue;
       if (keepOut.some(([je, jn]) => Math.hypot(pe - je, pn - jn) < JUNCTION_CLEARANCE_M + plant.reach)) continue;
       if (Math.hypot(pe - start[0], pn - start[1]) < START_CLEARANCE_M + plant.reach) continue;
       // Reserve the crown (including palm lean) and overhanging architecture.

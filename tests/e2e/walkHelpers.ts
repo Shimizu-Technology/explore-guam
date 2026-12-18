@@ -85,9 +85,9 @@ export async function pose(page: Page): Promise<Pose> {
   // This is a hot path during long holds. Read all HUD fields in one
   // browser call, without resolving a remote element handle for every frame.
   return page.evaluate(() => {
-    const el = document.querySelector<HTMLElement>('[data-testid="street-view"]');
-    if (!el) throw new Error('Street view closed while reading the camera position');
-    const d = el.dataset;
+    const views = document.querySelectorAll<HTMLElement>('[data-testid="street-view"]');
+    if (views.length !== 1) throw new Error(`Expected one street view, found ${views.length}`);
+    const d = views[0]!.dataset;
     return {
       e: Number(d.e), n: Number(d.n), heading: Number(d.heading), pitch: Number(d.pitch),
       ground: Number(d.ground), eye: Number(d.eye), road: d.road ?? '', roadLabel: d.roadLabel ?? '', limit: d.limit ?? '',

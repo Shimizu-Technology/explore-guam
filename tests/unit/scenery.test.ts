@@ -7,6 +7,7 @@ import { drawnHeight, GROUND_STRIDE } from '../../src/detail/scenery/landscape';
 import {
   JUNCTION_CLEARANCE_M,
   PLANT_GEOMETRY_TOPS,
+  ROAD_CANOPY_GAP_M,
   roadEdgeDistance,
   START_CLEARANCE_M,
   type Plant,
@@ -187,7 +188,7 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
             const [e, n] = toEN(v.x, v.z);
             worst = Math.min(worst, roadEdgeDistance(manifest, e, n));
           }
-          expect(worst, `${m.name} ${i} over a road`).toBeGreaterThan(0.45);
+          expect(worst, `${m.name} ${i} over a road`).toBeGreaterThanOrEqual(ROAD_CANOPY_GAP_M - 0.0001);
         }
       }
     }

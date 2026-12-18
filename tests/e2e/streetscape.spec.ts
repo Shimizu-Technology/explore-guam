@@ -124,7 +124,7 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
   test('walks through every junction past buildings and trees without being blocked, and keeps rendering on resize', async ({ page }, testInfo) => {
     // Software graphics can take over 10 minutes on a shared Linux runner.
     // Each leg still has its own progress and time checks.
-    test.setTimeout(18 * 60_000);
+    test.setTimeout(15 * 60_000);
     const blocked = await enforceLocalOnly(page);
     const errors = collectErrors(page);
     await page.goto('/');

@@ -4,7 +4,7 @@
  * Chromium on loopback and saves frames, for visual inspection and the
  * no-holes check at every sample edge. Local development only.
  *
- *   GUAM_TEST_PORT=4185 node scripts/render-scenery.mjs <outDir> [--gpu] [--only name,name]
+ *   GUAM_TEST_PORT=4185 node scripts/render-scenery.mjs [outDir] [--gpu] [--only name,name]
  *
  * --quick renders only the desktop view at full quality.
  * --gpu asks Chromium for hardware graphics (ANGLE Metal on macOS); without it
@@ -13,15 +13,18 @@
 /* global window, document, Image -- used inside page.evaluate callbacks that run in the browser. */
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
 import { chromium } from '@playwright/test';
 
-const args = process.argv.slice(2);
-const outDir = path.resolve(args.find((a) => !a.startsWith('--')) ?? 'test-results/scenery');
-const gpu = args.includes('--gpu');
-const quick = args.includes('--quick');
-const onlyArg = args[args.indexOf('--only') + 1];
-const only = args.includes('--only') ? new Set(onlyArg.split(',')) : null;
+const { values, positionals } = parseArgs({
+  options: { gpu: { type: 'boolean' }, quick: { type: 'boolean' }, only: { type: 'string' } },
+  allowPositionals: true,
+});
+if (positionals.length > 1) throw new Error('Supply at most one output directory.');
+const outDir = path.resolve(positionals[0] ?? 'test-results/scenery');
+const { gpu, quick } = values;
+const only = values.only === undefined ? null : new Set(values.only.split(','));
 const port = Number(process.env.GUAM_TEST_PORT ?? 4185);
 
 const S = { e: 264076, n: 1492191.8 };
@@ -48,12 +51,18 @@ export const POSES = [
   { name: 'holes-corner-ne', e: 264460, n: 1492460, h: 50, heading: 45, pitch: -40, holes: 1 },
 ];
 
-const server = await createServer({ server: { host: '127.0.0.1', port, strictPort: true }, logLevel: 'error' });
-await server.listen();
-const browser = await chromium.launch({ args: gpu ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : [] });
+if (only) {
+  for (const name of only) {
+    if (!POSES.some(pose => pose.name === name)) throw new Error(`Unknown camera pose: ${name}`);
+  }
+}
 fs.mkdirSync(outDir, { recursive: true });
+const server = await createServer({ server: { host: '127.0.0.1', port, strictPort: true }, logLevel: 'error' });
 const results = [];
+let browser;
 try {
+  await server.listen();
+  browser = await chromium.launch({ args: gpu ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : [] });
   const viewports = [{ width: 1280, height: 800, tag: 'desktop-1280' }, { width: 390, height: 844, tag: 'mobile-390' }];
   for (const viewport of quick ? viewports.slice(0, 1) : viewports) {
     const context = await browser.newContext({ viewport, hasTouch: viewport.width < 500 });
@@ -97,8 +106,11 @@ try {
     await context.close();
   }
 } finally {
-  await browser.close();
-  await server.close();
+  try {
+    await browser?.close();
+  } finally {
+    await server.close();
+  }
 }
 fs.writeFileSync(path.join(outDir, 'results.json'), `${JSON.stringify(results, null, 2)}\n`);
 const holes = results.filter((r) => r.magenta);

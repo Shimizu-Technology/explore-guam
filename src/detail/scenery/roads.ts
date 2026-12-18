@@ -39,6 +39,12 @@ function strips(points: EN[], axis: 0 | 1, start: number, step: number, posts: n
   }
 }
 
+// Leave 5 cm next to a close building, including along the narrow road.
+export function kerbRadius(road: DetailRoad): number {
+  const half = road.width / 2;
+  return half + Math.max(0, Math.min(0.5, road.minBuildingClearance - half - 0.05));
+}
+
 export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonly DetailRoad[], layer: 'kerb' | 'asphalt' | 'paint'): BufferGeometry {
   const positions: number[] = [];
   const step = grid.step * GROUND_STRIDE;
@@ -82,9 +88,7 @@ export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonl
       for (let s = 4; s + 3 < road.length - 2; s += 9) ribbon(subPath(road.path, s, s + 3), 0.07);
       continue;
     }
-    const half = road.width / 2;
-    const kerb = Math.max(0, Math.min(0.5, road.minBuildingClearance - half - 0.05));
-    const radius = layer === 'kerb' ? half + kerb : half;
+    const radius = layer === 'kerb' ? kerbRadius(road) : road.width / 2;
     ribbon(road.path, radius);
     // Rounded joins and end caps also follow the mesh right up to the boundary.
     for (const [e, n] of road.path) {
