@@ -12,7 +12,7 @@ import {
   iconTarget,
 } from '../ui/icons';
 import { escapeHtml } from '../ui/escapeHtml';
-import { IslandCameraRig, type IslandCameraPose } from './cameraRig';
+import { clamp, IslandCameraRig, type IslandCameraPose } from './cameraRig';
 import { createIslandScene, type IslandSceneBundle } from './islandScene';
 import type { GuamTerrainDataset } from './terrainData';
 
@@ -406,10 +406,14 @@ export function mountIslandOverview(
   };
 
   const handleWheel = (event: WheelEvent) => {
-    if (!event.deltaY) return;
+    const { deltaMode, deltaX, deltaY } = event;
+    if (Math.abs(deltaX) >= Math.abs(deltaY)) return;
     event.preventDefault();
-    const factor = event.deltaY > 0 ? 1.12 : 0.89;
-    rig.zoomByFactor(factor, reducedMotion);
+    // Preserve fine trackpad motion while bounding large wheel steps.
+    const pixelsPerUnit = deltaMode === WheelEvent.DOM_DELTA_PAGE ? viewportEl.clientHeight
+      : deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+    const pixels = clamp(deltaY * pixelsPerUnit, -100, 100);
+    rig.zoomByFactor(Math.exp(pixels * 0.0015), reducedMotion);
     requestRender();
   };
 

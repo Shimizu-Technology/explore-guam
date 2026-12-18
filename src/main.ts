@@ -379,10 +379,8 @@ export function mountExploreGuamApp(
           controller.useStaticFallback('You switched to the 2D map.');
         },
         onSelectTarget: () => activatePilotTarget(dataset),
-        onContextLost: (reason) => {
-          disposeIslandView();
-          controller.reportGraphicsLost(reason);
-        },
+        // Let renderStage capture keyboard focus before it disposes the lost context.
+        onContextLost: (reason) => controller.reportGraphicsLost(reason),
         onCameraChange: (telemetry) => {
           const deg = (telemetry.pose.azimuth * 180) / Math.PI;
           northCueSvgEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
