@@ -9,6 +9,7 @@
  */
 
 import http from 'node:http';
+import { assertCurrentBuild } from './check-build.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +84,7 @@ function resolveSafePath(urlPathname) {
 
 async function main() {
   await ensureDistExists();
+  if (process.argv.includes('--check-build')) assertCurrentBuild(path.dirname(DIST_DIR));
   const port = parsePort();
 
   const server = http.createServer(async (req, res) => {

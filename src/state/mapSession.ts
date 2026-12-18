@@ -320,7 +320,8 @@ export class MapSessionController {
       streetView: true,
       streetEntryMode,
       sourcesOpen: false,
-      statusMessage: `Opening ${dataset.pilotTarget.name} street view.`,
+      // The street loading card owns its live status until it is dismissed.
+      statusMessage: '',
     });
   }
 

@@ -42,7 +42,7 @@ Array.from(document.querySelectorAll('[role="tablist"], [data-scroll-row]'))
 
 ## Evidence
 
-Keep the run ID, revision, commands, exit codes, action traces, screenshots and observed state in the proof folder outside Git. Confirm zero blocked outbound requests and zero browser errors. Use real controls with no internal position setters. Stub only failure boundaries such as missing data. On a free port run `npm run verify:local -- --gpu --port 4187` and save stdout and stderr there. Record graphics mode and timing against 5 s overview, 8 s detail and 33 ms median for at least 30 seconds of accelerated movement. Report simulated touch separately from physical hardware. A missing hardware run stays pending.
+Keep the run ID, revision, commands, exit codes, action traces, screenshots and observed state in the proof folder outside Git. Confirm zero blocked outbound requests and zero browser errors. Use real controls with no internal position setters. Stub only failure boundaries such as missing data. On macOS with a free port run `npm run verify:local -- --gpu --port 4187` and save stdout and stderr there. Elsewhere omit `--gpu`. Record graphics mode and timing against 5 s overview, 8 s detail and 33 ms median for at least 30 seconds of accelerated movement. Report simulated touch separately from physical hardware. A missing hardware run stays pending.
 
 ## Cleanup
 

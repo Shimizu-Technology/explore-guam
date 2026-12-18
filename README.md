@@ -27,7 +27,7 @@ npm ci
 # 2. Build the local production bundle into dist/
 npm run build
 
-# Install the QA browser once if needed. The viewer itself uses your browser.
+# Doctor and browser tests require this one-time install. The viewer uses your own browser.
 npx playwright install chromium
 
 # 3. Verify local environment, bundled offline assets, build, and Chromium
@@ -59,14 +59,14 @@ npm run test:e2e
 # To refresh the test screenshots and measurements in evidence/
 CAPTURE_EVIDENCE=1 npm run test:e2e
 
-# Focused integrated launch regressions (marker & persistent 2-tap entry, active
+# On macOS use Metal for focused integrated launch regressions (marker & persistent 2-tap entry, active
 # Reset/Island transition interruptions, pad stability, disabled Fly fade, screen-reader keys)
 GUAM_METAL=1 npx playwright test tests/e2e/integrated.spec.ts --project=desktop-chrome --project=mobile-touch
 
 # Reproducible production verification: cold overview, cold Walk & Fly entry at
 # 10 Mbps / 100 ms RTT, 30-second moving traversal per width, and renderer report
 # Add --gpu on macOS to request ANGLE Metal hardware acceleration; add --capture to refresh evidence/
-npm run verify:local -- --gpu
+npm run verify:local -- --gpu  # macOS only. Omit --gpu elsewhere.
 
 # Cold 3D overview check only (10 Mbps / 100 ms RTT + 30-frame orbit drag)
 node scripts/measure-overview-perf.mjs

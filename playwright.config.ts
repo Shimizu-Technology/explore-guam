@@ -18,7 +18,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: `node scripts/serve-local.mjs --port ${PORT}`,
+    command: `node scripts/serve-local.mjs --port ${PORT} --check-build`,
     url: BASE_URL,
     reuseExistingServer: false,
     timeout: 15_000,

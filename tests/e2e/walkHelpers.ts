@@ -69,6 +69,15 @@ export async function waitReady(page: Page): Promise<Locator> {
   return street;
 }
 
+// Reset, pause and reduced-motion switches can publish mode synchronously.
+// The camera and eye height are updated together in the next frame.
+export async function waitModeSettled(page: Page, expectedMode: 'walk' | 'fly'): Promise<void> {
+  const street = page.getByTestId('street-view');
+  await expect(street).toHaveAttribute('data-mode', expectedMode);
+  await expect(street).toHaveAttribute('data-transition', '', { timeout: 5_000 });
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+}
+
 export interface Pose {
   e: number;
   n: number;

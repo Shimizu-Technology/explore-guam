@@ -22,13 +22,16 @@ it('reports missing dependencies, outdated sources and damaged bundled data befo
     const run = () => spawnSync(process.execPath, ['scripts/doctor.mjs'], { cwd: root, encoding: 'utf8' });
     const missing = run();
     expect(missing.status).toBe(1);
+    expect(missing.stdout).toContain('[FAIL] Asset public/data/guam-map.json');
     expect(missing.stdout).toContain('Run `npm ci`');
     expect(missing.stdout).toContain('missing the current copy of public/data/guam-terrain.bin');
     copyFileSync(join(root, 'public/data/guam-terrain.bin'), join(root, 'dist/data/guam-terrain.bin'));
     expect(run().stdout).toContain('[PASS] Production build');
     const newer = new Date(Date.now() + 10_000);
     utimesSync(join(root, 'src/main.ts'), newer, newer);
-    expect(run().stdout).toContain('src/main.ts changed after the last build');
+    const stale = run();
+    expect(stale.status).toBe(1);
+    expect(stale.stdout).toContain('src/main.ts changed after the last build');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

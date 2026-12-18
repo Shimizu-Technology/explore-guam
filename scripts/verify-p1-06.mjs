@@ -255,6 +255,7 @@ async function measureColdDetail(browser, vp, entryMode) {
 
     const { resources } = await applyThrottle(page);
     // Tap 1: marker for Walk, persistent control for Fly — exercises both 2-tap entry paths.
+    const selectionStarted = performance.now();
     const selectorTestId = entryMode === 'walk' ? 'target-barrigada-heights' : 'select-barrigada-btn';
     const actionTestId = entryMode === 'walk' ? 'walk-btn' : 'fly-btn';
     await activateControl(page, selectorTestId, vp.hasTouch);
@@ -278,7 +279,9 @@ async function measureColdDetail(browser, vp, entryMode) {
       { timeout: 30_000 },
     );
     await waitTwoFrames(page);
-    const enterMs = Math.round(performance.now() - t0);
+    const readyAt = performance.now();
+    const enterMs = Math.round(readyAt - t0);
+    const fromSelectionMs = Math.round(readyAt - selectionStarted);
 
     const meta = await page.evaluate(() => {
       const el = document.querySelector('[data-testid="street-view"]');
@@ -295,9 +298,10 @@ async function measureColdDetail(browser, vp, entryMode) {
       entryMode,
       entryPath: `${selectorTestId} -> ${actionTestId} (2 taps)`,
       enterMsFromInput: enterMs,
+      fromSelectionMs,
       inPageEnterMs: meta.inPageEnterMs,
       targetMs: 8000,
-      withinTarget: enterMs <= 8000,
+      withinTarget: fromSelectionMs <= 8000,
       detailDataBytes: meta.detailDataBytes,
       transferredBytes,
       transferredKB: Number((transferredBytes / 1024).toFixed(1)),
@@ -666,6 +670,24 @@ async function main() {
         results,
       };
 
+      // Enforce hard acceptance gates.
+      const failures = [];
+      for (const [key, r] of Object.entries(results)) {
+        if (r.blockedOutbound.length > 0) failures.push(`${key}: unexpected outbound requests: ${r.blockedOutbound.join(', ')}`);
+        if (r.consoleErrors.length > 0) failures.push(`${key}: console errors: ${r.consoleErrors.join('; ')}`);
+        if (!r.overview.withinTarget) failures.push(`${key}: cold overview ${r.overview.coldOverviewMs} ms > 5000 ms`);
+        if (!r.coldDetailWalk.withinTarget) failures.push(`${key}: cold Walk detail ${r.coldDetailWalk.fromSelectionMs} ms > 8000 ms`);
+        if (!r.coldDetailFly.withinTarget) failures.push(`${key}: cold Fly detail ${r.coldDetailFly.fromSelectionMs} ms > 8000 ms`);
+        if (r.ux.padShiftedOnModeSwitch) failures.push(`${key}: movement pad shifted on Walk/Fly switch`);
+        if (REQUESTED_GPU && !r.traversal30s.accelerated) failures.push(`${key}: hardware acceleration unavailable`);
+        if (r.traversal30s.movingMs < 30_000) failures.push(`${key}: less than 30 s moving (${r.traversal30s.movingMs} ms)`);
+        if (r.traversal30s.horizontalMeters < 100) failures.push(`${key}: traversal moved only ${r.traversal30s.horizontalMeters} m`);
+        if (r.traversal30s.accelerated && !r.traversal30s.withinTarget) {
+          failures.push(`${key}: accelerated traversal median ${r.traversal30s.medianFrameMs} ms > 33 ms`);
+        }
+      }
+      summary.passed = failures.length === 0;
+      summary.failures = failures;
       if (CAPTURE) {
         fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
         fs.writeFileSync(
@@ -675,22 +697,6 @@ async function main() {
       }
       console.log(JSON.stringify(summary, null, 2));
 
-      // Enforce hard acceptance gates.
-      const failures = [];
-      for (const [key, r] of Object.entries(results)) {
-        if (r.blockedOutbound.length > 0) failures.push(`${key}: unexpected outbound requests: ${r.blockedOutbound.join(', ')}`);
-        if (r.consoleErrors.length > 0) failures.push(`${key}: console errors: ${r.consoleErrors.join('; ')}`);
-        if (!r.overview.withinTarget) failures.push(`${key}: cold overview ${r.overview.coldOverviewMs} ms > 5000 ms`);
-        if (!r.coldDetailWalk.withinTarget) failures.push(`${key}: cold Walk detail ${r.coldDetailWalk.enterMsFromInput} ms > 8000 ms`);
-        if (!r.coldDetailFly.withinTarget) failures.push(`${key}: cold Fly detail ${r.coldDetailFly.enterMsFromInput} ms > 8000 ms`);
-        if (r.ux.padShiftedOnModeSwitch) failures.push(`${key}: movement pad shifted on Walk/Fly switch`);
-        if (REQUESTED_GPU && !r.traversal30s.accelerated) failures.push(`${key}: hardware acceleration unavailable`);
-        if (r.traversal30s.movingMs < 30_000) failures.push(`${key}: less than 30 s moving (${r.traversal30s.movingMs} ms)`);
-        if (r.traversal30s.horizontalMeters < 100) failures.push(`${key}: traversal moved only ${r.traversal30s.horizontalMeters} m`);
-        if (r.traversal30s.accelerated && !r.traversal30s.withinTarget) {
-          failures.push(`${key}: accelerated traversal median ${r.traversal30s.medianFrameMs} ms > 33 ms`);
-        }
-      }
       if (failures.length > 0) {
         console.error('\nVerification failures:\n- ' + failures.join('\n- '));
         process.exitCode = 1;

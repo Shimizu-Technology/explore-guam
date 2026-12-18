@@ -9,6 +9,7 @@ import {
   isTouch,
   settled,
   Touch,
+  waitModeSettled,
   waitReady,
 } from './walkHelpers';
 
@@ -22,12 +23,6 @@ test.use({
 });
 
 const START = { e: 264076, n: 1492191.8, heading: 101.1 };
-
-async function waitModeSettled(page: Page, expectedMode: 'walk' | 'fly'): Promise<void> {
-  const street = page.getByTestId('street-view');
-  await expect(street).toHaveAttribute('data-mode', expectedMode);
-  await expect(street).toHaveAttribute('data-transition', '', { timeout: 5_000 });
-}
 
 async function checkLayout(page: Page): Promise<void> {
   const layout = await page.evaluate(() => ({
@@ -89,10 +84,23 @@ test.describe('p1.06 Integrated launch regressions', () => {
     await waitReady(page);
     await waitModeSettled(page, 'fly');
     await checkLayout(page);
+    await expect(page.getByTestId('live-status')).toBeEmpty();
+    await expect(page.getByTestId('street-loading')).toBeHidden();
+    // The atlas toolbar stays mounted behind the street layer. Its buttons
+    // must reject focus until the visitor comes back to the island.
+    for (const id of ['reset-view-btn', 'sources-btn']) {
+      const button = page.getByTestId(id);
+      await button.evaluate(el => el.focus());
+      await expect(button).not.toBeFocused();
+    }
 
     // Return to Island
     await activate(page.getByTestId('street-island-btn'), testInfo);
     await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
+
+    await expect(page.getByTestId('live-status')).toContainText('Returned to full Guam overview');
+    await page.getByTestId('reset-view-btn').focus();
+    await expect(page.getByTestId('reset-view-btn')).toBeFocused();
 
     // Path 2: persistent selector -> area card -> Walk (2 taps total)
     await activate(page.getByTestId('select-barrigada-btn'), testInfo);
@@ -102,6 +110,7 @@ test.describe('p1.06 Integrated launch regressions', () => {
     await waitReady(page);
     await waitModeSettled(page, 'walk');
     await checkLayout(page);
+    await expect(page.getByTestId('live-status')).toBeEmpty();
 
     expect(blocked).toEqual([]);
     expect(errors).toEqual([]);
