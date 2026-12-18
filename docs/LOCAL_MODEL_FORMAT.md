@@ -9,7 +9,8 @@ Files are read only on deliberate user selection in an active, loaded 3D street 
 - **Data-only JSON**: UTF-8 JSON object (`<= 256 KiB`), no binary headers, no NUL bytes, no scripts, no URLs/data URIs, no external texture or resource references, no prototype-pollution keys.
 - **Closed allowlist**: Every object at every level rejects unknown or extra fields.
 - **Exact manifest binding**: `manifestSha256` must match the exact lowercase hex SHA-256 of the raw `barrigada-detail.json` bytes loaded by the active street view.
-- **Unique outline binding** uses an opaque reference computed from the manifest digest and the ordered outline. The viewer requires one matching measured roof. It rejects missing and duplicate matches. Anyone with the file and map can identify the building, so keep the file private.
+- **Unique outline binding** uses an opaque reference computed from the manifest digest and the ordered outline. The viewer requires one matching measured roof. It rejects missing and duplicate matches.
+- **The file identifies its building.** The reference is a binding, not a privacy control. The manifest digest is in the file, and the outline comes from public footprint data with a documented cleanup, so anyone holding the file can hash public outlines until one matches, without this viewer. The part offsets also carry the building's shape, orientation, size and heights. Treat the file as you would the building's address: keep it private and share it only with people who may know where the building is.
 - **Strict solid containment**: Every vertex, edge, and interior face of every part must lie inside or on the matched building's canonical footprint (including across concave notches), at or above `building.base`, and at or below both `building.top` and the measured roof surface. Parts must not intrude into roads, plantings, canopy trunks, or the active camera/walker position.
 - **Unchanged navigation solids**: Street walking collisions and overhead flight clearances remain governed solely by the loaded street manifest.
 
@@ -47,7 +48,7 @@ All fields are required; no extra fields are permitted.
 
 ## Part Primitives
 
-Use metre offsets only. The first vertex of the matched outline is the horizontal origin. The building base is the vertical origin. The axes point east, north and up. Leave map coordinates, outlines, positional IDs, names and labels out of the file.
+Use metre offsets only. Offsets hide map coordinates, not the building: see "The file identifies its building" above. The first vertex of the matched outline is the horizontal origin. The building base is the vertical origin. The axes point east, north and up. Leave map coordinates, outlines, positional IDs, names and labels out of the file.
 
 ### 1. `box`
 
@@ -77,7 +78,7 @@ Bounded explicit triangle mesh for sloped roofs, gables, or trim.
 
 - `kind`: `"faces"`
 - `vertices`: 3–512 `[eastOffset, northOffset, height]` triples
-- `triangles`: 1–512 `[i0, i1, i2]` integer vertex index triples (distinct indices, 3D triangle area `>= 1e-4 m²`)
+- `triangles`: 1–512 `[i0, i1, i2]` integer vertex index triples (distinct indices, 3D triangle area `>= 1e-4 m²`), wound counter-clockwise when seen from outside. Faces are drawn one-sided, so a triangle wound the other way is invisible from outside.
 - `material`: palette key
 
 ## Material Palette (Closed Allowlist)

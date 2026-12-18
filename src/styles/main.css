@@ -920,7 +920,8 @@ body {
 /* Reserved multi-line status slot so repeat taps never shift the buttons above (UI-07). */
 .local-model-status {
   margin: 0;
-  min-height: 2.8em;
+  /* Two lines of text plus 16px padding and 2px border (border-box), so a wrapped error never pushes the notes down. */
+  min-height: calc(2.8em + 18px);
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   background: rgba(20, 38, 48, 0.05);

@@ -226,7 +226,6 @@ export function mountStreetViewHost(
     localChooseLabel.textContent = active ? 'Replace local model' : 'Choose local model';
     localStatusEl.textContent = available ? localModelMessage : '';
     localStatusEl.dataset.status = available ? localModelStatus : 'hidden';
-    localStatusEl.setAttribute('role', localModelStatus === 'error' ? 'alert' : 'status');
   };
 
   const resetLocalModelState = (removeFromView: boolean, message = 'No local model loaded.') => {
@@ -591,6 +590,8 @@ export function mountStreetViewHost(
     if (!isLocalModelAvailable()) return;
     const hadActive = view?.hasLocalModel() ?? false;
     resetLocalModelState(true, hadActive ? 'Local exterior model removed.' : 'No local model loaded.');
+    // Remove is now disabled, so keep keyboard focus in the section instead of losing it to the page.
+    if (localRemoveBtn?.disabled && document.activeElement === localRemoveBtn) localChooseBtn?.focus();
   };
 
   const onPageHide = () => {

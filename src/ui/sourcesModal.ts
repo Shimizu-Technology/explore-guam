@@ -69,6 +69,7 @@ export function renderSourcesModalMarkup(): string {
             <li><strong>Local to this tab:</strong> removed when you choose Remove, leave this street, reload or lose 3D graphics.</li>
             <li><strong>Estimated geometry:</strong> exterior comparison is illustrative and leaves street collisions and flight clearances unchanged.</li>
             <li><strong>On-screen visibility:</strong> showing a model on screen may reveal its location to anyone viewing or recording your screen.</li>
+            <li><strong>The file identifies its building:</strong> anyone who has the file and public building outlines can work out which building it is. Keep it private.</li>
           </ul>
           <div class="local-model-actions">
             <input

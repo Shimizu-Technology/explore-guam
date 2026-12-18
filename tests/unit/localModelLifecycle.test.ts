@@ -139,7 +139,7 @@ describe('Local exterior model UI visibility and race lifecycle', () => {
     unmount();
   });
 
-  it('invalidates late reads on Sources dismissal, removal, replacement, and street exit, and clears on pagehide/pageshow', async () => {
+  it('invalidates late reads on Sources dismissal, removal and replacement, and clears on pagehide/pageshow', async () => {
     const shell = document.createElement('div');
     shell.innerHTML = renderSourcesModalMarkup();
     document.body.appendChild(shell);

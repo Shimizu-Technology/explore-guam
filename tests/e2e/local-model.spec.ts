@@ -126,6 +126,7 @@ test.describe('p1.13 local exterior model comparison', () => {
     await expect(section).toContainText(/this tab/i);
     await expect(section).toContainText(/estimated/i);
     await expect(section).toContainText(/reveal its location/i);
+    await expect(section).toContainText(/public building outlines/i);
 
     // Layout & QA-02 checks: no horizontal overflow, >=44px controls, UI-07 stable bounds before/after apply & remove
     const chooseBtn = page.getByTestId('local-model-choose-btn');
@@ -210,7 +211,7 @@ test.describe('p1.13 local exterior model comparison', () => {
     expect(errors).toEqual([]);
   });
 
-  test('rejects malformed, oversized, scripted, stale, reordered, estimate, and out-of-solid files without mutating the scene', async ({ page }, testInfo) => {
+  test('rejects non-JSON, oversized, scripted, stale, reordered, estimate and above-roof files without mutating the scene', async ({ page }, testInfo) => {
     const blocked = await enforceLocalOnly(page);
     const errors = collectErrors(page);
 
@@ -228,6 +229,8 @@ test.describe('p1.13 local exterior model comparison', () => {
       buffer: Buffer.from(JSON.stringify(makeSyntheticModelJson()), 'utf-8'),
     });
     await expect(street).toHaveAttribute('data-local-model', 'active');
+    // UI-07: the status box reserves two lines, so a wrapped error never moves what follows it.
+    const statusHeight = (await status.boundingBox())!.height;
 
     const badFiles: Array<{ name: string; buffer: Buffer }> = [
       { name: 'wrong-image.png', buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
@@ -281,8 +284,9 @@ test.describe('p1.13 local exterior model comparison', () => {
     for (const bad of badFiles) {
       await input.setInputFiles({ name: bad.name, mimeType: 'application/json', buffer: bad.buffer });
       await expect(status).toHaveAttribute('data-status', 'error');
-      await expect(status).toHaveAttribute('role', 'alert');
+      await expect(status).toHaveAttribute('role', 'status');
       await expect(status).not.toContainText(bad.name);
+      expect(Math.abs((await status.boundingBox())!.height - statusHeight), `${bad.name} status height`).toBeLessThanOrEqual(0.5);
       // Active valid model must stay untouched
       await expect(street).toHaveAttribute('data-local-model', 'active');
     }
