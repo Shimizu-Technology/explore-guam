@@ -556,7 +556,9 @@ def build_crop_mask(route: Route, rings, seam_n: float = 1492000.0) -> CropMask:
         m = ALIGN_MARGIN_M + ALIGN_RANGE_M + 2
         region = region.union(shapely.box(minx - m, miny - m, maxx + m, maxy + m))
     mask = shapely.contains_xy(region, cx, cy) | (np.abs(cy - seam_n) < 4)
-    digest = hashlib.sha256(mask.tobytes() + json.dumps(EXTENT).encode()).hexdigest()
+    # The cache name also changes with the extent and the return filters.
+    salt = json.dumps([EXTENT, EXCLUDED_CLASSES, KEEP_FIELDS, sorted(PINNED_TILES)]).encode()
+    digest = hashlib.sha256(mask.tobytes() + salt).hexdigest()
     return CropMask(e0, n0, mask, digest)
 
 
