@@ -1,6 +1,6 @@
 # Explore Guam
 
-Orbit Guam and Cocos Island using the 2020 NOAA terrain survey. Drag or use the arrow keys to rotate and tilt. Pinch, scroll or press + and − to zoom. Select **Barrigada Heights** on the map or use the fixed button to see the 500 m square and nearby street names. **Reset view** fits the island again. The map opens in 2D if WebGL 2 is unavailable.
+Orbit Guam and Cocos Island using the 2020 NOAA terrain survey. Drag to rotate and tilt, or focus the map with Tab and use the arrow keys. Pinch, scroll or press + and − to zoom. Select **Barrigada Heights** on the map or use the fixed button to see the 500 m square and nearby street names. **Reset view** fits the island again. Choose **2D** for a lighter map and **Open 3D map** to return. The map opens in 2D if WebGL 2 is unavailable.
 
 The viewer runs on this computer at `127.0.0.1`. It uses bundled assets, has no tracking or location access and contacts no outside service. The links in **Sources** open only on request.
 
@@ -46,7 +46,7 @@ npx playwright install chromium
 # Headless Playwright visitor checks (1280px desktop keyboard/pointer + 390px simulated touch)
 npm run test:e2e
 
-# Cold 3D overview on a simulated 10 Mbps connection with 100 ms latency
+# Cold 3D overview at 10 Mbps and 100 ms latency, followed by a 30-frame drag
 node scripts/measure-overview-perf.mjs
 ```
 

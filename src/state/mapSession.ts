@@ -19,6 +19,7 @@ export interface MapSessionState {
   readonly selectedTargetId: string | null;
   readonly resetVersion: number;
   readonly graphicsStatus: GraphicsStatus;
+  readonly softwareGraphics: boolean;
   readonly graphicsReason: string;
   readonly graphicsRetryCount: number;
   readonly choseStaticMap: boolean;
@@ -76,6 +77,7 @@ export class MapSessionController {
       selectedTargetId: null,
       resetVersion: 0,
       graphicsStatus: 'checking',
+      softwareGraphics: false,
       graphicsReason: 'Checking browser graphics support…',
       graphicsRetryCount: 0,
       choseStaticMap: false,
@@ -243,6 +245,7 @@ export class MapSessionController {
     this.setState({
       graphicsStatus,
       graphicsReason: result.reason,
+      softwareGraphics: result.software ?? false,
       choseStaticMap: false,
       graphicsRetryCount: retryCount,
       statusMessage,

@@ -85,8 +85,35 @@ async function main() {
       );
       const coldLoadMs = Math.round(performance.now() - t0);
 
-      const gpuInfo = await page.evaluate(() => {
-        const canvas = globalThis.document.createElement('canvas');
+      // One pointer move per animation frame. Count only camera frames that changed.
+      const drag = await page.getByTestId('island-3d-viewport').evaluate(async (viewport) => {
+        const canvas = viewport.querySelector('canvas');
+        const frame = () => new Promise(resolve => globalThis.requestAnimationFrame(resolve));
+        const pointer = (type, x) => canvas.dispatchEvent(new globalThis.PointerEvent(type, {
+          pointerId: 1, pointerType: 'mouse', clientX: x, clientY: 480, bubbles: true,
+        }));
+        const intervals = [];
+        pointer('pointerdown', 420);
+        let previous = await frame();
+        for (let i = 1; i <= 30; i++) {
+          const before = viewport.dataset.azimuth;
+          pointer('pointermove', 420 + i * 10);
+          const now = await frame();
+          if (viewport.dataset.azimuth === before) throw new Error('Orbit did not respond to drag');
+          intervals.push(now - previous);
+          previous = now;
+        }
+        pointer('pointerup', 720);
+        intervals.sort((a, b) => a - b);
+        return {
+          input: '30 synthetic pointer moves at 1280 × 800, one per animation frame',
+          medianFrameMs: Number(((intervals[14] + intervals[15]) / 2).toFixed(1)),
+          p95FrameMs: Number(intervals[28].toFixed(1)),
+          drawingBuffer: [canvas.width, canvas.height],
+        };
+      });
+
+      const gpuInfo = await page.getByTestId('island-3d-canvas').evaluate((canvas) => {
         const gl = canvas.getContext('webgl2');
         if (!gl) return { renderer: 'unavailable', vendor: 'unavailable' };
         const ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -96,7 +123,6 @@ async function main() {
             ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)
             : gl.getParameter(gl.RENDERER),
         };
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
         return info;
       });
 
@@ -107,6 +133,7 @@ async function main() {
         gpuMode: `${gpuInfo.vendor} / ${gpuInfo.renderer}`,
         throttling: '10 Mbps / 100 ms RTT, cold start, cache disabled',
         coldLoadMs,
+        drag,
         targetMs: 5000,
         withinTarget: coldLoadMs <= 5000,
         totalOverviewBytes: totalBytes,

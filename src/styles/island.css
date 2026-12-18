@@ -191,9 +191,8 @@
   outline-offset: 2px;
 }
 
-.camera-btn[data-testid='cam-recenter'] {
-  grid-column: 1 / -1;
-  width: 100%;
+.camera-btn[data-testid='cam-2d'] {
+  font: 700 0.875rem var(--font-ui);
 }
 
 /* Smooth compass needle rotation in north cue */
@@ -225,14 +224,10 @@
 /* Leave room for the area card below the controls in landscape. */
 @media (min-width: 641px) and (max-height: 580px) {
   .camera-pad {
-    grid-template-columns: repeat(7, 44px);
+    grid-template-columns: repeat(8, 44px);
     top: 76px;
     padding: 4px;
     gap: 4px;
-  }
-
-  .camera-btn[data-testid='cam-recenter'] {
-    grid-column: auto;
   }
 
   .atlas-shell:has(.island-viewport) .atlas-panels {

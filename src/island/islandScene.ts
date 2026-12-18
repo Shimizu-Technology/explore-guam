@@ -177,10 +177,39 @@ function buildOceanMesh(): THREE.Mesh {
   return ocean;
 }
 
+// Each cell has triangles a,d,b and b,d,e. Split the line at all column,
+// row and diagonal crossings so no chord passes through a ridge.
+function addCrossings(cuts: Set<number>, start: number, end: number): void {
+  for (let i = Math.floor(Math.min(start, end)) + 1; i < Math.max(start, end); i++) {
+    cuts.add((i - start) / (end - start));
+  }
+}
+
 function buildCoastlineGroup(
   mapDataset: GuamMapDataset,
   terrain: GuamTerrainDataset,
+  mesh: THREE.Mesh,
 ): THREE.Group {
+  const { bounds, stepMeters, cols, origin } = terrain.meta;
+  const vertices = mesh.geometry.getAttribute('position');
+  function coastPoint(u: number, v: number): THREE.Vector3 {
+    const col = Math.floor(u);
+    const row = Math.floor(v);
+    const i = row * cols + col;
+    const x = u - col;
+    const y = v - row;
+    const a = vertices.getY(i);
+    const b = vertices.getY(i + 1);
+    const d = vertices.getY(i + cols);
+    const e = vertices.getY(i + cols + 1);
+    const elevation = x + y <= 1
+      ? a * (1 - x - y) + b * x + d * y
+      : e * (x + y - 1) + b * (1 - y) + d * (1 - x);
+    return new THREE.Vector3(...epsg8693ToLocal(
+      bounds.minE + u * stepMeters, bounds.maxN - v * stepMeters, Math.max(0, elevation) + 3.2, origin,
+    ));
+  }
+
   const group = new THREE.Group();
   group.name = 'verified-coastline';
   const lineMaterial = new THREE.LineBasicMaterial({
@@ -195,12 +224,16 @@ function buildCoastlineGroup(
     for (let i = 0; i < island.ring.length; i++) {
       const [e0, n0] = island.ring[i]!;
       const [e1, n1] = island.ring[(i + 1) % island.ring.length]!;
-      const steps = Math.ceil(Math.hypot(e1 - e0, n1 - n0) / (terrain.meta.stepMeters / 4));
-      for (let k = 0; k < steps; k++) {
-        const e = e0 + (e1 - e0) * k / steps;
-        const n = n0 + (n1 - n0) * k / steps;
-        const elevation = Math.max(0, sampleTerrainElevation(terrain, e, n) ?? 0);
-        pts.push(new THREE.Vector3(...epsg8693ToLocal(e, n, elevation + 3.2, terrain.meta.origin)));
+      const u0 = (e0 - bounds.minE) / stepMeters;
+      const u1 = (e1 - bounds.minE) / stepMeters;
+      const v0 = (bounds.maxN - n0) / stepMeters;
+      const v1 = (bounds.maxN - n1) / stepMeters;
+      const cuts = new Set([0]);
+      addCrossings(cuts, u0, u1);
+      addCrossings(cuts, v0, v1);
+      addCrossings(cuts, u0 + v0, u1 + v1);
+      for (const t of [...cuts].sort((a, b) => a - b)) {
+        pts.push(coastPoint(u0 + (u1 - u0) * t, v0 + (v1 - v0) * t));
       }
     }
     if (pts.length >= 3) {
@@ -321,6 +354,7 @@ function buildPilotMarkerGroup(
 export function createIslandScene(
   mapDataset: GuamMapDataset,
   terrain: GuamTerrainDataset,
+  software = false,
 ): IslandSceneBundle {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#0c384f');
@@ -333,8 +367,8 @@ export function createIslandScene(
   const sunLight = new THREE.DirectionalLight('#fff4de', 2.35);
   sunLight.position.set(36000, 32000, 18000);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.width = 2048;
-  sunLight.shadow.mapSize.height = 2048;
+  const shadowSize = software ? 1024 : 2048;
+  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   sunLight.shadow.camera.near = 5000;
   sunLight.shadow.camera.far = 110000;
   const shadowExtent = 30000;
@@ -365,7 +399,7 @@ export function createIslandScene(
   const oceanMesh = buildOceanMesh();
   scene.add(oceanMesh);
 
-  const coastlineGroup = buildCoastlineGroup(mapDataset, terrain);
+  const coastlineGroup = buildCoastlineGroup(mapDataset, terrain, terrainMesh);
   scene.add(coastlineGroup);
 
   const pilot = buildPilotMarkerGroup(mapDataset, terrain);

@@ -81,6 +81,7 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
         'cam-zoom-in',
         'cam-zoom-out',
         'cam-recenter',
+        'cam-2d',
         'target-barrigada-heights',
       ];
       const sizes = testIds.map((id) => {
@@ -135,7 +136,7 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
       const cy = box.y + box.height * 0.5;
       await page.mouse.move(cx, cy);
       await page.mouse.down();
-      await page.mouse.move(cx - 80, cy - 30, { steps: 2 });
+      await page.mouse.move(cx - 80, cy - 30, { steps: 6 });
       await page.mouse.up();
       await expect.poll(async () => (await readCameraState(page)).azimuth).not.toBeCloseTo(afterZoomIn.azimuth, 2);
       const afterDrag = await readCameraState(page);
@@ -330,6 +331,27 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
     await expect.poll(async () => (await readCameraState(page)).distance).toBeGreaterThan(home.distance);
     await page.getByTestId('cam-zoom-in').click();
     await expect.poll(async () => (await readCameraState(page)).distance).toBeLessThan(home.distance * 1.01);
+  });
+
+  test('leaves panel and header keys alone and lets the visitor switch to 2D and back', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await page.getByTestId('select-barrigada-btn').click();
+    await expect(page.getByTestId('close-target-btn')).toBeFocused();
+    const selected = await readCameraState(page);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('+');
+    await page.getByTestId('sources-btn').focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('-');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await readCameraState(page)).toEqual(selected);
+    await page.getByTestId('cam-2d').click();
+    await expect(page.getByTestId('guam-atlas-svg')).toBeVisible();
+    await expect(page.getByTestId('island-3d-canvas')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Open 3D map' }).click();
+    await expect(page.getByTestId('island-3d-canvas')).toHaveCount(1);
+    await expect(page.getByTestId('target-detail-card')).toBeHidden();
   });
 
   test('recovers from missing 3D terrain via retry and supports deterministic WebGL context loss fallback', async ({

@@ -373,6 +373,11 @@ export function mountExploreGuamApp(
         mapDataset: dataset,
         terrain: state.terrain,
         initialSelectedTargetId: state.selectedTargetId,
+        software: state.softwareGraphics,
+        onOpenAtlas: () => {
+          controller.clearSelection();
+          controller.useStaticFallback('You switched to the 2D map.');
+        },
         onSelectTarget: () => activatePilotTarget(dataset),
         onContextLost: (reason) => {
           disposeIslandView();
@@ -499,7 +504,7 @@ export function mountExploreGuamApp(
           <p class="fallback-status-slot" data-testid="fallback-status-slot">${escapeHtml(retrySummary)}</p>
           <button type="button" class="control-btn control-btn--primary" data-testid="retry-graphics-btn">
             ${iconRefresh()}
-            <span>Retry graphics</span>
+            <span>${choseMap ? 'Open 3D map' : 'Retry graphics'}</span>
           </button>
         </section>
       `);

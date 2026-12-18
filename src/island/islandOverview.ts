@@ -27,6 +27,8 @@ export interface IslandOverviewOptions {
   readonly terrain: GuamTerrainDataset;
   readonly initialSelectedTargetId: string | null;
   readonly onSelectTarget: (targetId: string) => void;
+  readonly software: boolean;
+  readonly onOpenAtlas: () => void;
   readonly onContextLost: (reason: string) => void;
   readonly onCameraChange?: (telemetry: IslandCameraTelemetry) => void;
 }
@@ -34,10 +36,6 @@ export interface IslandOverviewOptions {
 export interface IslandOverviewHandle {
   setSelectedTarget(targetId: string | null): void;
   resetView(): void;
-  recenter(): void;
-  rotateBy(deltaRad: number): void;
-  tiltBy(deltaRad: number): void;
-  zoomBy(factor: number): void;
   getCameraTelemetry(): IslandCameraTelemetry;
   focusStage(): void;
   dispose(): void;
@@ -87,8 +85,8 @@ export function mountIslandOverview(
   stageEl.appendChild(viewportEl);
 
   const rendererHandle: SharedRendererHandle | null = createSharedWebGLRenderer(canvasHost, {
-    antialias: true,
-    maxPixelRatio: 2,
+    antialias: !options.software,
+    maxPixelRatio: options.software ? 1 : 2,
     shadows: true,
     onContextLost,
   });
@@ -101,7 +99,7 @@ export function mountIslandOverview(
   // Only the terrain casts a shadow. Its position relative to the sun never changes.
   rendererHandle.renderer.shadowMap.autoUpdate = false;
   rendererHandle.renderer.shadowMap.needsUpdate = true;
-  const sceneBundle: IslandSceneBundle = createIslandScene(mapDataset, terrain);
+  const sceneBundle: IslandSceneBundle = createIslandScene(mapDataset, terrain, options.software);
 
   const width = Math.max(viewportEl.clientWidth, 1);
   const height = Math.max(viewportEl.clientHeight, 1);
@@ -174,6 +172,7 @@ export function mountIslandOverview(
       <button type="button" class="camera-btn" data-testid="cam-recenter" aria-label="Recenter without rotating" title="Restore zoom and keep this angle">
         ${iconRecenter()}
       </button>
+      <button type="button" class="camera-btn" data-testid="cam-2d" aria-label="Open 2D map" title="Open 2D map">2D</button>
     </div>
   `;
   viewportEl.appendChild(hudEl);
@@ -318,30 +317,23 @@ export function mountIslandOverview(
   pilotBtn.addEventListener('click', handleSelectPilot);
   selectNeighborhoodBtn.addEventListener('click', handleSelectPilot);
 
-  hudEl.querySelector<HTMLButtonElement>('[data-testid="cam-rotate-left"]')!.addEventListener('click', () => {
-    rig.rotateBy(-KEY_ROTATE_STEP, reducedMotion);
-    requestRender();
-  });
-  hudEl.querySelector<HTMLButtonElement>('[data-testid="cam-rotate-right"]')!.addEventListener('click', () => {
-    rig.rotateBy(KEY_ROTATE_STEP, reducedMotion);
-    requestRender();
-  });
-  hudEl.querySelector<HTMLButtonElement>('[data-testid="cam-tilt-up"]')!.addEventListener('click', () => {
-    rig.tiltBy(-KEY_TILT_STEP, reducedMotion);
-    requestRender();
-  });
-  hudEl.querySelector<HTMLButtonElement>('[data-testid="cam-tilt-down"]')!.addEventListener('click', () => {
-    rig.tiltBy(KEY_TILT_STEP, reducedMotion);
-    requestRender();
-  });
-  hudEl.querySelector<HTMLButtonElement>('[data-testid="cam-zoom-in"]')!.addEventListener('click', () => {
-    rig.zoomByFactor(ZOOM_IN_FACTOR, reducedMotion);
-    requestRender();
-  });
-  hudEl.querySelector<HTMLButtonElement>('[data-testid="cam-zoom-out"]')!.addEventListener('click', () => {
-    rig.zoomByFactor(ZOOM_OUT_FACTOR, reducedMotion);
-    requestRender();
-  });
+  const cameraKeys = new Map<string, () => void>();
+  function bindCameraButton(id: string, keys: string[], change: () => void): void {
+    const apply = () => {
+      change();
+      requestRender();
+    };
+    hudEl.querySelector<HTMLButtonElement>('[data-testid="cam-' + id + '"]')!.addEventListener('click', apply);
+    for (const key of keys) cameraKeys.set(key, apply);
+  }
+  bindCameraButton('rotate-left', ['ArrowLeft'], () => rig.rotateBy(-KEY_ROTATE_STEP, reducedMotion));
+  bindCameraButton('rotate-right', ['ArrowRight'], () => rig.rotateBy(KEY_ROTATE_STEP, reducedMotion));
+  bindCameraButton('tilt-up', ['ArrowUp'], () => rig.tiltBy(-KEY_TILT_STEP, reducedMotion));
+  bindCameraButton('tilt-down', ['ArrowDown'], () => rig.tiltBy(KEY_TILT_STEP, reducedMotion));
+  bindCameraButton('zoom-in', ['+', '='], () => rig.zoomByFactor(ZOOM_IN_FACTOR, reducedMotion));
+  bindCameraButton('zoom-out', ['-', '_'], () => rig.zoomByFactor(ZOOM_OUT_FACTOR, reducedMotion));
+  hudEl.querySelector<HTMLButtonElement>('[data-testid="cam-2d"]')!.addEventListener('click', options.onOpenAtlas);
+
   function recenter(): void {
     if (disposed) return;
     const point = selectedTargetId === mapDataset.pilotTarget.id ? {
@@ -370,6 +362,7 @@ export function mountIslandOverview(
     if (event.button !== 0 && event.pointerType === 'mouse') {
       return;
     }
+    viewportEl.focus({ preventScroll: true });
     activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     try {
       rendererHandle.canvas.setPointerCapture(event.pointerId);
@@ -422,55 +415,10 @@ export function mountIslandOverview(
 
   const handleKeyDown = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    // Do not hijack keys when modal is open or user is typing in a form element
-    const modal = document.querySelector<HTMLElement>('[data-testid="sources-backdrop"]');
-    if (modal && !modal.hidden) {
-      return;
-    }
-    const target = event.target as HTMLElement | null;
-    if (
-      target &&
-      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
-    ) {
-      return;
-    }
-
-    switch (event.key) {
-      case 'ArrowLeft':
-        event.preventDefault();
-        rig.rotateBy(-KEY_ROTATE_STEP, reducedMotion);
-        requestRender();
-        break;
-      case 'ArrowRight':
-        event.preventDefault();
-        rig.rotateBy(KEY_ROTATE_STEP, reducedMotion);
-        requestRender();
-        break;
-      case 'ArrowUp':
-        event.preventDefault();
-        rig.tiltBy(-KEY_TILT_STEP, reducedMotion);
-        requestRender();
-        break;
-      case 'ArrowDown':
-        event.preventDefault();
-        rig.tiltBy(KEY_TILT_STEP, reducedMotion);
-        requestRender();
-        break;
-      case '+':
-      case '=':
-        event.preventDefault();
-        rig.zoomByFactor(ZOOM_IN_FACTOR, reducedMotion);
-        requestRender();
-        break;
-      case '-':
-      case '_':
-        event.preventDefault();
-        rig.zoomByFactor(ZOOM_OUT_FACTOR, reducedMotion);
-        requestRender();
-        break;
-      default:
-        break;
-    }
+    const apply = cameraKeys.get(event.key);
+    if (!apply) return;
+    event.preventDefault();
+    apply();
   };
 
   const canvas = rendererHandle.canvas;
@@ -481,7 +429,7 @@ export function mountIslandOverview(
   canvas.addEventListener('lostpointercapture', handlePointerEnd);
   canvas.addEventListener('wheel', handleWheel, { passive: false });
   window.addEventListener('blur', clearPointers);
-  document.addEventListener('keydown', handleKeyDown);
+  viewportEl.addEventListener('keydown', handleKeyDown);
 
   let lastWidth = width;
   let lastHeight = height;
@@ -547,22 +495,6 @@ export function mountIslandOverview(
         requestRender();
       }
     },
-    recenter,
-    rotateBy(deltaRad: number): void {
-      if (disposed) return;
-      rig.rotateBy(deltaRad, reducedMotion);
-      requestRender();
-    },
-    tiltBy(deltaRad: number): void {
-      if (disposed) return;
-      rig.tiltBy(deltaRad, reducedMotion);
-      requestRender();
-    },
-    zoomBy(factor: number): void {
-      if (disposed) return;
-      rig.zoomByFactor(factor, reducedMotion);
-      requestRender();
-    },
     getCameraTelemetry(): IslandCameraTelemetry {
       return computeTelemetry();
     },
@@ -582,7 +514,7 @@ export function mountIslandOverview(
       canvas.removeEventListener('lostpointercapture', handlePointerEnd);
       canvas.removeEventListener('wheel', handleWheel);
       window.removeEventListener('blur', clearPointers);
-      document.removeEventListener('keydown', handleKeyDown);
+      viewportEl.removeEventListener('keydown', handleKeyDown);
       sceneBundle.dispose();
       rendererHandle.dispose();
       if (viewportEl.parentElement === stageEl) {

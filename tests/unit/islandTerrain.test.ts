@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { LineLoop, Mesh, Plane, Triangle, Vector3 } from 'three';
+import { createIslandScene } from '../../src/island/islandScene';
+import type { GuamMapDataset } from '../../src/data/types';
 import {
   isValidGuamTerrainMetadata,
   sampleTerrainElevation,
@@ -83,6 +86,51 @@ describe('NOAA 2020 Guam 3D terrain dataset (EPSG:8693, GUVD04)', () => {
     ] as const) {
       expect(sampleTerrainElevation(terrain, e, n)).toBeCloseTo(z, -1);
     }
+  });
+
+  it('keeps the shoreline and its segment interiors above the actual rendered triangles', () => {
+    const terrain = loadShippedTerrain();
+    const map = JSON.parse(fs.readFileSync('public/data/guam-map.json', 'utf8')) as GuamMapDataset;
+    const bundle = createIslandScene(map, terrain);
+    const mesh = bundle.scene.getObjectByName('guam-terrain') as Mesh;
+    const positions = mesh.geometry.getAttribute('position');
+    const indices = mesh.geometry.getIndex()!;
+    const { cols, stepMeters } = terrain.meta;
+    // Index the rendered faces by cell, then intersect verticals using Three's triangle planes.
+    const cells = new Map<number, Triangle[]>();
+    const vertex = (i: number) => new Vector3().fromBufferAttribute(positions, indices.getX(i));
+    for (let i = 0; i < indices.count; i += 3) {
+      const face = new Triangle(vertex(i), vertex(i + 1), vertex(i + 2));
+      const col = Math.round((Math.min(face.a.x, face.b.x, face.c.x) - positions.getX(0)) / stepMeters);
+      const row = Math.round((Math.min(face.a.z, face.b.z, face.c.z) - positions.getZ(0)) / stepMeters);
+      const key = row * cols + col;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key)!.push(face);
+    }
+    let minClearance = Infinity;
+    let hits = 0;
+    for (const island of map.islands) {
+      const coast = bundle.scene.getObjectByName('coast-' + island.id) as LineLoop;
+      const line = coast.geometry.getAttribute('position');
+      for (let i = 0; i < line.count; i++) {
+        const a = new Vector3().fromBufferAttribute(line, i);
+        const b = new Vector3().fromBufferAttribute(line, (i + 1) % line.count);
+        for (const point of [a, a.clone().lerp(b, 0.5)]) {
+          const col = Math.floor((point.x - positions.getX(0)) / stepMeters);
+          const row = Math.floor((point.z - positions.getZ(0)) / stepMeters);
+          for (const face of cells.get(row * cols + col) ?? []) {
+            const plane = face.getPlane(new Plane());
+            const gap = plane.distanceToPoint(point) / plane.normal.y;
+            if (!face.containsPoint(point.clone().setY(point.y - gap))) continue;
+            minClearance = Math.min(minClearance, gap);
+            hits++;
+          }
+        }
+      }
+    }
+    bundle.dispose();
+    expect(hits).toBeGreaterThan(2000);
+    expect(minClearance).toBeGreaterThan(3);
   });
 
   it('rejects malformed terrain metadata', () => {
