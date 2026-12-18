@@ -144,7 +144,7 @@ interface Loop {
   readonly t: number[];
 }
 
-/** Counter-clockwise loop of grid posts around the square of posts c0..c1 × r0..r1. */
+/** Counter-clockwise loop of grid posts around the rectangle of posts c0..c1 × r0..r1. */
 function postLoop(cols: number, c0: number, r0: number, c1: number, r1: number): Loop {
   const index: number[] = [];
   const t: number[] = [];
@@ -233,14 +233,16 @@ export function apronGeometry(frame: LocalOrigin, backdrop: BufferGeometry, grid
   const mean = edgeH.reduce((a, b) => a + b, 0) / m;
   const cE = grid.minE + ((grid.cols - 1) * grid.step) / 2;
   const cN = grid.minN + ((grid.rows - 1) * grid.step) / 2;
-  const half0 = ((grid.cols - 1) * grid.step) / 2;
+  const halfE0 = ((grid.cols - 1) * grid.step) / 2;
+  const halfN0 = ((grid.rows - 1) * grid.step) / 2;
   const out = { pos: [] as number[], col: [] as number[], nrm: [] as number[] };
   for (const i of loop.index) copyVertex(backdrop, i, out);
   const tint = new Color('#7f9470');
   const c = new Color();
   for (let r = 1; r < APRON_ROWS_M.length; r += 1) {
     const d = APRON_ROWS_M[r]!;
-    const half = half0 + d;
+    const halfE = halfE0 + d;
+    const halfN = halfN0 + d;
     const window = Math.max(1, Math.round((d / 10) * 0.6));
     const blend = Math.min(1, d / 1200);
     for (let k = 0; k < m; k += 1) {
@@ -252,7 +254,7 @@ export function apronGeometry(frame: LocalOrigin, backdrop: BufferGeometry, grid
       const side = Math.floor(t);
       const f = t - side;
       const [ue, un]: EN = side === 0 ? [-1 + 2 * f, -1] : side === 1 ? [1, -1 + 2 * f] : side === 2 ? [1 - 2 * f, 1] : [-1, 1 - 2 * f];
-      out.pos.push(...epsg8693ToLocal(cE + ue * half, cN + un * half, h, frame));
+      out.pos.push(...epsg8693ToLocal(cE + ue * halfE, cN + un * halfN, h, frame));
       c.copy(tint).lerp(fog, Math.min(0.85, d / 2600));
       out.col.push(c.r, c.g, c.b);
       out.nrm.push(0, 1, 0);

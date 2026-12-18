@@ -37,10 +37,10 @@ async function main(): Promise<void> {
     street.scene.fog = null;
     street.sky.visible = false;
   }
-  const { origin } = dataset.manifest;
+  const { origin, bounds } = dataset.manifest;
   const e = num('e', dataset.manifest.start.e);
   const n = num('n', dataset.manifest.start.n);
-  const ground = sampleGrid(dataset.ground, Math.min(264500, Math.max(264000, e)), Math.min(1492500, Math.max(1492000, n)));
+  const ground = sampleGrid(dataset.ground, Math.min(bounds.maxE, Math.max(bounds.minE, e)), Math.min(bounds.maxN, Math.max(bounds.minN, n)));
   const [x, y, z] = epsg8693ToLocal(e, n, ground + num('h', 1.6), { originE: origin.e, originN: origin.n });
   const camera = new PerspectiveCamera(num('fov', innerWidth < innerHeight ? 72 : 62), innerWidth / innerHeight, 0.1, 3000);
   camera.rotation.order = 'YXZ';

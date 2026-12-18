@@ -264,14 +264,22 @@ describe('landscape continuity', () => {
     const counts = new Map<string, number>();
     for (const name of ['ground', 'edge-strip', 'backdrop', 'apron']) edges(mesh(view, name).geometry, counts);
     const open = [...counts.entries()].filter(([, c]) => c === 1).map(([e]) => e);
-    // Only the outermost apron ring may be open: 4 sides of the backdrop's 150 cells.
-    expect(open.length).toBe(600);
+    // Only the outermost apron ring may be open: 2 * ((cols - 1) + (rows - 1)) edges.
+    const expectedOpen = 2 * ((backdrop.cols - 1) + (backdrop.rows - 1));
+    expect(open.length).toBe(expectedOpen);
     const apron = mesh(view, 'apron').geometry.getAttribute('position');
-    let farthest = 0;
-    for (let i = 0; i < apron.count; i += 1) farthest = Math.max(farthest, Math.abs(apron.getX(i)), Math.abs(apron.getZ(i)));
+    let maxAbsX = 0;
+    let maxAbsZ = 0;
+    for (let i = 0; i < apron.count; i += 1) {
+      maxAbsX = Math.max(maxAbsX, Math.abs(apron.getX(i)));
+      maxAbsZ = Math.max(maxAbsZ, Math.abs(apron.getZ(i)));
+    }
+    expect(maxAbsZ).toBeGreaterThan(maxAbsX + 100);
     for (const e of open) {
       const [x, , z] = e.split('|')[0]!.split(',').map(Number);
-      expect(Math.max(Math.abs(x!), Math.abs(z!))).toBeCloseTo(farthest, 0);
+      const onOuterX = Math.abs(Math.abs(x!) - maxAbsX) < 1;
+      const onOuterZ = Math.abs(Math.abs(z!) - maxAbsZ) < 1;
+      expect(onOuterX || onOuterZ).toBe(true);
     }
     // No edge is shared by more than two triangles (no overlapping backdrop under the sample).
     expect([...counts.values()].every((c) => c <= 2)).toBe(true);
@@ -312,7 +320,9 @@ describe('landscape continuity', () => {
       onEdge += 1;
       expect(strip.getY(i)).toBeCloseTo(drawnHeight(ground, GROUND_STRIDE, e, n), 3);
     }
-    expect(onEdge).toBe(1000);
+    const gCols = Math.floor((ground.cols - 1) / GROUND_STRIDE) + 1;
+    const gRows = Math.floor((ground.rows - 1) / GROUND_STRIDE) + 1;
+    expect(onEdge).toBe(2 * ((gCols - 1) + (gRows - 1)));
   });
 
   it('drapes every road on the drawn ground, inside the sample, never buried or floating', () => {
@@ -340,7 +350,7 @@ describe('landscape continuity', () => {
   });
 });
 
-it('casts static sun shadows once and keeps the sky for the view to follow', () => {
+it('casts static sun shadows covering all four rectangular corners and keeps the sky for the view to follow', () => {
   for (const view of [scenes.full, scenes.lite]) {
     const sun = view.scene.getObjectByName('sun') as DirectionalLight;
     expect(sun.castShadow).toBe(true);
@@ -349,7 +359,31 @@ it('casts static sun shadows once and keeps the sky for the view to follow', () 
     expect(view.sky.name).toBe('sky');
     expect(mesh(view, 'buildings').castShadow).toBe(true);
     expect(mesh(view, 'ground').receiveShadow).toBe(true);
+
+    // Every sample corner (ground and roof height) projects inside the shadow frustum.
+    sun.updateMatrixWorld(true);
+    sun.target.updateMatrixWorld(true);
+    sun.shadow.camera.position.copy(sun.position);
+    sun.shadow.camera.lookAt(sun.target.position);
+    sun.shadow.camera.updateMatrixWorld(true);
+    sun.shadow.camera.updateProjectionMatrix();
+    for (const e of [bounds.minE, bounds.maxE]) {
+      for (const n of [bounds.minN, bounds.maxN]) {
+        const g = drawnHeight(ground, GROUND_STRIDE, e, n);
+        for (const h of [g, g + 12]) {
+          const ndc = new Vector3(e - frame.originE, h, frame.originN - n).project(sun.shadow.camera);
+          expect(Math.abs(ndc.x), `corner (${e}, ${n}, ${h}) ndc.x`).toBeLessThanOrEqual(1);
+          expect(Math.abs(ndc.y), `corner (${e}, ${n}, ${h}) ndc.y`).toBeLessThanOrEqual(1);
+          expect(ndc.z, `corner (${e}, ${n}, ${h}) ndc.z`).toBeGreaterThanOrEqual(-1);
+          expect(ndc.z, `corner (${e}, ${n}, ${h}) ndc.z`).toBeLessThanOrEqual(1);
+        }
+      }
+    }
   }
   expect(scenes.lite.plants.length).toBeLessThan(scenes.full.plants.length * 0.75);
   expect((scenes.lite.scene.getObjectByName('sun') as DirectionalLight).shadow.mapSize.x).toBeLessThan(4096);
+  // Vegetation populates both sides of the former 1492000 N boundary.
+  const inSample = scenes.full.plants.filter((p) => p.inSample);
+  expect(inSample.filter((p) => p.n >= 1492000).length).toBeGreaterThan(500);
+  expect(inSample.filter((p) => p.n < 1492000).length).toBeGreaterThan(250);
 });

@@ -2,7 +2,7 @@
 
 Private local 3D island atlas and Barrigada Heights neighborhood explorer.
 
-Open on the full 3D outline of Guam and Cocos Island using the 2020 NOAA terrain survey. Drag to rotate and tilt, or focus the map with Tab and use the arrow keys. Pinch, scroll or press `+` and `−` to zoom. Select **Barrigada Heights** on the map or use the persistent **Barrigada Heights** button to open the 500 m × 500 m neighborhood card, then choose **Walk N Sabana** or **Fly overhead** (two taps total from the loaded overview). **Reset view** fits the whole island again. Choose **2D** for a lighter map and **Open 3D map** to return. The map opens in 2D if WebGL 2 is unavailable.
+Open on the full 3D outline of Guam and Cocos Island using the 2020 NOAA terrain survey. Drag to rotate and tilt, or focus the map with Tab and use the arrow keys. Pinch, scroll or press `+` and `−` to zoom. Select **Barrigada Heights** on the map or use the persistent **Barrigada Heights** button to open the 500 m × 750 m neighborhood card, then choose **Walk N Sabana** or **Fly overhead** (two taps total from the loaded overview). **Reset view** fits the whole island again. Choose **2D** for a lighter map and **Open 3D map** to return. The map opens in 2D if WebGL 2 is unavailable.
 
 The viewer runs locally on `127.0.0.1` only. All terrain, road, building and shoreline assets are bundled locally with zero outbound runtime requests, tracking, accounts, keys or location access. External links inside **Sources** open only when you choose to activate them.
 
@@ -10,7 +10,7 @@ The terrain uses EPSG:8693 horizontal coordinates and GUVD04 elevations in meter
 
 ## Walking and flight in Barrigada Heights
 
-- **Walk N Sabana:** Eye-height walking on 1 m bare-earth NOAA ground along Census roads (N Sabana Barrigada Drive, Route 16 / Army Drive including its split section, Carinoso, Lirio Avenue) among illustrative low-rise buildings and tropical planting. Use `W`/`S` or `↑`/`↓` to walk, `←`/`→` or `Q`/`E` to turn, `A`/`D` to step sideways, `R`/`F` to look up and down, `Shift` to run, drag to look, or use the on-screen touch pad.
+- **Walk N Sabana:** Eye-height walking on 1 m bare-earth NOAA ground along Census roads (N Sabana Barrigada Drive, S Sabana Barrigada Drive, Route 16 / Army Drive including its split section, Carinoso, Lirio Avenue, Flores Rosa Loop) among illustrative low-rise buildings and tropical planting. Use `W`/`S` or `↑`/`↓` to walk, `←`/`→` or `Q`/`E` to turn, `A`/`D` to step sideways, `R`/`F` to look up and down, `Shift` to run, drag to look, or use the on-screen touch pad.
 - **Fly overhead:** Switch between **Walk** and **Fly** in one tap, or enter directly from the area card. Use `Space` or `Page Up` to climb, `C` or `Page Down` to descend, or the on-screen **Climb** / **Descend** buttons. Switching back to **Walk** lands on the nearest safe street inside the sample with your heading preserved and explains any repositioning with a one-tap **Return to start** fallback.
 - **Recovery:** **Reset** restores the starting walk pose on N Sabana. **Island**, `Escape` or browser Back returns to the full Guam overview. Browser Forward reopens the original entry mode at its starting position. Reload always starts at the island.
 
@@ -80,7 +80,7 @@ See [evidence/p1-06-qa.md](evidence/p1-06-qa.md) for the integrated QA record, m
 
 - **Guam Shoreline & Cocos Island:** U.S. Census Bureau, 2023 Cartographic Boundary (`cb_2023_us_state_500k`), Public Domain.
 - **Place Names:** U.S. Geological Survey / U.S. Board on Geographic Names (GNIS Domestic Names, Guam).
-- **Elevation & Lidar Bounds:** NOAA National Geodetic Survey / Office for Coastal Management, 2020 NOAA NGS Topobathy Lidar DEM (`InPort 64812`, tile `20200123_264000e_1492500n`), Public Domain.
+- **Elevation & Lidar Bounds:** NOAA National Geodetic Survey / Office for Coastal Management, 2020 NOAA NGS Topobathy Lidar DEM (`InPort 64812`, tile `2020_260000e_1495000n`), Public Domain.
 - **Road Network:** U.S. Census Bureau TIGERweb Transportation (Layer 6 secondary roads and Layer 8 local roads), Public Domain.
 - **Building Footprints:** FEMA Geospatial Response Office & Oak Ridge National Laboratory (ORNL), USA Structures, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (exterior outlines only; heights, roofs, windows, vegetation and colors are illustrative).
 

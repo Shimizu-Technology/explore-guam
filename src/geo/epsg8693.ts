@@ -20,7 +20,7 @@ export const EPSG_8693 = {
 export const BARRIGADA_HEIGHTS_TILE_BOUNDS: Epsg8693Bounds = {
   minE: 264000,
   maxE: 264500,
-  minN: 1492000,
+  minN: 1491750,
   maxN: 1492500,
 };
 

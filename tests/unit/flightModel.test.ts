@@ -20,7 +20,8 @@ describe('FlightModel bounds, ceiling and clearances', () => {
     const flight = new FlightModel(data);
     const maxTop = Math.max(...data.manifest.buildings.map((b) => b.top));
     expect(flight.ceiling).toBe(250);
-    expect(flight.ceiling).toBeGreaterThan(maxTop + 55);
+    expect(flight.ceiling).toBeGreaterThanOrEqual(maxTop + 60);
+    expect(flight.ceiling).toBeLessThanOrEqual(maxTop + 70);
   });
 
   it('lifts off vertically from the walk pose with heading preserved and roof clearance', () => {
@@ -65,9 +66,9 @@ describe('FlightModel bounds, ceiling and clearances', () => {
   });
 
   it.each([
-    ['west', 264010, 1492250, 270],
-    ['east', 264490, 1492250, 90],
-    ['south', 264250, 1492010, 180],
+    ['west', 264010, 1492125, 270],
+    ['east', 264490, 1492125, 90],
+    ['south', 264250, 1491760, 180],
     ['north', 264250, 1492490, 0],
   ] as const)('stops outward flight at the %s edge, signals it, and allows immediate return', (edge, e, n, heading) => {
     const flight = new FlightModel(data);
@@ -91,9 +92,21 @@ describe('FlightModel bounds, ceiling and clearances', () => {
     expect(back.limits).toEqual([]);
   });
 
+  it.each([
+    ['sw', 264010, 1491760, 225, ['west', 'south']],
+    ['se', 264490, 1491760, 135, ['east', 'south']],
+    ['nw', 264010, 1492490, 315, ['west', 'north']],
+    ['ne', 264490, 1492490, 45, ['east', 'north']],
+  ] as const)('stops cleanly at the %s corner in flight with both edges reported', (_name, e, n, heading, expected) => {
+    const flight = new FlightModel(data);
+    expect(flight.setPose(e, n, 220, heading, -20)).toBe(true);
+    const res = flight.step({ ...idleFlightInput(), forward: 1, run: true }, 2);
+    for (const edge of expected) expect(res.limits).toContain(edge);
+  });
+
   it('blocks horizontal entry into buildings below roof height and stops descent above roofs', () => {
     // Give one real footprint a taller roof so its limit takes precedence over the canopy floor.
-    const footprint = data.manifest.buildings.find((bl) => bl.id === 'bldg-001')!;
+    const footprint = data.manifest.buildings.find((bl) => bl.centreInside && bl.area > 150)!;
     const target = { ...footprint, top: footprint.top + 10 };
     const flight = new FlightModel({ ...data, manifest: { ...data.manifest, buildings: [target] } });
     const ce = target.ring.reduce((s, p) => s + p[0], 0) / target.ring.length;
@@ -183,7 +196,24 @@ describe('FlightModel safe street landing', () => {
       }
       checked++;
     }
-    expect(checked).toBe(99);
+    expect(checked).toBeGreaterThanOrEqual(160);
+  });
+
+  it('flies south and north across the former 1492000 boundary and lands safely on Lirio south of it', () => {
+    const walk = new WalkModel(data);
+    const flight = new FlightModel(data);
+    expect(flight.setPose(264360, 1492040, 210, 180, -25)).toBe(true);
+    const south = flight.step({ ...idleFlightInput(), forward: 1, run: true }, 4);
+    expect(south.limits).toEqual([]);
+    expect(flight.getPose().n).toBeLessThan(1491950);
+    const landing = flight.planLanding(walk);
+    expect(walk.insideWalkable(landing.e, landing.n)).toBe(true);
+    expect(walk.isFree(landing.e, landing.n)).toBe(true);
+    expect(landing.n).toBeLessThan(1492000);
+    expect(landing.heading).toBeCloseTo(180, 5);
+    const north = flight.step({ ...idleFlightInput(), forward: -1, run: true }, 4);
+    expect(north.limits).toEqual([]);
+    expect(flight.getPose().n).toBeGreaterThan(1492020);
   });
 
 
@@ -243,8 +273,8 @@ describe('FlightModel safe street landing', () => {
 
   it.each([
     ['west corner', 264000.6, 1492490, 301.2],
-    ['east edge', 264499.4, 1492020, 123.5],
-    ['south edge', 264250, 1492000.6, 15.0],
+    ['east edge', 264499.4, 1491820, 123.5],
+    ['south edge', 264250, 1491750.6, 15.0],
     ['north edge', 264480, 1492499.4, 180.0],
   ] as const)('lands safely inside the sample from near the %s with heading preserved', (_label, e, n, heading) => {
     const walk = new WalkModel(data);

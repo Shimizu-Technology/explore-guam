@@ -21,10 +21,15 @@ const road = (label: string, pick?: (r: DetailRoad) => boolean) => roads.filter(
 const SABANA = road('N Sabana Barrigada Drive');
 const CARINOSO = road('Carinoso');
 const LIRIO = road('Lirio Avenue');
+const FLORES_ROSA = road('Flores Rosa Loop');
+const S_SABANA = road('S Sabana Barrigada Drive');
 const R16 = roads.filter((r) => r.label === 'Route 16 (Army Drive)');
 const J_R16: EN = [264018.4, 1492208.1];
 const J_CAR: EN = [264260.3, 1492225.1];
 const J_LIR: EN = [264442.5, 1492279.6];
+const J_FLORES_N: EN = [264388.8, 1492081.9];
+const J_FLORES_S: EN = [264342.1, 1491947.3];
+const J_S_SABANA: EN = [264332.3, 1491823.5];
 const SPLIT: EN = [264022.9, 1492222.4];
 const MERGE: EN = [264052.9, 1492309.6];
 
@@ -161,6 +166,45 @@ describe('Walking N Sabana and its junctions', () => {
     walkTo(model, [J_R16, SABANA.path[2]!]);
     expect(model.nearestRoad()?.label).toBe('N Sabana Barrigada Drive');
   });
+
+  it('walks roughly 475 m down Lirio from N Sabana to S Sabana and back across the former 1492000 boundary, visiting both Flores Rosa Loop turns', () => {
+    const model = new WalkModel(data);
+    // Start at N Sabana & Lirio junction via N Sabana.
+    walkTo(model, along(SABANA, J_R16, J_LIR).filter((p) => p[0] > model.getPose().e));
+    expect(Math.hypot(model.getPose().e - J_LIR[0], model.getPose().n - J_LIR[1])).toBeLessThan(1);
+
+    // Walk entire Lirio Avenue south from N Sabana to S Sabana (~475 m), crossing 1492000 N.
+    const lirioSouth = along(LIRIO, J_LIR, J_S_SABANA);
+    const down = walkTo(model, lirioSouth.slice(1));
+    expect(down.blockedSteps).toBe(0);
+    expect(down.limits.size).toBe(0);
+    expect(down.maxRoadOffset).toBeLessThan(1);
+    expect(down.travelled).toBeGreaterThan(460);
+    expect(down.travelled).toBeLessThan(490);
+    expect(model.getPose().n).toBeLessThan(1491830);
+
+    // Step briefly onto S Sabana and back to the junction.
+    const sSabanaStep = along(S_SABANA, J_S_SABANA, S_SABANA.path[0]!).slice(1, 3);
+    const onSSabana = walkTo(model, sSabanaStep);
+    expect(onSSabana.blockedSteps).toBe(0);
+    expect(model.nearestRoad()?.label).toBe('S Sabana Barrigada Drive');
+    walkTo(model, [J_S_SABANA]);
+
+    // Walk north back up Lirio to Flores Rosa Loop (south junction), traverse the entire loop to the north junction (crossing 1492000 N).
+    const toSouthLoop = walkTo(model, along(LIRIO, J_S_SABANA, J_FLORES_S).slice(1));
+    expect(toSouthLoop.blockedSteps).toBe(0);
+    const loopWalk = walkTo(model, along(FLORES_ROSA, J_FLORES_S, J_FLORES_N).slice(1));
+    expect(loopWalk.blockedSteps).toBe(0);
+    expect(loopWalk.limits.size).toBe(0);
+    expect(loopWalk.travelled).toBeGreaterThan(300);
+    expect(model.getPose().n).toBeGreaterThan(1492080);
+
+    // Continue north on Lirio back to N Sabana.
+    const toNSabana = walkTo(model, along(LIRIO, J_FLORES_N, J_LIR).slice(1));
+    expect(toNSabana.blockedSteps).toBe(0);
+    expect(toNSabana.limits.size).toBe(0);
+    expect(Math.hypot(model.getPose().e - J_LIR[0], model.getPose().n - J_LIR[1])).toBeLessThan(1);
+  });
 });
 
 describe('Collisions, edges and reset', () => {
@@ -209,7 +253,7 @@ describe('Collisions, edges and reset', () => {
   it.each([
     ['west', 264006, 1492440, 270],
     ['east', 264494, 1492330, 90],
-    ['south', 264120, 1492006, 180],
+    ['south', 264120, 1491756, 180],
     ['north', 264130, 1492494, 0],
   ] as const)('stops outward motion at the %s edge, reports it and allows retreat', (edge, e, n, heading) => {
     const model = new WalkModel(data);
@@ -228,6 +272,29 @@ describe('Collisions, edges and reset', () => {
     res = model.step({ ...idleInput(), forward: -1 }, 1);
     expect(res.moved).toBeGreaterThan(3);
     expect(res.limits).toEqual([]);
+  });
+
+  it.each([
+    ['sw', 264004, 1491754, 225, ['west', 'south']],
+    ['se', 264496, 1491754, 135, ['east', 'south']],
+    ['nw', 264004, 1492496, 315, ['west', 'north']],
+  ] as const)('stops cleanly at the %s corner with both edges reported', (_name, e, n, heading, expected) => {
+    const model = new WalkModel(data);
+    expect(model.teleport(e, n, heading)).toBe(true);
+    const res = model.step({ ...idleInput(), forward: 1, run: true }, 4);
+    for (const edge of expected) expect(res.limits).toContain(edge);
+  });
+
+  it('stops at the building that covers the northeast corner', () => {
+    const model = new WalkModel(data);
+    expect(model.teleport(264496, 1492496, 45)).toBe(false);
+    expect(model.teleport(264470, 1492470, 45)).toBe(true);
+    const result = model.step({ ...idleInput(), forward: 1, run: true }, 6);
+    const { e, n } = model.getPose();
+    expect(result.blocked).toBe(true);
+    expect(result.moved).toBeGreaterThan(0);
+    expect(model.isFree(e, n)).toBe(true);
+    expect(model.insideWalkable(e, n)).toBe(true);
   });
 
   it('caps diagonal speed and clamps lateral input in both directions', () => {

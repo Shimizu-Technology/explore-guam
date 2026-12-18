@@ -126,7 +126,7 @@ export function mountIslandOverview(
   pilotBtn.type = 'button';
   pilotBtn.className = 'island-pilot-marker';
   pilotBtn.setAttribute('data-testid', 'target-barrigada-heights');
-  pilotBtn.setAttribute('aria-label', 'Barrigada Heights — 500 meter neighborhood sample');
+  pilotBtn.setAttribute('aria-label', 'Barrigada Heights — 500 by 750 meter neighborhood sample');
   pilotBtn.setAttribute('aria-pressed', 'false');
   pilotBtn.innerHTML = `
     <span class="island-pilot-pin" aria-hidden="true"></span>

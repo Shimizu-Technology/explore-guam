@@ -235,7 +235,7 @@ export class IslandCameraRig {
   }
 
   /**
-   * Frames the named Barrigada Heights 500 m square cleanly in the viewport.
+   * Frames the named Barrigada Heights 500 m × 750 m area cleanly in the viewport.
    */
   frameNeighborhood(
     easting: number,

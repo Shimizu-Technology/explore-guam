@@ -9,7 +9,8 @@ const data = loadShippedDetail();
 
 it('fits the narrow road and its kerbs between buildings', () => {
   const { manifest } = data;
-  const road = manifest.roads.find((r) => r.id === 'road-15')!;
+  const road = manifest.roads.find((r) => Boolean(r.widthNote))!;
+  expect(road).toBeDefined();
   const view = buildStreetScene({ ...data, manifest: { ...manifest, roads: [road] } });
   try {
     const edges = view.scene.getObjectByName('road-edges') as Mesh;

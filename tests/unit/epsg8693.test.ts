@@ -44,12 +44,12 @@ describe('EPSG:8693 true-scale coordinate frame & Guam dataset', () => {
     expect(dims.heightMeters).toBeLessThan(48500);
   });
 
-  it('matches the nominal 500 m NOAA Barrigada Heights lidar tile bounds', () => {
+  it('matches the 500 m × 750 m Barrigada Heights sample bounds', () => {
     expect(dataset.pilotTarget.bounds).toEqual(BARRIGADA_HEIGHTS_TILE_BOUNDS);
     const dims = boundsDimensions(dataset.pilotTarget.bounds);
     expect(dims.widthMeters).toBe(500);
-    expect(dims.heightMeters).toBe(500);
-    expect(dims.center).toEqual([264250, 1492250]);
+    expect(dims.heightMeters).toBe(750);
+    expect(dims.center).toEqual([264250, 1492125]);
   });
 
   it('matches USGS GNIS positions and independently measured distances to Census segments', () => {

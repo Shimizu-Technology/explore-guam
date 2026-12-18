@@ -148,13 +148,14 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
   sun.position.set(centre[0] + SUN_DIR.x * 700, centre[1] + SUN_DIR.y * 700, centre[2] + SUN_DIR.z * 700);
   sun.target.position.set(centre[0], centre[1], centre[2]);
   sun.castShadow = true;
+  const shadowHalf = Math.ceil(Math.hypot((b.maxE - b.minE) / 2 + 25, (b.maxN - b.minN) / 2 + 25, 45));
   const cam = sun.shadow.camera;
-  cam.left = -365;
-  cam.right = 365;
-  cam.top = 365;
-  cam.bottom = -365;
-  cam.near = 300;
-  cam.far = 1100;
+  cam.left = -shadowHalf;
+  cam.right = shadowHalf;
+  cam.top = shadowHalf;
+  cam.bottom = -shadowHalf;
+  cam.near = 150;
+  cam.far = 1350;
   cam.updateProjectionMatrix();
   sun.shadow.mapSize.set(lite ? 2048 : 4096, lite ? 2048 : 4096);
   sun.shadow.bias = -0.0004;
@@ -181,7 +182,14 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
     skipCell: (c, r) => c >= hole.c0 && c < hole.c1 && r >= hole.r0 && r < hole.r1,
   });
 
-  const plants = placeVegetation(manifest, { lite, groundAt, backdropAt, stitchWidth: backdrop.step, backdropHalf: ((backdrop.cols - 1) * backdrop.step) / 2 });
+  const plants = placeVegetation(manifest, {
+    lite,
+    groundAt,
+    backdropAt,
+    stitchWidth: backdrop.step,
+    backdropHalfE: ((backdrop.cols - 1) * backdrop.step) / 2,
+    backdropHalfN: ((backdrop.rows - 1) * backdrop.step) / 2,
+  });
   // Static contact shading: soft darkening under canopies and along wall feet.
   const spots: { e: number; n: number; r: number; k: number }[] = [];
   for (const p of plants) if (p.inSample && p.kind !== 'shrub') spots.push({ e: p.e, n: p.n, r: p.radius * 1.1, k: 0.22 });
