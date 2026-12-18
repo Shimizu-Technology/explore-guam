@@ -1,10 +1,10 @@
-# Explore Guam · Private Local Atlas (`p1.01`)
+# Explore Guam
 
-Private, loopback-only local web build showing an accurate, true-scale EPSG:8693 static atlas of Guam with Barrigada Heights marked. Select Barrigada Heights for a closer map and the names of nearby streets. Reset view or Escape restores the island. This map is also the fallback for browsers without WebGL 2.
+Orbit Guam and Cocos Island using the 2020 NOAA terrain survey. Drag or use the arrow keys to rotate and tilt. Pinch, scroll or press + and − to zoom. Select **Barrigada Heights** on the map or use the fixed button to see the 500 m square and nearby street names. **Reset view** fits the island again. The map opens in 2D if WebGL 2 is unavailable.
 
-- **Local-only:** binds strictly to `127.0.0.1` (no LAN sharing, no remote assets, no outbound runtime network requests, no accounts, payments, telemetry, or location access).
-- **True-scale EPSG:8693 frame:** all shoreline geometry, scale bars, and the Barrigada Heights 500 m sample bounds (`264000–264500 E`, `1492000–1492500 N`) share `NAD83(MA11) / UTM zone 55N` meters.
-- **Modular lifecycle:** `src/state/mapSession.ts` manages the switch between island and neighborhood framing, `AbortController` cancellation, stale-response ignoring, retry, and graphics fallback so future Three.js 3D island overview and Barrigada Heights walk modules can attach independently.
+The viewer runs on this computer at `127.0.0.1`. It uses bundled assets, has no tracking or location access and contacts no outside service. The links in **Sources** open only on request.
+
+The terrain uses EPSG:8693 horizontal coordinates and GUVD04 elevations in meters, at true vertical scale. The overview samples every 150 m. It smooths steep terrain and small coastal features. The scale bar in 3D estimates horizontal distance at the center of the screen. This model is unsuitable for navigation.
 
 ## Prerequisites
 
@@ -45,7 +45,12 @@ npx playwright install chromium
 
 # Headless Playwright visitor checks (1280px desktop keyboard/pointer + 390px simulated touch)
 npm run test:e2e
+
+# Cold 3D overview on a simulated 10 Mbps connection with 100 ms latency
+node scripts/measure-overview-perf.mjs
 ```
+
+The tests and measurement script start temporary loopback servers on ports 4173 and 4183 respectively. Set `GUAM_TEST_PORT` to an unused port if necessary.
 
 To regenerate paired evidence screenshots under `evidence/`:
 

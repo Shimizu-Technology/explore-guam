@@ -106,19 +106,14 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
     if (testInfo.project.name === 'desktop-chrome') {
       await viewport.focus();
       await page.keyboard.press('ArrowRight');
-      await page.waitForTimeout(180);
-      const afterRight = await readCameraState(page);
-      expect(afterRight.azimuth).toBeGreaterThan(initialPose.azimuth + 0.05);
+      await expect.poll(async () => (await readCameraState(page)).azimuth).toBeGreaterThan(initialPose.azimuth + 0.05);
 
       await page.keyboard.press('ArrowDown');
-      await page.waitForTimeout(180);
-      const afterDown = await readCameraState(page);
-      expect(afterDown.polar).toBeGreaterThan(initialPose.polar + 0.02);
+      await expect.poll(async () => (await readCameraState(page)).polar).toBeGreaterThan(initialPose.polar + 0.02);
 
       await page.keyboard.press('+');
-      await page.waitForTimeout(180);
+      await expect.poll(async () => (await readCameraState(page)).distance).toBeLessThan(initialPose.distance - 1000);
       const afterZoomIn = await readCameraState(page);
-      expect(afterZoomIn.distance).toBeLessThan(initialPose.distance - 1000);
 
       // Pointer drag orbits
       const box = (await canvas.boundingBox())!;
@@ -128,45 +123,39 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
       await page.mouse.down();
       await page.mouse.move(cx - 80, cy - 30, { steps: 6 });
       await page.mouse.up();
-      await page.waitForTimeout(120);
+      await expect.poll(async () => (await readCameraState(page)).azimuth).not.toBeCloseTo(afterZoomIn.azimuth, 2);
       const afterDrag = await readCameraState(page);
-      expect(afterDrag.azimuth).not.toBeCloseTo(afterZoomIn.azimuth, 2);
+
 
       // Mouse wheel zooms out
       await page.mouse.move(cx, cy);
       await page.mouse.wheel(0, 240);
-      await page.waitForTimeout(220);
-      const afterWheel = await readCameraState(page);
-      expect(afterWheel.distance).toBeGreaterThan(afterDrag.distance);
+      await expect.poll(async () => (await readCameraState(page)).distance).toBeGreaterThan(afterDrag.distance);
     } else {
-      // Mobile 390x844 simulated touch: visible button controls + touch drag + synthetic two-finger pinch
+      // Mobile 390x844 simulated touch: visible button controls + touch drag + Chromium two-finger pinch
       await page.getByTestId('cam-rotate-right').tap();
-      await page.waitForTimeout(200);
-      const afterBtnRotate = await readCameraState(page);
-      expect(afterBtnRotate.azimuth).toBeGreaterThan(initialPose.azimuth + 0.05);
+      await expect.poll(async () => (await readCameraState(page)).azimuth).toBeGreaterThan(initialPose.azimuth + 0.05);
 
       await page.getByTestId('cam-zoom-in').tap();
-      await page.waitForTimeout(200);
-      const afterBtnZoom = await readCameraState(page);
-      expect(afterBtnZoom.distance).toBeLessThan(initialPose.distance - 1000);
+      await expect.poll(async () => (await readCameraState(page)).distance).toBeLessThan(initialPose.distance - 1000);
 
-      // Two-pointer pinch zoom-in on canvas
-      const beforePinch = await readCameraState(page);
-      await page.evaluate(() => {
-        const el = document.querySelector<HTMLCanvasElement>('[data-testid="island-3d-canvas"]')!;
-        const r = el.getBoundingClientRect();
-        const cx = r.left + r.width / 2;
-        const cy = r.top + r.height / 2;
-        el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: cx - 30, clientY: cy, bubbles: true }));
-        el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: cx + 30, clientY: cy, bubbles: true }));
-        el.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, pointerType: 'touch', clientX: cx - 75, clientY: cy, bubbles: true }));
-        el.dispatchEvent(new PointerEvent('pointermove', { pointerId: 2, pointerType: 'touch', clientX: cx + 75, clientY: cy, bubbles: true }));
-        el.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, pointerType: 'touch', clientX: cx - 75, clientY: cy, bubbles: true }));
-        el.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, pointerType: 'touch', clientX: cx + 75, clientY: cy, bubbles: true }));
-      });
-      await page.waitForTimeout(120);
-      const afterPinch = await readCameraState(page);
-      expect(afterPinch.distance).toBeLessThan(beforePinch.distance - 500);
+      // Chromium generates both touch and pointer events for a real pinch. Zoom only once.
+      const cdp = await page.context().newCDPSession(page);
+      const pinch = (radius: number) => [-1, 1].map((side, id) => ({
+        x: 175 + radius * side, y: 540, id,
+      }));
+      const expectedDistance = initialPose.distance * 0.82 * 2 / 3;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pinch(60) });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pinch(90) });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(async () => Math.abs((await readCameraState(page)).distance - expectedDistance)).toBeLessThan(2);
+      const beforeSwipe = await readCameraState(page);
+      const swipe = (x: number) => [{ x, y: 540, id: 0 }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: swipe(185) });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: swipe(95) });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+      await expect.poll(async () => (await readCameraState(page)).azimuth).toBeGreaterThan(beforeSwipe.azimuth + 0.2);
+      await cdp.detach();
     }
 
     // Reset view restores full-island north-up framing and stays stable on repeat taps (UI-07)
@@ -179,7 +168,7 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
       await resetBtn.click();
       await resetBtn.click();
     }
-    await page.waitForTimeout(450);
+    await expect.poll(async () => Math.abs((await readCameraState(page)).distance - initialPose.distance)).toBeLessThan(2);
     expect(await resetBtn.boundingBox()).toEqual(beforeResetBox);
     const afterReset = await readCameraState(page);
     expect(Math.abs(afterReset.azimuth)).toBeLessThan(0.05);
@@ -198,7 +187,8 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
     await expect(detailCard).toBeVisible();
     await expect(detailCard).toContainText('Barrigada Heights');
     await expect(page.getByTestId('close-target-btn')).toBeFocused();
-    await page.waitForTimeout(550);
+    const frameDistance = testInfo.project.name === 'mobile-touch' ? 16500 : 12500;
+    await expect.poll(async () => (await readCameraState(page)).distance).toBe(frameDistance);
     const framedPose = await readCameraState(page);
     expect(framedPose.distance).toBeLessThan(20000);
 
@@ -295,6 +285,31 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
     expect(blockedUrls).toEqual([]);
   });
 
+  test('opening 2D during a slow load allows a fresh 3D retry, including a corrupt grid', async ({ page }) => {
+    let attempts = 0;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/data/guam-terrain.bin', async (route) => {
+      attempts += 1;
+      if (attempts === 1) await pending;
+      else if (attempts === 2) {
+        await route.fulfill({ status: 200, body: Buffer.alloc(180632) });
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto('/');
+    await expect.poll(() => attempts).toBe(1);
+    await page.getByTestId('use-2d-fallback-btn').click();
+    await expect(page.getByTestId('guam-atlas-svg')).toBeVisible();
+    release();
+    await page.getByTestId('retry-graphics-btn').click();
+    await expect(page.getByTestId('terrain-error-state')).toBeVisible();
+    await page.getByTestId('retry-terrain-btn').click();
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
+    expect(attempts).toBe(3);
+  });
+
   test('respects prefers-reduced-motion with instant 3D camera transitions and survives resize', async ({
     page,
   }) => {
@@ -302,11 +317,20 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
     await page.goto('/');
     await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
 
+    const checkScale = async () => {
+      const { distance } = await readCameraState(page);
+      const track = (await page.getByTestId('scale-bar-track').boundingBox())!;
+      const labelKm = parseFloat(await page.locator('.scale-bar-labels span').last().innerText());
+      const metersPerPixel = 2 * distance * Math.tan(21 * Math.PI / 180) / page.viewportSize()!.height;
+      expect(Math.abs(track.width - labelKm * 1000 / metersPerPixel)).toBeLessThan(0.2);
+    };
+    await checkScale();
     const before = await readCameraState(page);
     await page.getByTestId('select-barrigada-btn').click();
     // Instant snap: no multi-hundred-ms animation delay needed
     const immediatelyAfter = await readCameraState(page);
     expect(immediatelyAfter.distance).toBeLessThan(before.distance - 10000);
+    await checkScale();
 
     // Resize to landscape and back; controls remain mounted and responsive
     await page.setViewportSize({ width: 844, height: 390 });

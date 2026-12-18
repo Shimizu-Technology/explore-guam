@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { chromium } from '@playwright/test';
 
-const PORT = 4183;
+const PORT = Number(process.env.GUAM_TEST_PORT ?? 4183);
 const TARGET_URL = `http://127.0.0.1:${PORT}/`;
 
 function waitForServer(proc) {
@@ -105,7 +105,7 @@ async function main() {
         machine: `${os.hostname()} (${os.platform()} ${os.arch()}, ${os.cpus()[0]?.model ?? 'CPU'})`,
         browser: `Chromium ${browser.version()} (headless)`,
         gpuMode: `${gpuInfo.vendor} / ${gpuInfo.renderer}`,
-        throttling: '10 Mbps / 100 ms RTT, cold cache disabled',
+        throttling: '10 Mbps / 100 ms RTT, cold start, cache disabled',
         coldLoadMs,
         targetMs: 5000,
         withinTarget: coldLoadMs <= 5000,

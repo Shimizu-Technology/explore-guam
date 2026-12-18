@@ -21,6 +21,7 @@ export interface MapSessionState {
   readonly graphicsStatus: GraphicsStatus;
   readonly graphicsReason: string;
   readonly graphicsRetryCount: number;
+  readonly choseStaticMap: boolean;
   readonly sourcesOpen: boolean;
   readonly statusMessage: string;
 }
@@ -77,6 +78,7 @@ export class MapSessionController {
       graphicsStatus: 'checking',
       graphicsReason: 'Checking browser graphics support…',
       graphicsRetryCount: 0,
+      choseStaticMap: false,
       sourcesOpen: false,
       statusMessage: 'Loading Guam atlas…',
     };
@@ -114,12 +116,17 @@ export class MapSessionController {
    */
   async loadIslandMap(): Promise<void> {
     this.activeAbortController?.abort();
+    this.terrainAbortController?.abort();
+    this.terrainAbortController = null;
     const controller = new AbortController();
     this.activeAbortController = controller;
 
     this.setState({
       activeView: 'island',
       loadStatus: 'loading',
+      terrainStatus: 'idle',
+      terrain: null,
+      terrainError: null,
       selectedTargetId: null,
       dataset: null,
       loadError: null,
@@ -204,8 +211,9 @@ export class MapSessionController {
    * Cancels any active load request so late arrivals are ignored.
    */
   cancelInFlightLoad(): void {
-    this.terrainAbortController?.abort();
-    this.terrainAbortController = null;
+    if (this.terrainAbortController) {
+      this.useStaticFallback('3D loading cancelled. Showing the 2D map.');
+    }
     if (!this.activeAbortController) return;
     this.activeAbortController.abort();
     this.activeAbortController = null;
@@ -235,6 +243,7 @@ export class MapSessionController {
     this.setState({
       graphicsStatus,
       graphicsReason: result.reason,
+      choseStaticMap: false,
       graphicsRetryCount: retryCount,
       statusMessage,
     });
@@ -250,6 +259,8 @@ export class MapSessionController {
     this.terrainAbortController = null;
     this.setState({
       graphicsStatus: 'fallback',
+      terrainStatus: this.state.terrain ? 'ready' : 'idle',
+      terrainError: null,
       graphicsReason: reason,
       statusMessage: '3D graphics were interrupted. Showing the static Guam atlas.',
     });
@@ -260,7 +271,10 @@ export class MapSessionController {
     this.terrainAbortController = null;
     this.setState({
       graphicsStatus: 'fallback',
+      terrainStatus: this.state.terrain ? 'ready' : 'idle',
+      terrainError: null,
       graphicsReason: reason,
+      choseStaticMap: true,
       statusMessage: 'Showing the static Guam atlas.',
     });
   }

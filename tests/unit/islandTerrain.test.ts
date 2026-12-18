@@ -72,8 +72,28 @@ describe('NOAA 2020 Guam 3D terrain dataset (EPSG:8693, GUVD04)', () => {
     expect(tumon).toBeLessThan(0);
   });
 
+  it('preserves the uphill grade from Army Drive to Lirio in independent lidar checks', () => {
+    const terrain = loadShippedTerrain();
+    // Separately gridded 2020 NOAA point cloud, tile 20200123_264000e_1492500n.
+    // Allow smoothing from the 150 m overview and the half-meter reference rounding.
+    for (const [e, n, z] of [
+      [264018.4, 1492208.1, 125.0],
+      [264260.3, 1492225.1, 136.5],
+      [264442.5, 1492279.6, 155.5],
+    ] as const) {
+      expect(sampleTerrainElevation(terrain, e, n)).toBeCloseTo(z, -1);
+    }
+  });
+
   it('rejects malformed terrain metadata', () => {
     const terrain = loadShippedTerrain();
+    for (const invalid of [
+      { binaryFile: '//example.invalid/terrain.bin' },
+      { stepMeters: 1 }, { rows: 300 }, { verticalDatum: 'unknown' },
+      { elevationScale: 10 }, { origin: { originE: Infinity, originN: 1487200 } },
+    ]) {
+      expect(isValidGuamTerrainMetadata({ ...terrain.meta, ...invalid })).toBe(false);
+    }
     expect(isValidGuamTerrainMetadata(null)).toBe(false);
     expect(isValidGuamTerrainMetadata({ ...terrain.meta, crs: 'EPSG:4326' })).toBe(false);
     expect(isValidGuamTerrainMetadata({ ...terrain.meta, cols: 1 })).toBe(false);

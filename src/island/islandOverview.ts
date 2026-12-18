@@ -98,6 +98,9 @@ export function mountIslandOverview(
     return null;
   }
 
+  // Only the terrain casts a shadow. Its position relative to the sun never changes.
+  rendererHandle.renderer.shadowMap.autoUpdate = false;
+  rendererHandle.renderer.shadowMap.needsUpdate = true;
   const sceneBundle: IslandSceneBundle = createIslandScene(mapDataset, terrain);
 
   const width = Math.max(viewportEl.clientWidth, 1);
@@ -237,6 +240,7 @@ export function mountIslandOverview(
     lastMarkerOnScreen = onScreen;
     if (onScreen) {
       pilotBtn.hidden = false;
+      pilotBtn.classList.toggle('island-pilot-marker--left', px + pilotBtn.offsetWidth - 18 > w);
       pilotBtn.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
     } else {
       pilotBtn.hidden = true;
@@ -256,7 +260,7 @@ export function mountIslandOverview(
         projectVec.z >= -1 &&
         projectVec.z <= 1 &&
         lx >= 48 &&
-        lx <= w - 48 &&
+        lx <= w - 112 &&
         ly >= 82 &&
         ly <= h - 96;
       if (visible) {
@@ -271,6 +275,9 @@ export function mountIslandOverview(
   function renderFrame(): void {
     if (disposed) return;
     rig.applyToCamera(camera);
+    // Keep distant sea-level relief distinguishable from the ocean in the depth buffer.
+    camera.near = rig.getPose().distance * 0.04;
+    camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     rendererHandle!.renderer.render(sceneBundle.scene, camera);
     updateOverlays();
@@ -279,21 +286,20 @@ export function mountIslandOverview(
     onCameraChange?.(telemetry);
   }
 
-  let needsRender = true;
   function requestRender(): void {
-    needsRender = true;
+    if (disposed || rafId) return;
+    lastTime = performance.now();
+    rafId = window.requestAnimationFrame(tick);
   }
 
   function tick(now: number): void {
+    rafId = 0;
     if (disposed) return;
-    const dt = Math.min((now - lastTime) / 1000, 0.1);
+    const dt = Math.max(0, (now - lastTime) / 1000);
     lastTime = now;
     const moved = rig.update(dt, reducedMotion);
-    if (moved || needsRender) {
-      needsRender = false;
-      renderFrame();
-    }
-    rafId = window.requestAnimationFrame(tick);
+    renderFrame();
+    if (moved && !disposed) rafId = window.requestAnimationFrame(tick);
   }
 
   function applySelectionVisuals(targetId: string | null): void {
@@ -409,34 +415,6 @@ export function mountIslandOverview(
     lastPinchDist = null;
   };
 
-  // Native TouchEvent fallback for multi-touch pinch gestures
-  let lastTouchPinchDist: number | null = null;
-  const handleTouchStart = (event: TouchEvent) => {
-    if (event.touches.length === 2) {
-      const t0 = event.touches[0]!;
-      const t1 = event.touches[1]!;
-      lastTouchPinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-    }
-  };
-  const handleTouchMove = (event: TouchEvent) => {
-    if (event.touches.length === 2) {
-      event.preventDefault();
-      const t0 = event.touches[0]!;
-      const t1 = event.touches[1]!;
-      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-      if (lastTouchPinchDist && dist > 10 && lastTouchPinchDist > 10) {
-        rig.zoomByFactor(lastTouchPinchDist / dist, true);
-        requestRender();
-      }
-      lastTouchPinchDist = dist;
-    }
-  };
-  const handleTouchEnd = (event: TouchEvent) => {
-    if (event.touches.length < 2) {
-      lastTouchPinchDist = null;
-    }
-  };
-
   const handleWheel = (event: WheelEvent) => {
     event.preventDefault();
     const factor = event.deltaY > 0 ? 1.12 : 0.89;
@@ -445,6 +423,7 @@ export function mountIslandOverview(
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     // Do not hijack keys when modal is open or user is typing in a form element
     const modal = document.querySelector<HTMLElement>('[data-testid="sources-backdrop"]');
     if (modal && !modal.hidden) {
@@ -501,10 +480,7 @@ export function mountIslandOverview(
   canvas.addEventListener('pointermove', handlePointerMove);
   canvas.addEventListener('pointerup', handlePointerEnd);
   canvas.addEventListener('pointercancel', handlePointerEnd);
-  canvas.addEventListener('touchstart', handleTouchStart, { passive: true });
-  canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
-  canvas.addEventListener('touchend', handleTouchEnd, { passive: true });
-  canvas.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+  canvas.addEventListener('lostpointercapture', handlePointerEnd);
   canvas.addEventListener('wheel', handleWheel, { passive: false });
   window.addEventListener('blur', clearPointers);
   document.addEventListener('keydown', handleKeyDown);
@@ -513,6 +489,7 @@ export function mountIslandOverview(
     if (disposed) return;
     const w = Math.max(viewportEl.clientWidth, 1);
     const h = Math.max(viewportEl.clientHeight, 1);
+    clearPointers();
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     rendererHandle.resize(w, h);
@@ -532,11 +509,11 @@ export function mountIslandOverview(
     );
   }
   renderFrame();
-  rafId = window.requestAnimationFrame(tick);
 
   return {
     setSelectedTarget(targetId: string | null): void {
       if (disposed) return;
+      clearPointers();
       selectedTargetId = targetId;
       applySelectionVisuals(targetId);
       if (targetId === mapDataset.pilotTarget.id) {
@@ -557,6 +534,7 @@ export function mountIslandOverview(
     },
     resetView(): void {
       if (disposed) return;
+      clearPointers();
       selectedTargetId = null;
       applySelectionVisuals(null);
       rig.resetToFullIsland(reducedMotion);
@@ -617,10 +595,7 @@ export function mountIslandOverview(
       canvas.removeEventListener('pointermove', handlePointerMove);
       canvas.removeEventListener('pointerup', handlePointerEnd);
       canvas.removeEventListener('pointercancel', handlePointerEnd);
-      canvas.removeEventListener('touchstart', handleTouchStart);
-      canvas.removeEventListener('touchmove', handleTouchMove);
-      canvas.removeEventListener('touchend', handleTouchEnd);
-      canvas.removeEventListener('touchcancel', handleTouchEnd);
+      canvas.removeEventListener('lostpointercapture', handlePointerEnd);
       canvas.removeEventListener('wheel', handleWheel);
       window.removeEventListener('blur', clearPointers);
       document.removeEventListener('keydown', handleKeyDown);

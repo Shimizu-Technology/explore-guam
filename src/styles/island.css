@@ -104,6 +104,12 @@
   display: none;
 }
 
+.island-pilot-marker--left {
+  flex-direction: row-reverse;
+  margin-left: 22px;
+  translate: -100% 0;
+}
+
 .island-pilot-marker:hover {
   background: #ffffff;
 }
@@ -213,6 +219,25 @@
   .island-landmark {
     font-size: 0.6875rem;
     padding: 2px 5px;
+  }
+}
+
+/* Leave room for the area card below the controls in landscape. */
+@media (min-width: 641px) and (max-height: 580px) {
+  .camera-pad {
+    grid-template-columns: repeat(7, 44px);
+    top: 76px;
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .camera-btn[data-testid='cam-recenter'] {
+    grid-column: auto;
+  }
+
+  .atlas-shell:has(.island-viewport) .atlas-panels {
+    max-height: calc(100% - 158px);
+    max-width: min(320px, 40vw);
   }
 }
 

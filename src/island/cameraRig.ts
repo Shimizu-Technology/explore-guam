@@ -63,7 +63,7 @@ export function computeFullIslandFitDistance(
 
   // Account for foreshortening along N-S when tilted by `polar` and add comfortable margin
   const projectedHeight = heightM * Math.cos(polar) + 450 * Math.sin(polar);
-  const margin = safeAspect < 0.75 ? 1.36 : 1.28;
+  const margin = safeAspect < 0.75 ? 1.28 : 1.38;
 
   const distForHeight = ((projectedHeight * margin) / 2) / Math.tan(vFovRad / 2);
   const distForWidth = ((widthM * margin) / 2) / Math.tan(hFovRad / 2);
@@ -148,8 +148,9 @@ export class IslandCameraRig {
   }
 
   setAspect(aspect: number, refitIfHome = false): void {
+    const atHomeDistance = this.goal.distance === this.computeHomePose().distance;
     this.aspect = Math.max(aspect, 0.35);
-    if (refitIfHome) {
+    if (refitIfHome && atHomeDistance) {
       const home = this.computeHomePose();
       this.goal = { ...this.goal, distance: home.distance };
       this.current = { ...this.current, distance: home.distance };

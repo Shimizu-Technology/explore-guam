@@ -110,7 +110,7 @@ def process_tile(key: str, cache_dir: pathlib.Path) -> dict[str, Any]:
     tile_name = pathlib.Path(key).name
     slice_path = cache_dir / f"{tile_name}.step{int(STEP_M)}.npz"
     if slice_path.exists():
-        data = np.load(slice_path, allow_pickle=True)
+        data = np.load(slice_path, allow_pickle=False)
         return {
             "tile": tile_name,
             "rows": data["rows"],

@@ -175,7 +175,7 @@ function buildOceanMesh(): THREE.Mesh {
 
   const ocean = new THREE.Mesh(geometry, material);
   ocean.name = 'pacific-ocean';
-  ocean.position.y = 0;
+  ocean.position.y = 0.05;
   ocean.receiveShadow = true;
   return ocean;
 }
@@ -255,8 +255,14 @@ function buildPilotMarkerGroup(
 
   // Subtle elevated fill patch for the 500 m square
   const [cx, , cz] = epsg8693ToLocal(target.center[0], target.center[1], centerElev, origin);
-  const squareGeom = new THREE.PlaneGeometry(maxE - minE, maxN - minN);
+  const squareGeom = new THREE.PlaneGeometry(maxE - minE, maxN - minN, steps, steps);
   squareGeom.rotateX(-Math.PI / 2);
+  const surface = squareGeom.getAttribute('position');
+  for (let i = 0; i < surface.count; i++) {
+    const e = target.center[0] + surface.getX(i);
+    const n = target.center[1] - surface.getZ(i);
+    surface.setY(i, (sampleTerrainElevation(terrain, e, n) ?? centerElev) + 16);
+  }
   const squareMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color('#c84b28'),
     transparent: true,
@@ -266,7 +272,7 @@ function buildPilotMarkerGroup(
     depthWrite: false,
   });
   const squareMesh = new THREE.Mesh(squareGeom, squareMat);
-  squareMesh.position.set(cx, centerElev + 16, cz);
+  squareMesh.position.set(cx, 0, cz);
   group.add(squareMesh);
 
   // Tactile vertical pin stem + beacon head
@@ -279,7 +285,6 @@ function buildPilotMarkerGroup(
   });
   const stemMesh = new THREE.Mesh(stemGeom, stemMat);
   stemMesh.position.set(cx, centerElev + stemHeight / 2, cz);
-  stemMesh.castShadow = true;
   group.add(stemMesh);
 
   const headGeom = new THREE.SphereGeometry(145, 20, 16);
@@ -292,7 +297,6 @@ function buildPilotMarkerGroup(
   });
   const headMesh = new THREE.Mesh(headGeom, beaconMaterial);
   headMesh.position.set(cx, centerElev + stemHeight + 80, cz);
-  headMesh.castShadow = true;
   group.add(headMesh);
 
   const ringGeom = new THREE.TorusGeometry(210, 26, 10, 28);

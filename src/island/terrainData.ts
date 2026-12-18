@@ -59,11 +59,10 @@ export function isValidGuamTerrainMetadata(value: unknown): value is GuamTerrain
     data.crs === 'EPSG:8693' &&
     data.units === 'meters' &&
     data.encoding === 'int16-le-decimeters' &&
-    typeof data.binaryFile === 'string' &&
-    data.binaryFile.startsWith('/') &&
-    typeof data.elevationScale === 'number' &&
-    data.elevationScale > 0 &&
-    typeof data.nodataInt16 === 'number' &&
+    data.verticalDatum === 'GUVD04' &&
+    data.binaryFile === '/data/guam-terrain.bin' &&
+    data.elevationScale === 0.1 &&
+    data.nodataInt16 === -32768 &&
     Number.isInteger(data.cols) &&
     (data.cols ?? 0) >= 2 &&
     Number.isInteger(data.rows) &&
@@ -72,8 +71,11 @@ export function isValidGuamTerrainMetadata(value: unknown): value is GuamTerrain
     data.stepMeters > 0 &&
     !!bounds &&
     [bounds.minE, bounds.maxE, bounds.minN, bounds.maxN].every(Number.isFinite) &&
-    bounds.minE < bounds.maxE &&
-    bounds.minN < bounds.maxN &&
+    bounds.maxE - bounds.minE === (data.cols! - 1) * data.stepMeters &&
+    bounds.maxN - bounds.minN === (data.rows! - 1) * data.stepMeters &&
+    // These are the outer bounds of the bundled Guam and Cocos elevation grid.
+    bounds.minE === 240000 && bounds.maxE === 280050 &&
+    bounds.minN === 1462000 && bounds.maxN === 1512400 &&
     !!origin &&
     Number.isFinite(origin.originE) &&
     Number.isFinite(origin.originN)
@@ -89,6 +91,7 @@ export async function fetchLocalGuamTerrain(signal: AbortSignal): Promise<GuamTe
     signal,
     cache: 'no-cache',
     credentials: 'same-origin',
+    mode: 'same-origin',
   });
   if (!metaResponse.ok) {
     throw new Error(`Terrain metadata request returned HTTP ${metaResponse.status}`);
@@ -102,6 +105,7 @@ export async function fetchLocalGuamTerrain(signal: AbortSignal): Promise<GuamTe
     signal,
     cache: 'no-cache',
     credentials: 'same-origin',
+    mode: 'same-origin',
   });
   if (!binResponse.ok) {
     throw new Error(`Terrain elevation grid request returned HTTP ${binResponse.status}`);
@@ -118,8 +122,21 @@ export async function fetchLocalGuamTerrain(signal: AbortSignal): Promise<GuamTe
   const view = new DataView(buffer);
   const count = metaPayload.cols * metaPayload.rows;
   const heights = new Int16Array(count);
+  let peak = -Infinity;
+  let floor = Infinity;
   for (let i = 0; i < count; i += 1) {
-    heights[i] = view.getInt16(i * 2, true);
+    const raw = view.getInt16(i * 2, true);
+    heights[i] = raw;
+    if (raw === metaPayload.nodataInt16) continue;
+    peak = Math.max(peak, raw);
+    floor = Math.min(floor, raw);
+  }
+  if (
+    peak <= 0 || floor >= 0 ||
+    peak !== Math.round(metaPayload.stats?.maxElevationMeters / metaPayload.elevationScale) ||
+    floor !== Math.round(metaPayload.stats?.minElevationMeters / metaPayload.elevationScale)
+  ) {
+    throw new Error('Terrain elevations do not match the bundled survey.');
   }
 
   return {

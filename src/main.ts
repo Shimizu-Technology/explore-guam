@@ -62,7 +62,7 @@ export function mountExploreGuamApp(
           <span class="north-cue-label">N</span>
           ${renderNorthCueSvg()}
         </div>
-        <div class="scale-bar" aria-label="Scale bar: 0 to 10 kilometers">
+        <div class="scale-bar" role="img" aria-label="Scale bar: 0 to 10 kilometers">
           <div class="scale-bar-track" data-testid="scale-bar-track">
             <span class="scale-bar-seg-dark"></span>
             <span class="scale-bar-seg-light"></span>
@@ -105,20 +105,35 @@ export function mountExploreGuamApp(
     northCueSvgEl.style.transform = '';
   }
 
+  const bar = root.querySelector<HTMLElement>('.scale-bar')!;
+  const middle = bar.querySelector<HTMLElement>('.scale-bar-labels span:nth-child(2)')!;
+  const end = bar.querySelector<HTMLElement>('.scale-bar-labels span:last-child')!;
+
+  function drawScale(width: number, km: number, perspective: boolean): void {
+    scaleBarTrackEl.style.width = width.toFixed(1) + 'px';
+    const label = km + ' km';
+    const description = (perspective ? 'Approximate scale at map center' : 'Scale') + ', 0 to ' + label;
+    if (bar.getAttribute('aria-label') === description) return;
+    bar.setAttribute('aria-label', description);
+    middle.textContent = String(km / 2);
+    end.textContent = label;
+  }
+
+  function syncIslandScale(metersPerPixel: number): void {
+    // Choose a round distance that fits the legend, keeping the label and length in sync.
+    const maxKm = 165 * metersPerPixel / 1000;
+    const unit = 10 ** Math.floor(Math.log10(maxKm));
+    const km = unit * (maxKm >= 5 * unit ? 5 : maxKm >= 2 * unit ? 2 : 1);
+    drawScale(km * 1000 / metersPerPixel, km, true);
+  }
+
   function syncScaleBarWidth(): void {
     if (islandHandle) {
-      const { metersPerCssPixel } = islandHandle.getCameraTelemetry();
-      if (metersPerCssPixel > 0) {
-        const px = Math.max(44, Math.min(180, 10000 / metersPerCssPixel));
-        scaleBarTrackEl.style.width = `${px.toFixed(1)}px`;
-      }
+      syncIslandScale(islandHandle.getCameraTelemetry().metersPerCssPixel);
       return;
     }
     const svg = stageEl.querySelector<SVGSVGElement>('[data-testid="guam-atlas-svg"]');
-    if (!svg) {
-      return;
-    }
-    scaleBarTrackEl.style.width = `${sizeAtlasSymbols(svg, lastScaleBarRatio)}px`;
+    if (svg) drawScale(sizeAtlasSymbols(svg, lastScaleBarRatio), 10, false);
   }
 
   let lastFocusedBeforeModal: HTMLElement | null = null;
@@ -296,11 +311,11 @@ export function mountExploreGuamApp(
             </div>
           </div>
         `;
-        stageEl
-          .querySelector<HTMLButtonElement>('[data-testid="use-2d-fallback-btn"]')
-          ?.addEventListener('click', () => {
-            controller.useStaticFallback('Opened the 2D Guam atlas while 3D terrain was loading.');
-          });
+        const useMap = stageEl.querySelector<HTMLButtonElement>('[data-testid="use-2d-fallback-btn"]');
+        if (hadStageFocus) useMap?.focus();
+        useMap?.addEventListener('click', () => {
+          controller.useStaticFallback('Opened the 2D Guam atlas while 3D terrain was loading.');
+        });
         return;
       }
 
@@ -361,10 +376,7 @@ export function mountExploreGuamApp(
         onCameraChange: (telemetry) => {
           const deg = (telemetry.pose.azimuth * 180) / Math.PI;
           northCueSvgEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
-          if (telemetry.metersPerCssPixel > 0) {
-            const px = Math.max(44, Math.min(180, 10000 / telemetry.metersPerCssPixel));
-            scaleBarTrackEl.style.width = `${px.toFixed(1)}px`;
-          }
+          syncIslandScale(telemetry.metersPerCssPixel);
         },
       });
 
@@ -466,12 +478,13 @@ export function mountExploreGuamApp(
 
     if (state.loadStatus === 'ready' && !state.selectedTargetId && state.graphicsStatus === 'fallback') {
       const count = state.graphicsRetryCount;
+      const choseMap = state.choseStaticMap;
       const retrySummary = count ? `Checked ${count} ${count === 1 ? 'time' : 'times'}` : 'Showing the 2D map';
       cards.push(`
         <section class="floating-card fallback-card" data-testid="webgl-fallback-card"
           aria-labelledby="fallback-card-title">
-          <h2 class="floating-card-title" id="fallback-card-title">3D unavailable</h2>
-          <p class="graphics-help">${escapeHtml(state.graphicsReason)} Try enabling hardware acceleration in your browser, then retry.</p>
+          <h2 class="floating-card-title" id="fallback-card-title">${choseMap ? '2D map' : '3D unavailable'}</h2>
+          <p class="graphics-help">${escapeHtml(state.graphicsReason)}${choseMap ? '' : ' Try enabling hardware acceleration in your browser, then retry.'}</p>
           <p class="fallback-status-slot" data-testid="fallback-status-slot">${escapeHtml(retrySummary)}</p>
           <button type="button" class="control-btn control-btn--primary" data-testid="retry-graphics-btn">
             ${iconRefresh()}

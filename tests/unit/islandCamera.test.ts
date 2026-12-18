@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { PerspectiveCamera, Vector3 } from 'three';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { GuamMapDataset } from '../../src/data/types';
@@ -41,6 +42,25 @@ describe('Local EPSG:8693 3D coordinate frame & IslandCameraRig', () => {
     expect(desktopDist).toBeLessThanOrEqual(MAX_ISLAND_DISTANCE);
     expect(mobileDist).toBeGreaterThan(desktopDist);
     expect(mobileDist).toBeLessThanOrEqual(MAX_ISLAND_DISTANCE);
+  });
+
+  it('keeps every shoreline vertex on screen at home, including after rotation of the device', () => {
+    const rig = new IslandCameraRig(mapDataset.bounds, origin, 1280 / 800);
+    for (const aspect of [1280 / 800, 390 / 844, 844 / 390, 320 / 720]) {
+      rig.setAspect(aspect, true);
+      const camera = new PerspectiveCamera(42, aspect, 80, 380000);
+      rig.applyToCamera(camera);
+      camera.updateMatrixWorld();
+      const projected = mapDataset.islands.flatMap(({ ring }) =>
+        ring.map(([e, n]) => new Vector3(...epsg8693ToLocal(e, n, 0, origin)).project(camera)));
+      expect(Math.max(...projected.map(p => Math.max(Math.abs(p.x), Math.abs(p.y))))).toBeLessThan(0.96);
+    }
+    rig.zoomByFactor(0.5, true);
+    const zoomed = rig.getPose().distance;
+    rig.setAspect(1280 / 800, true);
+    expect(rig.getPose().distance).toBe(zoomed);
+    rig.resetToFullIsland(true);
+    expect(rig.getPose()).toEqual(rig.computeHomePose());
   });
 
   it('bounds polar tilt, zoom distance, and focus target while supporting reset and recenter', () => {
