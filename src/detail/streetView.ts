@@ -293,7 +293,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     const junction = dataset.manifest.junctions.find((j) => Math.hypot(j.e - pose.e, j.n - pose.n) < JUNCTION_RADIUS_M);
     const baseLabel = junction ? junction.label : road ? road.label : 'Between streets';
     const label = mode === 'fly'
-      ? `Over ${baseLabel === 'Between streets' ? 'Barrigada Heights' : baseLabel} · ${Math.max(0, Math.round(agl))} m up`
+      ? `${baseLabel === 'Between streets' ? 'Barrigada Heights' : baseLabel} · ${Math.max(0, Math.round(agl))} m`
       : baseLabel;
     if (hud.location.textContent !== label) hud.location.textContent = label;
     needle?.setAttribute('transform', `rotate(${(-pose.heading).toFixed(1)} 20 20)`);

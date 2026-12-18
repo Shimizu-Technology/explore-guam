@@ -468,7 +468,7 @@
   }
 
   .street-notice {
-    top: calc(max(var(--space-4), env(safe-area-inset-top, 16px)) + 104px);
+    top: calc(max(var(--space-4), env(safe-area-inset-top, 16px)) + 156px);
     width: calc(100% - 24px);
     left: 50%;
   }
