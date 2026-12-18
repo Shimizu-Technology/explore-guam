@@ -234,6 +234,12 @@ class RingRules(unittest.TestCase):
             with self.assertRaises(sc.SurveyError, msg=case["note"]):
                 sc.canonical_ring(case["input"])
 
+    def test_invalid_coordinates_are_refused_before_rounding(self):
+        for value in (math.nan, math.inf, -math.inf, sys.float_info.max):
+            for point in ((value, 0), (0, value)):
+                with self.subTest(point=point), self.assertRaises(sc.SurveyError):
+                    sc.canonical_ring([point, (10, 0), (10, 10), (0, 10)])
+
     def test_same_outline_in_any_form_has_one_key(self):
         base = [(264100.04, 1492000.06), (264110.0, 1492000.0), (264110.0, 1492008.0), (264100.0, 1492008.0)]
         forms = [base, base[::-1], base[2:] + base[:2], base + [base[0]], [base[0], base[0]] + base[1:]]

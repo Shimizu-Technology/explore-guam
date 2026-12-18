@@ -162,7 +162,10 @@ def _rd(v: float, digits: int) -> float:
 
 def r1(v: float) -> float:
     """The existing preparation rounding (scripts/prepare-barrigada-detail.py)."""
-    return round(v * 10) / 10
+    tenths = v * 10
+    if not math.isfinite(tenths):
+        raise SurveyError("Non-finite coordinate at 0.1 m precision")
+    return round(tenths) / 10
 
 
 def _ring_area(ring) -> float:
@@ -181,8 +184,6 @@ def canonical_ring(coords) -> tuple[tuple[float, float], ...]:
     out: list[tuple[float, float]] = []
     for x, y in coords:
         p = (r1(float(x)), r1(float(y)))
-        if not math.isfinite(p[0]) or not math.isfinite(p[1]):
-            raise SurveyError("Non-finite ring coordinate")
         if not out or out[-1] != p:
             out.append(p)
     while len(out) > 1 and out[0] == out[-1]:
