@@ -36,6 +36,7 @@ test.describe('p1.03 street view without WebGL 2', () => {
     await expect(note).toContainText('Street view needs 3D graphics (WebGL 2)');
     await expect(note).toContainText('The map stays available');
     await expect(page.getByTestId('walk-btn')).toHaveCount(0);
+    await expect(page.getByTestId('fly-btn')).toHaveCount(0);
     await expect(page.getByTestId('guam-atlas-svg')).toHaveAttribute('data-view', 'detail');
     await capture(page, testInfo, 'walk-fallback');
 
@@ -47,17 +48,26 @@ test.describe('p1.03 street view without WebGL 2', () => {
     expect(await retry.boundingBox()).toEqual(before);
     if (!testInfo.project.name.includes('mobile')) await expect(retry).toBeFocused();
 
-    // Graphics come back: Walk replaces the note and opens street view.
+    // Restoring graphics makes both entry routes available.
     await setFlag(page, '__allowWebGL2', true);
     await activate(retry, testInfo);
     const walk = page.getByTestId('walk-btn');
     await expect(walk).toBeVisible();
+    await expect(page.getByTestId('fly-btn')).toBeVisible();
     if (!testInfo.project.name.includes('mobile')) await expect(walk).toBeFocused();
     await activate(walk, testInfo);
     await waitReady(page);
-    // The map and its card stay underneath, inert, until Island.
-    await expect(card).toHaveJSProperty('inert', false);
-    await expect(page.locator('.atlas-panels')).toHaveJSProperty('inert', true);
+    // Street view removes the entry card and disables the underlying island UI.
+    await expect(card).toHaveCount(0);
+    const panels = page.locator('.atlas-panels');
+    await expect(panels).toHaveJSProperty('inert', true);
+    await activate(page.getByTestId('street-island-btn'), testInfo);
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
+    await expect(panels).toHaveJSProperty('inert', false);
+    await expect(card).toHaveCount(0);
+    await activate(page.getByTestId('select-barrigada-btn'), testInfo);
+    await expect(card).toBeVisible();
+    await expect(walk).toBeEnabled();
     expect(blocked).toEqual([]);
   });
 

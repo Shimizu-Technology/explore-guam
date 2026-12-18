@@ -450,7 +450,7 @@ export function mountExploreGuamApp(
   function renderPanels(state: MapSessionState): void {
     const cards: string[] = [];
 
-    if (state.loadStatus === 'ready' && state.dataset && state.selectedTargetId) {
+    if (!state.streetView && state.loadStatus === 'ready' && state.dataset && state.selectedTargetId) {
       const target = state.dataset.pilotTarget;
       const [road, start, middle, end] = target.referenceStreets.map(escapeHtml);
       cards.push(`
