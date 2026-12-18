@@ -120,6 +120,32 @@ def route():
     return sc.Route.build(ROUTE)
 
 
+class RenderedScores(unittest.TestCase):
+    def setUp(self):
+        self.roofs = [{"key": str(i), "third": i // 2, "pitched": False,
+                       "positions": [[j, i, 100.0] for j in range(30)],
+                       "pitchedSection": [j < 10 for j in range(30)]} for i in range(6)]
+        self.heights = {r["key"]: [100.0] * 30 for r in self.roofs}
+
+    def summary(self):
+        rows = sc.score_roofs({"roofs": self.roofs}, self.heights)
+        return sc.evaluation_summary(rows, sc.holdout_digest(self.roofs))
+
+    def test_smaller_pitched_section_cannot_hide_behind_flat_majority(self):
+        self.heights["0"][:10] = [100.5] * 10
+        self.assertTrue(self.summary()["pass"])
+        self.heights["0"][:10] = [104.0] * 10
+        result = self.summary()
+        self.assertEqual(result["pitchedSections"]["passing"], 5)
+        self.assertFalse(result["pass"])
+
+    def test_requires_one_finite_number_per_sample(self):
+        for value in ([100.0], "100.0", None, float("nan"), True):
+            with self.subTest(value=value):
+                self.heights["0"] = [value] * 30
+                self.assertFalse(self.summary()["pass"])
+
+
 class RingRules(unittest.TestCase):
     def test_vectors(self):
         vectors = json.loads((HERE / "ring-vectors.json").read_text())

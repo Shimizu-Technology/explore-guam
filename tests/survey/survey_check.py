@@ -1382,7 +1382,9 @@ def score_roofs(holdout: dict, heights_by_key: dict) -> list[dict]:
         h = heights_by_key.get(roof["key"])
         pitched = np.asarray(roof.get("pitchedSection") or [False] * z.size, bool)
         mae = pmae = None
-        if h is not None and len(h) == z.size and np.all(np.isfinite(np.asarray(h, float))):
+        # A nested vector would broadcast across all positions in NumPy.
+        if (isinstance(h, list) and len(h) == z.size
+                and all(type(v) in (int, float) and math.isfinite(v) for v in h)):
             err = np.abs(np.asarray(h, float) - z)
             mae = float(np.median(err))
             if pitched.sum() >= PITCH_MIN_SECTION_RETURNS:
@@ -1420,13 +1422,16 @@ def evaluation_summary(scored: list[dict], digest: str) -> dict:
                      "pitchedSectionError": None if s["pitchedMae"] is None else round(s["pitchedMae"], 3),
                      "pitchedSectionHeldOut": s["pitchedHeldOut"]} for s in scored),
                    key=lambda s: (math.inf if s["medianAbsError"] is None else s["medianAbsError"], s["heldOut"], s["pitched"]))
+    # A small pitched area can fail while the flat majority has a zero median.
+    pitches_ok = all(s["pitchedMae"] is not None and s["pitchedMae"] <= MAE_LIMIT_M
+                     for s in scored if s["pitchedHeldOut"] >= PITCH_MIN_SECTION_RETURNS)
     complete = all(b["tested"] >= 2 and b["passing"] == b["tested"] for b in by_third)
     pitched_sections = [s for s in scored if s["pitchedMae"] is not None]
     return {"holdoutDigest": digest, "limit": MAE_LIMIT_M, "roofs": roofs, "byThird": by_third,
             "pitchedTested": sum(1 for s in scored if s["pitched"]),
             "pitchedSections": {"roofs": len(pitched_sections), "heldOut": sum(s["pitchedHeldOut"] for s in pitched_sections),
                                 "passing": sum(1 for s in pitched_sections if s["pitchedMae"] <= MAE_LIMIT_M)},
-            "pass": bool(complete and all(r["medianAbsError"] is not None for r in roofs))}
+            "pass": bool(complete and pitches_ok and all(r["medianAbsError"] is not None for r in roofs))}
 
 
 def build_record(analysis, route: Route, inputs: dict, totals: dict, holdout: dict) -> dict:

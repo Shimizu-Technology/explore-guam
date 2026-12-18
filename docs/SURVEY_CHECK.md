@@ -29,7 +29,7 @@ The script refuses point tiles or a DEM whose checksum differs from the pins. Th
 
 ## Reproduce
 
-Use Python 3.10 or newer. The recorded run used an existing local environment with Python 3.12.8, laspy 2.7.0, lazrs 0.8.2, numpy 2.5.5, scipy 1.18.1 and shapely 2.2.0, with numeric libraries limited to one thread. The `uv` line below pins the same versions; it was not itself exercised for this record. Pick any working folder outside the repository.
+Use Python 3.10 or newer. The recorded run used an existing local environment with Python 3.12.8, laspy 2.7.0, lazrs 0.8.2, numpy 2.5.5, scipy 1.18.1 and shapely 2.2.0, with numeric libraries limited to one thread. A second run used the pinned `uv` environment below with the same Python version and libraries. Install the dependencies before working offline. Pick any working folder outside the repository.
 
 ```sh
 WORK=/path/outside/the/repo/p109
@@ -51,7 +51,7 @@ shasum -a 256 *
 cd -
 ```
 
-From here on nothing touches the network. From the repository root:
+Once the packages are cached, the survey calculation runs offline. Start in the repository root.
 
 ```sh
 uv run --python 3.12 --with 'laspy==2.7.0' --with 'lazrs==0.8.2' --with 'numpy==2.5.5' \
@@ -110,6 +110,10 @@ From `evidence/p1-09/survey-check.json`, reproduced byte for byte by two cold ru
 - **Tiles and datum.** Both tiles carry the EPSG:8693 + GUVD04 WKT and were flown January 23–24, 2020. The point tiles sit **0.46 m east, 0.18 m north and 0.43 m above the DEM**. Their headers and returns show the same horizontal offset from the nominal tile grid. Fitting moves ground returns from a 0.032 m to a 0.019 m median deviation from the DEM. After the move, the tile bounds, datum (median 0.000 m, 95th percentile 0.089 m) and seam (step 0.000 m, density ratio 1.09) pass.
 - **Alignment.** The mapped outlines are **misaligned by 1.5 m east to west**: roofs in the survey sit 1.5 m east of them. The surfaces are registered to the outlines by that shift. Afterwards the median per-roof residual is 0.9 m, the 90th percentile 2.31 m, and 4 of 29 roofs stay more than 2 m from their outline. The surface data notes those roofs.
 
+### Matching against the expanded map
+
+The 15 route vertices match the expanded street data exactly. All 180 outlines use the same canonical order. The flat-ended 30 m buffer selects exactly the 33 whole outlines in this file, each matching one map outline. Rounded caps would add three structures beyond the route ends. Use flat caps for the roof and canopy passes. Matching keys identify map geometry only. They do not resolve the four survey offsets above 2 m.
+
 ## Scoring a rendered surface (`p1.10`)
 
 `holdout.json` in the working folder lists, for each tested roof, its key, canonical ring, third, and withheld positions `[e, n, z]` in the outline frame. Its digest is in the committed record (`evaluation.holdoutDigest`, `83a62ceca6b3fdb6…`). It never enters Git.
@@ -124,7 +128,7 @@ python3 -B tests/survey/survey_check.py score --holdout "$WORK/work/holdout.json
   --rendered "$WORK/rendered.json" --expect evidence/p1-09/survey-check.json --out "$WORK/rendered-score.json"
 ```
 
-`--surface evidence/p1-09/survey-surfaces.json` scores the stored surfaces instead and reproduces the committed evaluation. The output has the same anonymous form: errors sorted by value, aggregates per third, no keys or positions. It exits 0 on a pass, 1 on a failed or missing roof and 2 when positions or digests differ.
+`--surface evidence/p1-09/survey-surfaces.json` scores the stored surfaces instead and reproduces the committed evaluation. The output has the same anonymous form: errors sorted by value, aggregates per third, no keys or positions. Supply one finite numeric height per position. The 0.5 m median absolute error limit applies to each roof and separately to its pitched portion when that portion has at least ten withheld returns. This prevents a large flat portion from hiding a missing or misplaced slope. The command exits 0 on a pass, 1 on a failed or missing roof or scored slope and 2 when positions or digests differ.
 
 ## Surface data
 
@@ -144,7 +148,7 @@ python3 -B tests/survey/survey_check.py score --holdout "$WORK/work/holdout.json
 
 | Check | Result |
 | --- | --- |
-| Synthetic regression cases (`unittest`, 23 cases) | Pass: canonical rings and vectors, ambiguous and missing joins, route orientation and thirds, deterministic order-free cell split, no leakage of withheld heights into the fit, measured flat and pitched roofs in every third, foliage-covered roof kept as an estimate, empty lot flagged as newer, canopy groups and gaps, anonymous record, scoring of stored and rendered heights (pass, 0.6 m high, missing roof, wrong digest), repeatable runs, 2 m outline misalignment detected and registered, frame offset recovered, 30 m datum mismatch rejected, shifted and truncated tiles, swapped and stepped seam, working files kept out of the repository |
+| Synthetic regression cases (`unittest`, 25 cases) | Pass: canonical rings and vectors, ambiguous and missing joins, route orientation and thirds, deterministic order-free cell split, no leakage of withheld heights into the fit, measured flat and pitched roofs in every third, foliage-covered roof kept as an estimate, empty lot flagged as newer, canopy groups and gaps, anonymous record, scoring of stored and rendered heights (pass, 0.6 m high, missing roof, wrong digest, malformed vectors, a misplaced slope on a mostly flat roof), repeatable runs, 2 m outline misalignment detected and registered, frame offset recovered, 30 m datum mismatch rejected, shifted and truncated tiles, swapped and stepped seam, working files kept out of the repository |
 | Real survey run | Exit 0. All checks pass with the flags listed above |
 | Repeat from a cold working folder, tiles in reverse order | Record, surface data, drawing and withheld positions byte-identical |
 | `score --surface` on the regenerated withheld positions | Exit 0, identical per-roof errors, digest matches the record |
