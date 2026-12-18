@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  distanceToPath,
   EDGE_MARGIN_M,
   EYE_HEIGHT_M,
   idleInput,
@@ -61,26 +62,13 @@ function walkTo(model: WalkModel, waypoints: readonly EN[], opts: { stopAtLimit?
       const g = model.groundAt(model.getPose().e, model.getPose().n);
       leg.minGround = Math.min(leg.minGround, g);
       leg.maxGround = Math.max(leg.maxGround, g);
-      const offset = Math.min(...roads.map((r) => distToPath(model.getPose(), r.path)));
+      const offset = Math.min(...roads.map((r) => distanceToPath(model.getPose().e, model.getPose().n, r.path)));
       leg.maxRoadOffset = Math.max(leg.maxRoadOffset, offset);
       if (opts.stopAtLimit && res.limits.length) return leg;
       if (guard === 19999) throw new Error(`Stuck before ${target.join(',')}`);
     }
   }
   return leg;
-}
-
-function distToPath(p: { e: number; n: number }, path: readonly EN[]): number {
-  let best = Infinity;
-  for (let i = 1; i < path.length; i += 1) {
-    const [ax, ay] = path[i - 1]!;
-    const [bx, by] = path[i]!;
-    const dx = bx - ax;
-    const dy = by - ay;
-    const t = Math.max(0, Math.min(1, ((p.e - ax) * dx + (p.n - ay) * dy) / (dx * dx + dy * dy)));
-    best = Math.min(best, Math.hypot(p.e - ax - t * dx, p.n - ay - t * dy));
-  }
-  return best;
 }
 
 /** Path vertices from `from` to `to` along a road (inclusive), in travel order. */
@@ -238,6 +226,20 @@ describe('Collisions, edges and reset', () => {
     res = model.step({ ...idleInput(), forward: -1 }, 1);
     expect(res.moved).toBeGreaterThan(3);
     expect(res.limits).toEqual([]);
+  });
+
+  it('caps diagonal speed and clamps lateral input in both directions', () => {
+    for (const strafe of [-3, 3]) {
+      const model = new WalkModel(data);
+      const { heading, e, n } = model.getPose();
+      model.step({ ...idleInput(), strafe }, DT);
+      const after = model.getPose();
+      const sideways = (after.e - e) * Math.cos(heading * Math.PI / 180)
+        - (after.n - n) * Math.sin(heading * Math.PI / 180);
+      expect(sideways).toBeCloseTo(Math.sign(strafe) * WALK_SPEED_MPS * DT, 6);
+      const diagonal = model.step({ ...idleInput(), strafe, forward: 1 }, DT);
+      expect(diagonal.moved).toBeCloseTo(WALK_SPEED_MPS * DT, 6);
+    }
   });
 
   it('reset returns to the initial street pose after walking, turning and looking', () => {

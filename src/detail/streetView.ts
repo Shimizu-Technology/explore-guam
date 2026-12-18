@@ -1,7 +1,7 @@
 import { PerspectiveCamera } from 'three';
-import { createSharedWebGLRenderer } from '../graphics/threeRenderer';
+import { createSharedWebGLRenderer, epsg8693ToLocal } from '../graphics/threeRenderer';
 import { rendererName } from '../graphics/webgl2';
-import { buildStreetScene, toLocal } from './streetScene';
+import { buildStreetScene } from './streetScene';
 import type { DetailDataset } from './types';
 import { idleInput, WALK_SPEED_MPS, WalkModel, type Edge, type WalkInput } from './walkModel';
 
@@ -63,7 +63,13 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   hud.layer.dataset.gpuMode = hud.software ? 'software' : 'hardware';
   hud.layer.dataset.gpu = rendererName(renderer.getContext());
 
-  const street = buildStreetScene(dataset);
+  let street: ReturnType<typeof buildStreetScene>;
+  try {
+    street = buildStreetScene(dataset);
+  } catch (error) {
+    handle.dispose();
+    throw error;
+  }
   const walk = new WalkModel(dataset);
   const { origin } = dataset.manifest;
   const frame = { originE: origin.e, originN: origin.n };
@@ -100,7 +106,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
 
   const syncCamera = () => {
     const pose = walk.getPose();
-    const [x, y, z] = toLocal(frame, pose.e, walk.eyeHeight(), pose.n);
+    const [x, y, z] = epsg8693ToLocal(pose.e, pose.n, walk.eyeHeight(), frame);
     camera.position.set(x, y, z);
     camera.rotation.set((pose.pitch * Math.PI) / 180, (-pose.heading * Math.PI) / 180, 0);
     street.sky.position.set(x, 0, z);
@@ -124,13 +130,14 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     }
   };
 
+  const needle = hud.compass.querySelector<SVGGElement>('.street-compass-needle');
+  let wasMoving = false;
   const syncHud = (moving: boolean) => {
     const pose = walk.getPose();
     const road = walk.nearestRoad();
     const junction = dataset.manifest.junctions.find((j) => Math.hypot(j.e - pose.e, j.n - pose.n) < JUNCTION_RADIUS_M);
     const label = junction ? junction.label : road ? road.label : 'Between streets';
     if (hud.location.textContent !== label) hud.location.textContent = label;
-    const needle = hud.compass.querySelector<SVGGElement>('.street-compass-needle');
     needle?.setAttribute('transform', `rotate(${(-pose.heading).toFixed(1)} 20 20)`);
     const facing = `Facing ${compassWord(pose.heading)}, ${Math.round(pose.heading)} degrees from north`;
     if (hud.compass.getAttribute('aria-label') !== facing) hud.compass.setAttribute('aria-label', facing);
@@ -188,7 +195,9 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
         showLimit([], now);
       }
     }
-    syncHud(moving);
+    // Include the final stopped state, then skip street lookups while idle.
+    if (dirty || moving !== wasMoving) syncHud(moving);
+    wasMoving = moving;
     if (!dirty) return;
     dirty = false;
     syncCamera();

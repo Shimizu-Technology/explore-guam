@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   decodeGround,
   DETAIL_BOUNDS,
@@ -136,6 +136,20 @@ describe('Barrigada Heights street data (EPSG:8693)', () => {
 
 describe('Street data validation and bad data', () => {
   const good = readManifestJson();
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reports invalid records and byte counts before any renderer starts', () => {
+    for (const key of ['roads', 'buildings', 'junctions']) {
+      expect(validateDetailManifest({ ...good, [key]: [null] })).toBeTruthy();
+    }
+    for (const field of ['e', 'n', 'label', 'id', 'reference', 'ground']) {
+      const bad = { ...good.junctions[0], [field]: null };
+      expect(validateDetailManifest({ ...good, junctions: [bad] })).toMatch(/junction/);
+    }
+    for (const bytes of [undefined, -1, NaN, 0, good.ground.bytes - 2]) {
+      expect(validateDetailManifest({ ...good, ground: { ...good.ground, bytes } })).toMatch(/bytes/);
+    }
+  });
   const clone = () => JSON.parse(JSON.stringify(good)) as Record<string, unknown>;
 
   it('rejects shifted bounds, wrong CRS, malformed roads and buildings, and a start outside the sample', () => {
@@ -188,6 +202,5 @@ describe('Street data validation and bad data', () => {
 
     vi.stubGlobal('fetch', mockFetch(good, null));
     await expect(fetchDetailDataset(new AbortController().signal, () => {})).rejects.toThrow(/HTTP 404/);
-    vi.unstubAllGlobals();
   });
 });

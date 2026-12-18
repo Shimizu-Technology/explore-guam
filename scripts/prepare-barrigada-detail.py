@@ -367,7 +367,6 @@ def prepare_roads(layer6: dict, layer8: dict):
     duplicates_removed = len(candidates) - len(merged)
 
     # Snap endpoints that stop just short of another road (broken joins).
-    vertices = [pt for entry in merged.values() for pt in entry["path"]]
     snapped = 0
     for entry in merged.values():
         for idx in (0, -1):
@@ -380,7 +379,6 @@ def prepare_roads(layer6: dict, layer8: dict):
             if 0 < gap <= 1.5:
                 entry["path"][idx] = tuple(nearest)
                 snapped += 1
-    del vertices
 
     roads = []
     for i, entry in enumerate(sorted(merged.values(), key=lambda e: (-len(e["names"]), e["names"], e["path"][0]))):
@@ -481,11 +479,6 @@ def grid(dem: GeoTiff, min_e: float, min_n: float, step: float, count: int):
 
 def sha256(path: pathlib.Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def find_point_on(road, e, n):
-    best = min(((seg_dist((e, n), a, b), a, b) for a, b in zip(road["path"], road["path"][1:])), key=lambda t: t[0])
-    return best[0]
 
 
 def main(argv: list[str]) -> int:

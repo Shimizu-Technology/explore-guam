@@ -222,16 +222,17 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     await enforceLocalOnly(page);
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
-    let mode: 'hold' | 'fail' | 'empty' | 'pass' = 'hold';
+    let mode: 'hold' | 'fail' | 'empty' | 'malformed' | 'pass' = 'hold';
     await page.route('**/data/barrigada-detail.json', async (route) => {
       if (mode === 'hold') {
         await held;
         await route.fallback();
-      } else if (mode === 'empty') {
-        mode = 'pass';
+      } else if (mode === 'empty' || mode === 'malformed') {
         const response = await route.fetch();
         const json = await response.json();
-        await route.fulfill({ response, json: { ...json, roads: [], buildings: [] } });
+        const invalid = mode === 'empty' ? { roads: [], buildings: [] } : { junctions: [null] };
+        mode = mode === 'empty' ? 'malformed' : 'pass';
+        await route.fulfill({ response, json: { ...json, ...invalid } });
       } else {
         await route.fallback();
       }
@@ -269,6 +270,11 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     // Retry: the data arrives empty.
     await activate(page.getByTestId('street-retry-btn'), testInfo);
     await expect(page.getByTestId('street-empty')).toContainText('No street data found');
+    // A malformed junction is a data error. Do not start the renderer or blame graphics.
+    await activate(page.getByTestId('street-retry-btn'), testInfo);
+    await expect(error).toContainText('couldn’t open the Barrigada Heights street data');
+    await expect(page.getByTestId('street-unsupported')).toHaveCount(0);
+    await expect(page.locator('canvas')).toHaveCount(0);
     // Retry again: real data.
     await activate(page.getByTestId('street-retry-btn'), testInfo);
     await waitReady(page);
@@ -349,6 +355,22 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     }
     expect(detailBytes).toBeGreaterThan(500_000);
     expect(enterMs).toBeLessThan(8_000);
+  });
+
+  test('retries a missing street module without leaving the page', async ({ page }, testInfo) => {
+    await enforceLocalOnly(page);
+    let attempts = 0;
+    await page.route('**/assets/streetView-*.js*', async (route) => {
+      if (++attempts === 1) await route.fulfill({ status: 503, body: 'Unavailable' });
+      else await route.fallback();
+    });
+    await page.goto('/');
+    await enterStreetView(page, testInfo);
+    await expect(page.getByTestId('street-error')).toContainText('couldn’t start');
+    await activate(page.getByTestId('street-retry-btn'), testInfo);
+    await expect(page.getByTestId('street-view')).toHaveAttribute('data-state', 'ready');
+    expect(attempts).toBe(2);
+    await expect(page.locator('canvas')).toHaveCount(1);
   });
 
   test('keeps quick steps responsive, resets running and releases graphics across repeat visits', async ({ page }, testInfo) => {

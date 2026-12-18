@@ -64,16 +64,28 @@ export function validateDetailManifest(payload: unknown): string | null {
     || !isNum(ground.baseHeight) || !isGrid(ground.detail) || !isGrid(ground.backdrop)) {
     return 'Missing ground grid';
   }
-  const d = ground.detail as GridSpec;
+  const d = ground.detail;
+  const expectedBytes = (gridCells(d) + gridCells(ground.backdrop)) * Uint16Array.BYTES_PER_ELEMENT;
+  if (!Number.isSafeInteger(ground.bytes) || ground.bytes !== expectedBytes) {
+    return 'Ground bytes do not match the grids';
+  }
   if (d.minE !== DETAIL_BOUNDS.minE || d.minN !== DETAIL_BOUNDS.minN
     || d.minE + d.step * (d.cols - 1) !== DETAIL_BOUNDS.maxE
     || d.minN + d.step * (d.rows - 1) !== DETAIL_BOUNDS.maxN) {
     return 'Ground grid does not cover the sample';
   }
   if (!Array.isArray(m.roads) || !Array.isArray(m.buildings) || !Array.isArray(m.junctions)) {
-    return 'Missing roads or buildings';
+    return 'Missing roads, buildings or junctions';
+  }
+  for (const junction of m.junctions as unknown[]) {
+    if (!junction || typeof junction !== 'object') return 'Malformed junction';
+    const j = junction as Record<string, unknown>;
+    if (typeof j.id !== 'string' || typeof j.label !== 'string' || !isNum(j.e) || !isNum(j.n)
+      || !isNum(j.ground) || !isNum(j.reference) || j.e < DETAIL_BOUNDS.minE || j.e > DETAIL_BOUNDS.maxE
+      || j.n < DETAIL_BOUNDS.minN || j.n > DETAIL_BOUNDS.maxN) return 'Malformed junction';
   }
   for (const road of m.roads as unknown[]) {
+    if (!road || typeof road !== 'object') return 'Malformed road';
     const r = road as Record<string, unknown>;
     if (typeof r.id !== 'string' || typeof r.label !== 'string' || !isNum(r.width) || r.width <= 0
       || !Array.isArray(r.path) || r.path.length < 2 || !r.path.every(isEN)) {
@@ -81,6 +93,7 @@ export function validateDetailManifest(payload: unknown): string | null {
     }
   }
   for (const building of m.buildings as unknown[]) {
+    if (!building || typeof building !== 'object') return 'Malformed building';
     const bl = building as Record<string, unknown>;
     if (typeof bl.id !== 'string' || !isNum(bl.base) || !isNum(bl.top) || bl.top <= bl.base
       || !Array.isArray(bl.ring) || bl.ring.length < 3 || !bl.ring.every(isEN)) {

@@ -20,11 +20,7 @@ import {
 } from 'three';
 import { sampleGrid } from './detailData';
 import type { DetailDataset, DetailRoad, EN, HeightGrid } from './types';
-
 import { epsg8693ToLocal, type LocalOrigin as LocalFrame } from '../graphics/threeRenderer';
-
-export const toLocal = (frame: LocalFrame, e: number, h: number, n: number) =>
-  epsg8693ToLocal(e, n, h, frame);
 
 const SKY_TOP = new Color('#6fa9cc');
 const SKY_HORIZON = new Color('#e4efe9');
@@ -58,14 +54,17 @@ function terrainGeometry(frame: LocalFrame, grid: HeightGrid, stride: number, op
       const n = grid.minN + r * stride * grid.step;
       let h = grid.heights[gi]!;
       if (opts.sink) h -= opts.sink(e, n);
-      const [x, y, z] = toLocal(frame, e, h, n);
+      const [x, y, z] = epsg8693ToLocal(e, n, h, frame);
       const k = (r * cols + col) * 3;
       positions[k] = x;
       positions[k + 1] = y;
       positions[k + 2] = z;
       // Slope from neighbours: steeper ground shows more soil.
-      const he = grid.heights[Math.min(gi + stride, grid.heights.length - 1)]!;
-      const hn = grid.heights[Math.min(gi + stride * grid.cols, grid.heights.length - 1)]!;
+      // At the edge take the inward difference on that axis, never a different row.
+      const adjacentCol = col + 1 < cols ? col + 1 : Math.max(0, col - 1);
+      const adjacentRow = r + 1 < rows ? r + 1 : Math.max(0, r - 1);
+      const he = grid.heights[(r * grid.cols + adjacentCol) * stride]!;
+      const hn = grid.heights[(adjacentRow * grid.cols + col) * stride]!;
       const slope = Math.hypot(he - grid.heights[gi]!, hn - grid.heights[gi]!) / (stride * grid.step);
       const noise = hash(gi) * 0.18;
       c.copy(low).lerp(high, Math.min(1, noise + 0.35)).lerp(soil, Math.min(0.7, slope * 1.4));
@@ -81,7 +80,7 @@ function terrainGeometry(frame: LocalFrame, grid: HeightGrid, stride: number, op
       const b = a + 1;
       const d = a + cols;
       const e = d + 1;
-      // z decreases with northing, so (a, d, b) keeps faces upward.
+      // East crossed with north points up in the local frame.
       index.push(a, b, d, b, e, d);
     }
   }
@@ -113,10 +112,10 @@ function skirtGeometry(frame: LocalFrame, grid: HeightGrid, depth: number): Buff
       const nb = n0 + ((n1 - n0) * (i + 1)) / steps;
       const ha = sampleGrid(grid, ea, na);
       const hb = sampleGrid(grid, eb, nb);
-      const a = toLocal(frame, ea, ha, na);
-      const b = toLocal(frame, eb, hb, nb);
-      const a2 = toLocal(frame, ea, ha - depth, na);
-      const b2 = toLocal(frame, eb, hb - depth, nb);
+      const a = epsg8693ToLocal(ea, na, ha, frame);
+      const b = epsg8693ToLocal(eb, nb, hb, frame);
+      const a2 = epsg8693ToLocal(ea, na, ha - depth, frame);
+      const b2 = epsg8693ToLocal(eb, nb, hb - depth, frame);
       pos.push(...a, ...a2, ...b, ...b, ...a2, ...b2);
     }
   }
@@ -144,8 +143,8 @@ function boundaryGeometry(frame: LocalFrame, grid: HeightGrid, height: number): 
       const nb = n0 + ((n1 - n0) * (i + 1)) / steps;
       const ha = sampleGrid(grid, ea, na) + 0.05;
       const hb = sampleGrid(grid, eb, nb) + 0.05;
-      pos.push(...toLocal(frame, ea, ha, na), ...toLocal(frame, ea, ha + height, na), ...toLocal(frame, eb, hb, nb));
-      pos.push(...toLocal(frame, eb, hb, nb), ...toLocal(frame, ea, ha + height, na), ...toLocal(frame, eb, hb + height, nb));
+      pos.push(...epsg8693ToLocal(ea, na, ha, frame), ...epsg8693ToLocal(ea, na, ha + height, frame), ...epsg8693ToLocal(eb, nb, hb, frame));
+      pos.push(...epsg8693ToLocal(eb, nb, hb, frame), ...epsg8693ToLocal(ea, na, ha + height, frame), ...epsg8693ToLocal(eb, nb, hb + height, frame));
       alpha.push(1, 0, 1, 1, 0, 0);
     }
   }
@@ -195,8 +194,8 @@ function ribbon(frame: LocalFrame, grid: HeightGrid, path: readonly EN[], width:
     const ln = n + nn * half;
     const re = e - ne * half;
     const rn = n - nn * half;
-    left.push(toLocal(frame, le, sampleGrid(grid, le, ln) + lift, ln));
-    right.push(toLocal(frame, re, sampleGrid(grid, re, rn) + lift, rn));
+    left.push(epsg8693ToLocal(le, ln, sampleGrid(grid, le, ln) + lift, frame));
+    right.push(epsg8693ToLocal(re, rn, sampleGrid(grid, re, rn) + lift, frame));
   }
   for (let i = 1; i < pts.length; i += 1) {
     out.push(...left[i - 1]!, ...right[i - 1]!, ...left[i]!, ...left[i]!, ...right[i - 1]!, ...right[i]!);
@@ -206,7 +205,7 @@ function ribbon(frame: LocalFrame, grid: HeightGrid, path: readonly EN[], width:
 /** Round draped cap so joins and dead ends never show a notch. */
 function disc(frame: LocalFrame, grid: HeightGrid, centre: EN, radius: number, lift: number, out: number[]): void {
   const segments = 18;
-  const c = toLocal(frame, centre[0], sampleGrid(grid, centre[0], centre[1]) + lift, centre[1]);
+  const c = epsg8693ToLocal(centre[0], centre[1], sampleGrid(grid, centre[0], centre[1]) + lift, frame);
   for (let i = 0; i < segments; i += 1) {
     const a0 = (i / segments) * Math.PI * 2;
     const a1 = ((i + 1) / segments) * Math.PI * 2;
@@ -214,7 +213,7 @@ function disc(frame: LocalFrame, grid: HeightGrid, centre: EN, radius: number, l
     const n0 = centre[1] + Math.sin(a0) * radius;
     const e1 = centre[0] + Math.cos(a1) * radius;
     const n1 = centre[1] + Math.sin(a1) * radius;
-    out.push(...c, ...toLocal(frame, e0, sampleGrid(grid, e0, n0) + lift, n0), ...toLocal(frame, e1, sampleGrid(grid, e1, n1) + lift, n1));
+    out.push(...c, ...epsg8693ToLocal(e0, n0, sampleGrid(grid, e0, n0) + lift, frame), ...epsg8693ToLocal(e1, n1, sampleGrid(grid, e1, n1) + lift, frame));
   }
 }
 
@@ -247,10 +246,10 @@ function buildingsGeometry(frame: LocalFrame, dataset: DetailDataset): BufferGeo
     for (let i = 0; i < ring.length; i += 1) {
       const [e0, n0] = ring[i]!;
       const [e1, n1] = ring[(i + 1) % ring.length]!;
-      const a = toLocal(frame, e0, b.base, n0);
-      const bb = toLocal(frame, e1, b.base, n1);
-      const at = toLocal(frame, e0, b.top, n0);
-      const bt = toLocal(frame, e1, b.top, n1);
+      const a = epsg8693ToLocal(e0, n0, b.base, frame);
+      const bb = epsg8693ToLocal(e1, n1, b.base, frame);
+      const at = epsg8693ToLocal(e0, n0, b.top, frame);
+      const bt = epsg8693ToLocal(e1, n1, b.top, frame);
       pos.push(...a, ...bb, ...at, ...at, ...bb, ...bt);
       // Slight darkening for walls that face away from the morning sun.
       const shade = 0.92 + 0.08 * Math.max(0, (n1 - n0) / (Math.hypot(e1 - e0, n1 - n0) || 1));
@@ -265,11 +264,11 @@ function buildingsGeometry(frame: LocalFrame, dataset: DetailDataset): BufferGeo
       const [ea, na] = ring[i0]!;
       const [eb, nb] = ring[i1]!;
       const [ec, nc] = ring[i2]!;
-      // Counter-clockwise in E/N is clockwise seen from +y after z = -n; flip to face up.
+      // With x = east and z = -north, positive E/N signed area gives a +Y normal.
       const ccw = (eb - ea) * (nc - na) - (ec - ea) * (nb - na) > 0;
-      for (const idx of ccw ? [i0, i2, i1] : [i0, i1, i2]) {
+      for (const idx of ccw ? [i0, i1, i2] : [i0, i2, i1]) {
         const [e, n] = ring[idx]!;
-        pos.push(...toLocal(frame, e, b.top, n));
+        pos.push(...epsg8693ToLocal(e, n, b.top, frame));
         col.push(roof.r, roof.g, roof.b);
       }
     }
