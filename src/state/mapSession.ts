@@ -12,6 +12,8 @@ export interface MapSessionState {
   readonly loadError: string | null;
   readonly dataset: GuamMapDataset | null;
   readonly selectedTargetId: string | null;
+  /** Street view of the selected target (second tap after selection). */
+  readonly streetView: boolean;
   readonly graphicsStatus: GraphicsStatus;
   readonly graphicsReason: string;
   readonly graphicsRetryCount: number;
@@ -59,6 +61,7 @@ export class MapSessionController {
       loadError: null,
       dataset: null,
       selectedTargetId: null,
+      streetView: false,
       graphicsStatus: 'checking',
       graphicsReason: 'Checking browser graphics support…',
       graphicsRetryCount: 0,
@@ -106,6 +109,7 @@ export class MapSessionController {
       activeView: 'island',
       loadStatus: 'loading',
       selectedTargetId: null,
+      streetView: false,
       dataset: null,
       loadError: null,
       statusMessage: 'Loading Guam shoreline and coordinates…',
@@ -199,6 +203,21 @@ export class MapSessionController {
     });
   }
 
+  /**
+   * Opens street view for the selected target. Requires a prior selectTarget and WebGL 2.
+   */
+  enterStreetView(): void {
+    const { dataset, selectedTargetId, streetView, graphicsStatus } = this.state;
+    if (streetView || !dataset || selectedTargetId !== dataset.pilotTarget.id || graphicsStatus !== 'webgl2') {
+      return;
+    }
+    this.setState({
+      streetView: true,
+      sourcesOpen: false,
+      statusMessage: `Opening ${dataset.pilotTarget.name} street view.`,
+    });
+  }
+
   clearSelection(): void {
     if (this.state.selectedTargetId === null) {
       return;
@@ -206,6 +225,7 @@ export class MapSessionController {
     this.setState({
       activeView: 'island',
       selectedTargetId: null,
+      streetView: false,
       statusMessage: 'Returned to full Guam overview.',
     });
   }

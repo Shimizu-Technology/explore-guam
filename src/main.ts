@@ -10,6 +10,7 @@ import {
   iconSources,
 } from './ui/icons';
 import { getFocusableElements, renderSourcesModalMarkup } from './ui/sourcesModal';
+import { bindWalkEntry, mountStreetViewHost, renderWalkEntry } from './detail/entry';
 
 function renderNorthCueSvg(): string {
   return `<svg viewBox="0 0 28 28" width="24" height="24" aria-hidden="true">
@@ -252,8 +253,8 @@ export function mountExploreGuamApp(
           </div>
           <p class="floating-card-body">
             ${road} climbs from ${start} past ${middle} toward ${end}.
-            ${state.graphicsStatus === 'fallback' ? 'Street view requires WebGL 2.' : ''}
           </p>
+          ${renderWalkEntry(state)}
           <details>
             <summary>Map coordinates</summary>
             <div class="target-meta-grid">
@@ -302,6 +303,7 @@ export function mountExploreGuamApp(
 
     const closeTargetBtn = panelsEl.querySelector<HTMLButtonElement>('[data-testid="close-target-btn"]');
     closeTargetBtn?.addEventListener('click', clearSelectionAndRefocus);
+    bindWalkEntry(panelsEl, controller);
 
     const retryGraphicsBtn = panelsEl.querySelector<HTMLButtonElement>(
       '[data-testid="retry-graphics-btn"]',
@@ -397,6 +399,7 @@ export function mountExploreGuamApp(
   new ResizeObserver(syncScaleBarWidth).observe(stageEl);
 
   controller.subscribe(render);
+  mountStreetViewHost(root.querySelector<HTMLElement>('[data-testid="atlas-shell"]')!, controller);
   render(controller.getState());
   void controller.initialize();
 
