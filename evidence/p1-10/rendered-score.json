@@ -1,0 +1,239 @@
+{
+ "holdoutDigest": "05e963abdb3491ff0d2a1a1e3affbc7e12041cfb6713a00d875fa4163771f0a5",
+ "limit": 0.5,
+ "roofs": [
+  {
+   "medianAbsError": 0.013,
+   "heldOut": 426,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 1
+  },
+  {
+   "medianAbsError": 0.015,
+   "heldOut": 106,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.015,
+   "heldOut": 129,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.015,
+   "heldOut": 438,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.015,
+   "heldOut": 482,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.016,
+   "heldOut": 923,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.017,
+   "heldOut": 374,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.018,
+   "heldOut": 337,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.018,
+   "heldOut": 399,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.019,
+   "heldOut": 867,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.022,
+   "heldOut": 1097,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.024,
+   "heldOut": 415,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.024,
+   "heldOut": 714,
+   "pitched": false,
+   "pitchedSectionError": 0.065,
+   "pitchedSectionHeldOut": 42
+  },
+  {
+   "medianAbsError": 0.024,
+   "heldOut": 1401,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.025,
+   "heldOut": 95,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.025,
+   "heldOut": 117,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.026,
+   "heldOut": 115,
+   "pitched": false,
+   "pitchedSectionError": 0.053,
+   "pitchedSectionHeldOut": 14
+  },
+  {
+   "medianAbsError": 0.028,
+   "heldOut": 161,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.028,
+   "heldOut": 962,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.03,
+   "heldOut": 1013,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.032,
+   "heldOut": 251,
+   "pitched": false,
+   "pitchedSectionError": 0.037,
+   "pitchedSectionHeldOut": 23
+  },
+  {
+   "medianAbsError": 0.037,
+   "heldOut": 598,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.038,
+   "heldOut": 118,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.039,
+   "heldOut": 71,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.043,
+   "heldOut": 789,
+   "pitched": false,
+   "pitchedSectionError": null,
+   "pitchedSectionHeldOut": 0
+  },
+  {
+   "medianAbsError": 0.044,
+   "heldOut": 55,
+   "pitched": true,
+   "pitchedSectionError": 0.049,
+   "pitchedSectionHeldOut": 19
+  },
+  {
+   "medianAbsError": 0.051,
+   "heldOut": 230,
+   "pitched": false,
+   "pitchedSectionError": 0.149,
+   "pitchedSectionHeldOut": 16
+  },
+  {
+   "medianAbsError": 0.073,
+   "heldOut": 1001,
+   "pitched": true,
+   "pitchedSectionError": 0.08,
+   "pitchedSectionHeldOut": 597
+  },
+  {
+   "medianAbsError": 0.085,
+   "heldOut": 195,
+   "pitched": false,
+   "pitchedSectionError": 0.115,
+   "pitchedSectionHeldOut": 56
+  }
+ ],
+ "byThird": [
+  {
+   "third": "north",
+   "tested": 10,
+   "passing": 10,
+   "pitchedTested": 0,
+   "worstMedianAbsError": 0.043
+  },
+  {
+   "third": "middle",
+   "tested": 12,
+   "passing": 12,
+   "pitchedTested": 1,
+   "worstMedianAbsError": 0.073
+  },
+  {
+   "third": "south",
+   "tested": 7,
+   "passing": 7,
+   "pitchedTested": 1,
+   "worstMedianAbsError": 0.085
+  }
+ ],
+ "pitchedTested": 2,
+ "pitchedSections": {
+  "roofs": 7,
+  "heldOut": 767,
+  "passing": 7
+ },
+ "pass": true
+}

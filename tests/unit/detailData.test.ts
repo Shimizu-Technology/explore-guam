@@ -136,12 +136,23 @@ describe('Barrigada Heights street data (EPSG:8693)', () => {
     expect(manifest.buildings).toHaveLength(180);
     expect(manifest.buildings.filter((b) => b.centreInside)).toHaveLength(167);
     const raw = fs.readFileSync(manifestPath, 'utf-8');
-    expect(raw).not.toMatch(/IMAGE_NAME|ADDRESS|PARCEL|OBJECTID|BUILD_ID|attributes/i);
+    expect(raw).not.toMatch(/IMAGE_NAME|ADDRESS|PARCEL|OBJECTID|BUILD_ID|attributes|outlineResidualShift|holdout/i);
     const seenRings = new Set<string>();
     let northCount = 0;
     let southCount = 0;
+    let measuredCount = 0;
+    let corridorEstimateCount = 0;
+    const estimateTops: number[] = [];
     for (const b of manifest.buildings) {
-      expect(Object.keys(b).sort()).toEqual(['area', 'base', 'centreInside', 'id', 'ring', 'storeys', 'top']);
+      const expectedKeys = b.roof
+        ? ['area', 'base', 'centreInside', 'id', 'ring', 'roof', 'storeys', 'top']
+        : ['area', 'base', 'centreInside', 'id', 'ring', 'storeys', 'top'];
+      expect(Object.keys(b).sort()).toEqual(expectedKeys);
+      if (b.roof?.status === 'measured') measuredCount += 1;
+      if (b.roof?.status === 'estimate') {
+        corridorEstimateCount += 1;
+        estimateTops.push(b.top);
+      }
       // Canonical ring rule (matches p1.09): 0.1 m rounded, no closure/consecutive dupes, CCW, rotated to lex-min.
       const ring = b.ring;
       expect(ring.length).toBeGreaterThanOrEqual(3);
@@ -161,7 +172,7 @@ describe('Barrigada Heights street data (EPSG:8693)', () => {
         if (e < DETAIL_BOUNDS.minE || e > DETAIL_BOUNDS.maxE || n < DETAIL_BOUNDS.minN || n > DETAIL_BOUNDS.maxN) continue;
         const ground = sampleGrid(data.ground, e, n);
         expect(b.base).toBeLessThan(ground);
-        expect(b.top - ground).toBeGreaterThan(3.2);
+        expect(b.top - ground).toBeGreaterThan(b.roof?.status === 'measured' ? 2.0 : 3.2);
       }
       expect(signedArea / 2).toBeGreaterThan(1);
       const key = JSON.stringify(ring);
@@ -170,6 +181,9 @@ describe('Barrigada Heights street data (EPSG:8693)', () => {
       if (ring[0]![1] >= 1492000) northCount += 1;
       else southCount += 1;
     }
+    expect(measuredCount).toBe(29);
+    expect(corridorEstimateCount).toBe(4);
+    expect(estimateTops.sort((a, bVal) => a - bVal)).toEqual([166.2, 166.9, 168.8, 169.73]);
     expect(northCount).toBeGreaterThan(90);
     expect(southCount).toBeGreaterThan(50);
   });
@@ -222,12 +236,68 @@ describe('Street data validation and bad data', () => {
     }
   });
 
+  it('matches all surveyed outlines and roof surfaces without relying on building IDs', () => {
+    const source = fs.readFileSync('evidence/p1-09/survey-surfaces.json', 'utf8');
+    const survey = JSON.parse(source) as { roofs: Array<{
+      ring: EN[]; status: 'estimate' | 'measured'; estimatedTop?: number;
+      origin?: EN; facets?: number[][]; grid?: object; pitched?: boolean;
+    }> };
+    const remaining = new Map(manifest.buildings.filter(b => b.roof).map(b => [JSON.stringify(b.ring), b]));
+    expect(remaining.size).toBe(33);
+    for (const { ring, status, estimatedTop, origin, facets, grid, pitched } of survey.roofs) {
+      const key = JSON.stringify(ring);
+      const building = remaining.get(key);
+      expect(remaining.delete(key)).toBe(true);
+      if (status === 'estimate') {
+        expect(building?.roof?.status).toBe(status);
+        expect(building?.top).toBe(estimatedTop);
+      } else {
+        expect(building?.roof).toEqual({ status, origin, facets, grid, pitched });
+      }
+    }
+    expect(remaining.size).toBe(0);
+  });
+
+  it('rejects incompatible interior roof facets even when every outline vertex is valid', () => {
+    const b = good.buildings[0]!;
+    const ring = [[0, 0], [3, 0], [3, 3], [0, 3]];
+    const grid = { e0: 0, n0: 0, cols: 3, rows: 3, cell: 1, labels: [0, 4, 1, 1, 0, 4] };
+    const manifest = (height: number) => ({
+      ...good,
+      buildings: [{ ...b, ring, base: 100, top: 105, roof: {
+        status: 'measured', origin: [0, 0], pitched: false, grid,
+        facets: [[0, 0, 105], [0, 0, height]],
+      } }],
+    });
+    expect(validateDetailManifest(manifest(104))).toBeNull();
+    expect(validateDetailManifest(manifest(101.01))).toBeNull();
+    for (const height of [98, 100.6, 101, 120]) expect(validateDetailManifest(manifest(height))).toMatch(/roof/i);
+  });
+
   it('rejects malformed scenery inputs before building any meshes', () => {
     for (const patch of [{ length: undefined }, { length: -1 }, { length: 1e20 }, { path: [[264150, 1492150], [264150, 1492501]] }, { class: 'unknown' }]) {
       expect(validateDetailManifest({ ...good, roads: [{ ...good.roads[0], ...patch }] })).toMatch(/road/);
     }
     for (const patch of [{ storeys: 0 }, { storeys: 1.5 }, { storeys: 1e20 }, { area: -1 }, { area: NaN }]) {
       expect(validateDetailManifest({ ...good, buildings: [{ ...good.buildings[0], ...patch }] })).toMatch(/building/);
+    }
+    const measuredBldg = good.buildings.find((b) => b.roof?.status === 'measured')!;
+    const measuredRoof = measuredBldg.roof!;
+    if (measuredRoof.status !== 'measured') throw new Error('expected measured roof');
+    for (const badRoof of [
+      null,
+      { status: 'invented' },
+      { status: 'estimate', reason: '' },
+      { ...measuredRoof, facets: [] },
+      { ...measuredRoof, facets: Array(17).fill([0, 0, measuredBldg.top]) },
+      { ...measuredRoof, facets: [[3.5, 0, measuredBldg.top]] },
+      { ...measuredRoof, grid: { ...measuredRoof.grid, e0: measuredRoof.grid.e0 + 50 } },
+      { ...measuredRoof, grid: { ...measuredRoof.grid, labels: [99, measuredRoof.grid.cols * measuredRoof.grid.rows] } },
+      { ...measuredRoof, grid: { ...measuredRoof.grid, labels: [0, 1] } },
+      { ...measuredRoof, facets: measuredRoof.facets.map(([a, bVal]) => [a, bVal, measuredBldg.base - 1]) },
+      { ...measuredRoof, facets: measuredRoof.facets.map(([a, bVal]) => [a, bVal, measuredBldg.top + 5]) },
+    ]) {
+      expect(validateDetailManifest({ ...good, buildings: [{ ...measuredBldg, roof: badRoof }] })).toMatch(/roof/i);
     }
     const { detail, backdrop } = good.ground;
     for (const patch of [{ cols: 150 }, { rows: 151 }, { cols: 176, rows: 151 }, { minN: backdrop.minN + 1 }, { step: 20 }]) {

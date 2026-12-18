@@ -1,12 +1,12 @@
-# Barrigada Heights street view data (`p1.03` / `p1.07`)
+# Barrigada Heights street view data (`p1.03` through `p1.10`)
 
-The street view loads two local files on demand when a visitor chooses **Walk N Sabana** or **Fly overhead**.
+The street view loads two local files on demand when a visitor chooses **Walk N Sabana**, **Walk Lirio** or **Fly overhead**.
 
 | File | Bytes | Contents |
 | --- | ---: | --- |
-| `public/data/barrigada-detail.json` | 53,005 | Roads, canonical building solids, junction checks, start pose, input checksums |
+| `public/data/barrigada-detail.json` | 71,679 | Roads, canonical building solids, 29 measured Lirio corridor roofs + 4 corridor estimates, junction checks, start pose, input checksums |
 | `public/data/barrigada-ground.bin` | 805,654 | Ground heights, Uint16 little-endian centimetres above 73 m, rows south to north |
-| `dist/assets/streetView-*.js` | 51,570 on disk | Street renderer, procedural streetscape and controls, loaded with the data |
+| `dist/assets/streetView-*.js` | about 59 kB on disk | Street renderer, procedural streetscape and controls, loaded with the data |
 
 All horizontal coordinates are EPSG:8693 (NAD83(MA11) / UTM zone 55N) metres over `264000–264500 E` and `1491750–1492500 N` (500 m × 750 m). Heights are GUVD04 (Geoid12B) metres from the NOAA DEM. The scene uses a local frame with `x = easting − 264250`, `y = height`, `z = 1492125 − northing`, so north is `−z` and the vertical scale is true.
 
@@ -19,9 +19,9 @@ Downloaded once on December 18, 2026 for offline preparation. Raw inputs are not
 | Ground | [NOAA NGS 2020 Guam topobathy lidar DEM](https://www.fisheries.noaa.gov/inport/item/64812), collected January–July 2020. Tile [`2020_260000e_1495000n_DEM.tif`](https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/NGS_Guam_topobathy_DEM_2020_9323/2020_260000e_1495000n_DEM.tif): 5000 × 5000 1 m posts, LZW float32, PixelIsPoint, EPSG:8693 + GUVD04 | Public domain (U.S. Government work) | Whole file, 75,020,395 bytes | `105a7c0071bb245257431804c46b736318932d248df4c45dc90eda66cebd0679` |
 | Secondary roads | [Census TIGERweb Transportation layer 6](https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/6), January 1, 2026 | Public domain | Envelope query below, `outFields=NAME,MTFCC,OBJECTID` | `b0611fe5…f797` (8 features) |
 | Local roads | [Census TIGERweb Transportation layer 8](https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/8), January 1, 2026 | Public domain | Envelope query below, same fields | `973c7f8d…a669d1` (21 features) |
-| Building outlines | [USA Structures](https://www.arcgis.com/home/item.html?id=0ec8512ad21e4bb987d7e848d14e7e24), Oak Ridge National Laboratory and FEMA Geospatial Response Office, data edit October 29, 2026 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [Feature service layer 0](https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0/query), envelope `264000,1491750,264500,1492500`, geometry only | `d25cc282…6d5fbc6` (180 features) |
+| Building outlines | [USA Structures](https://www.arcgis.com/home/item.html?id=0ec8512ad21e4bb987d7e848d14e7e24), Oak Ridge National Laboratory and FEMA Geospatial Response Office, data edit October 29, 2026 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [Feature service layer 0](https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0/query), envelope `264000,1491750,264500,1492500`, geometry only | `b3a4bf56…8bb249c` (180 features) |
 
-The full input checksums are stored in `barrigada-detail.json` under `preparation.inputs`. The road and structure queries used `inSR=8693`, `outSR=8693`, `spatialRel=esriSpatialRelIntersects` and `geometryType=esriGeometryEnvelope`. The service still returned one image identifier per structure with an empty field list. The script reads only the exterior ring and discards every attribute.
+The full input checksums are stored in `barrigada-detail.json` under `preparation.inputs`. The script also checks the SHA-256 of `evidence/p1-09/survey-surfaces.json` before joining any roofs. It records that digest in `preparation.corridorRoofs`. See [survey checks](SURVEY_CHECK.md) for the two point tiles and alignment limits. The road and structure queries used `inSR=8693`, `outSR=8693`, `spatialRel=esriSpatialRelIntersects` and `geometryType=esriGeometryEnvelope`. The service still returned one image identifier per structure with an empty field list. The script reads only the exterior ring and discards every attribute.
 
 ## Transformations
 
@@ -30,8 +30,8 @@ The [preparation script](../scripts/prepare-barrigada-detail.py) uses only the P
 1. **Ground.** Pixel centres sit at `260000.5 + column` E and `1494999.5 − row` N. The script interpolates bilinearly to whole-metre posts from 264000 to 264500 E and 1491750 to 1492500 N (501 × 751), and to 10 m posts over 263500–265000 E and 1491250–1493000 N (151 × 176) for the backdrop. It checks the full height span (detail `118.04–183.68 m`, backdrop `73.76–200.65 m`) before encoding both to 1 cm above 73 m. The bare-earth model includes no trees or wires.
 2. **Roads.** Each path is clipped to the 500 m × 750 m sample and rounded to 0.1 m. Identical paths in either direction become one road and keep every source name: 29 clipped pieces became 22 roads (7 alias duplicates removed: the Army Dr copies of the four Route 16 paths, Carinoso St/Ave, Asusena/Asucena Ave, and Colina Barrigada Loop/Adelfa Loop). Route 16 keeps both split carriageways (93.6 m and 94.7 m) between the split at 264022.9 E, 1492222.4 N and the merge at 264052.9 E, 1492309.6 N. Lirio Avenue spans 475.0 m north-to-south from N Sabana to S Sabana across the former 1492000 N boundary, sharing vertices with both Flores Rosa Loop junctions (322.0 m loop) and S Sabana Barrigada Drive (500.4 m). No endpoints needed snapping.
 3. **Road widths are estimates**: 7.2 m for Route 16 and 5.6 m for local roads, with up to 0.5 m of kerb on each side. The unnamed road linking N Sabana and Route 16 is narrowed to 4.4 m because the nearest footprint is 2.49 m from its centreline. The kerb uses 0.24 m on each side there, leaving 5 cm for rounding.
-4. **Buildings.** The 180 intersecting outlines are kept whole, including the 13 whose centres fall outside the rectangle, so edge buildings are not cut. Each exterior ring is canonicalised to match `p1.09`: rounded to 0.1 m with `r1`, consecutive and closure duplicates removed, oriented counter-clockwise, rotated to the lexicographically smallest coordinate, and checked against degenerate or duplicate rings. Each becomes a plain solid sunk 0.6 m below the lowest ground sampled under it (vertices, centroid and a 2 m grid inside), with its top at the highest ground plus one storey of 3.2 m (two storeys for footprints ≥ 600 m²) and a 0.4 m parapet. Heights, roofs and colours are estimates.
-5. **Start.** N Sabana Barrigada Drive, 60 m east of its Route 16 end (264076.0 E, 1492191.8 N), facing 101.1° up the hill. Eye height is 1.6 m above the ground.
+4. **Buildings.** The 180 intersecting outlines are kept whole, including the 13 whose centres fall outside the rectangle, so edge buildings are not cut. Each exterior ring is canonicalised to match `p1.09`: rounded to 0.1 m with `r1`, consecutive and closure duplicates removed, oriented counter-clockwise, rotated to the lexicographically smallest coordinate, and checked against degenerate or duplicate rings. Each becomes a plain solid sunk 0.6 m below the lowest ground sampled under it (vertices, centroid and a 2 m grid inside), with its top at the highest ground plus one storey of 3.2 m (two storeys for footprints ≥ 600 m²) and a 0.4 m parapet. This initial height is an estimate. For 29 measured outlines, the preparation script replaces it with the survey peak rounded up to the next centimetre.
+5. **Starts.** Walk Lirio faces south from the northern Lirio junction. Walk N Sabana and Fly overhead use N Sabana Barrigada Drive, 60 m east of its Route 16 end (264076.0 E, 1492191.8 N), facing 101.1° up the hill. Eye height is 1.6 m above the ground.
 
 ## Checks
 
@@ -84,16 +84,17 @@ The script stops if the DEM is not EPSG:8693 LZW float32 PixelIsPoint, if a quer
 - Without WebGL 2 the Barrigada Heights card explains that street view needs 3D graphics and offers **Retry graphics**; the map keeps working. If the renderer fails at entry, or the context is lost, the street view shows **Street view needs 3D graphics** with Retry and Island.
 - Leaving street view disposes the renderer, geometry and materials and releases the WebGL context, so one WebGL view exists at a time. Loaded data stays in memory for the next entry.
 
-## Streetscape (`p1.05`)
+## Streetscape
 
-The streetscape is generated in the browser from the same data. No art, textures or models are downloaded, and the data files are unchanged. Every placement uses a fixed seed, so each visit shows the same scene. The implementation lives in `src/detail/scenery/` (`architecture.ts`, `vegetation.ts`, `landscape.ts`, `roads.ts`) and `src/detail/streetScene.ts`.
+The streetscape is generated in the browser from the same data. Roof surfaces travel in the detail manifest without a separate download. Every placement uses a fixed seed, so each visit shows the same scene. The implementation lives in `src/detail/scenery/` (`architecture.ts`, `vegetation.ts`, `landscape.ts`, `roads.ts`) and `src/detail/streetScene.ts`.
 
 ### Buildings
 
-- Walls stand on each footprint ring. A darker concrete plinth shows where the ground falls away below the floor, which is taken as the highest ground under the footprint (`top − storeys × 3.2 − 0.4`).
-- Roof forms are chosen by pattern from the footprint. Rectangles and L-shapes under 600 m², whose rectangle corners lie within 15 cm of the outline (outlines are rounded to 0.1 m), can carry a hipped or gabled roof. The 180 buildings have 51 hipped, 31 gabled and 98 flat roofs. The eave sits at least 2.7 m above the floor, and the ridge reaches the solid's estimated top. Flat roofs are concrete, with a 0.9 m parapet around a deck, with a water tank, solar panels or a roof unit on some of them.
-- Windows are dark glass with a light frame, one or two per 3 m of wall on each storey. On flat-roofed buildings, about 60 % of windows have a concrete hood. Windows are skipped where the hillside would cover them. Colours come from a warm island palette.
-- **Envelope.** Nothing rises above the solid's `top`. Glass and frames sit 3 cm proud of the wall. Eaves and hoods reach at most 0.42 m past the outline (at an eave corner), and only from 2.2 m above the floor. Walls sink at least 0.6 m below the drawn ground, including edge buildings over the backdrop. The collision prism (`ring`, `top`) and the walk model are unchanged.
+- **Lirio corridor.** Of the 33 whole outlines that intersect the 30 m buffer on either side of the route, 29 have measured roof planes. Four obscured by trees retain their estimated low-rise heights. All 33 use neutral finishes and omit invented rooftop equipment. Windows and wall colours remain illustrative.
+- **Roof edges.** Each 0.5 m grid cell selects a roof plane. An interior cell switches planes if at least six of its eight neighbours agree on a different plane. Both graphics modes clip the same roof triangles to the outline and the runs of cells. Vertical faces close height changes. Some edges show steps at the grid resolution. Both the preparation script and the loader check the original and smoothed surfaces, including facets wholly inside the outline. Both allow at most 16 planes, a maximum slope of 2 m per horizontal metre and only heights more than 1 m above the buried base. This last check is relative to the base. It does not measure the local terrain beneath every point on a sloping site.
+- **Limits.** The 2020 scan predates Typhoon Mawar. After alignment, four measured roofs still differ horizontally from the outlines by more than 2 m. The [height checks](../evidence/p1-10-qa.md) measure vertical error in the aligned frame. They cannot establish current appearance or exact position.
+- **Outside the corridor.** The other 147 buildings retain illustrative flat, hipped or gabled roofs, varied colours and occasional rooftop fittings.
+- **Clearance.** Perimeter walls extend below the drawn ground. The walk model uses the original outlines. Flight clearance uses the solid top across the whole footprint, including the low side of pitched roofs.
 
 ### Planting
 

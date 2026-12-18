@@ -52,7 +52,7 @@ function surfaceAt(view: StreetScene, e: number, n: number): number {
 }
 
 describe('architecture', () => {
-  it('keeps every building inside its solid: nothing above the top, projections small and overhead', () => {
+  it('keeps every building inside its solid: nothing above the top, projections small and overhead', { timeout: 30_000 }, () => {
     let pitched = 0;
     let projecting = 0;
     manifest.buildings.forEach((b, i) => {
@@ -104,6 +104,140 @@ describe('architecture', () => {
       }
     }
     expect(checked).toBeGreaterThan(500);
+  });
+
+  it('preserves identical corridor roof profiles across full and lite, closes steps and walls without holes, and omits invented corridor fittings', { timeout: 30_000 }, () => {
+    const fullGeom = mesh(scenes.full, 'buildings').geometry;
+    const liteGeom = mesh(scenes.lite, 'buildings').geometry;
+    const fullPos = fullGeom.getAttribute('position');
+    const litePos = liteGeom.getAttribute('position');
+    const fullNorm = fullGeom.getAttribute('normal');
+    const liteNorm = liteGeom.getAttribute('normal');
+    const underGeom = mesh(scenes.full, 'building-undersides').geometry;
+
+    const extractUpwardTris = (pos: typeof fullPos, norm: typeof fullNorm, start: number, count: number): number[] => {
+      const out: number[] = [];
+      for (let k = start; k < start + count; k += 3) {
+        if (norm.getY(k) > 0.05) {
+          for (let v = 0; v < 3; v += 1) {
+            out.push(
+              Math.round(pos.getX(k + v) * 1000),
+              Math.round(pos.getY(k + v) * 1000),
+              Math.round(pos.getZ(k + v) * 1000),
+            );
+          }
+        }
+      }
+      return out;
+    };
+
+    const rayHitRoof = (pos: typeof fullPos, norm: typeof fullNorm, start: number, count: number, x: number, z: number): number | null => {
+      let bestY = -Infinity;
+      for (let k = start; k < start + count; k += 3) {
+        if (norm.getY(k) <= 0.05) continue;
+        const ax = pos.getX(k);
+        const az = pos.getZ(k);
+        const bx = pos.getX(k + 1);
+        const bz = pos.getZ(k + 1);
+        const cx = pos.getX(k + 2);
+        const cz = pos.getZ(k + 2);
+        const denom = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+        if (Math.abs(denom) < 1e-10) continue;
+        const w1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / denom;
+        const w2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / denom;
+        const w3 = 1 - w1 - w2;
+        if (w1 >= -1e-5 && w2 >= -1e-5 && w3 >= -1e-5) {
+          const y = w1 * pos.getY(k) + w2 * pos.getY(k + 1) + w3 * pos.getY(k + 2);
+          if (y > bestY) bestY = y;
+        }
+      }
+      return Number.isFinite(bestY) ? bestY : null;
+    };
+
+    let measuredChecked = 0;
+    let estimatedChecked = 0;
+    let multiFacetStepWalls = 0;
+
+    manifest.buildings.forEach((b, i) => {
+      if (!b.roof) return;
+      const plan = planBuilding(b, i);
+      // No invented distinctive roof fittings or undersides (hoods/eaves) in the corridor.
+      expect(plan.fitting).toBe('none');
+      expect(underGeom.groups[i]!.count).toBe(0);
+
+      // Identical roof surface geometry between full and lite modes.
+      const fg = fullGeom.groups[i]!;
+      const lg = liteGeom.groups[i]!;
+      expect(extractUpwardTris(fullPos, fullNorm, fg.start, fg.count))
+        .toEqual(extractUpwardTris(litePos, liteNorm, lg.start, lg.count));
+
+      if (b.roof.status === 'estimate') {
+        estimatedChecked += 1;
+        return;
+      }
+
+      measuredChecked += 1;
+      // Every vertex stays within 4 cm of the outline (only 3 cm window glass/frame).
+      for (let k = fg.start; k < fg.start + fg.count; k += 1) {
+        const [e, n] = toEN(fullPos.getX(k), fullPos.getZ(k));
+        if (!pointInRing(e, n, b.ring)) {
+          expect(distanceToRing(e, n, b.ring)).toBeLessThanOrEqual(0.04);
+        }
+      }
+
+      // Watertight roof coverage: sample a 1 m interior grid inside the footprint and ensure zero holes.
+      const es = b.ring.map((p) => p[0]);
+      const ns = b.ring.map((p) => p[1]);
+      let interiorSamples = 0;
+      for (let e = Math.ceil(Math.min(...es)); e <= Math.floor(Math.max(...es)); e += 1) {
+        for (let n = Math.ceil(Math.min(...ns)); n <= Math.floor(Math.max(...ns)); n += 1) {
+          if (!pointInRing(e, n, b.ring)) continue;
+          const hit = rayHitRoof(fullPos, fullNorm, fg.start, fg.count, e - frame.originE, frame.originN - n);
+          expect(hit, `hole in ${b.id} at (${e}, ${n})`).not.toBeNull();
+          expect(hit!).toBeGreaterThan(b.base);
+          expect(hit!).toBeLessThanOrEqual(b.top + 1e-3);
+          interiorSamples += 1;
+        }
+      }
+      expect(interiorSamples).toBeGreaterThan(10);
+
+      // Independent wall join check: at every ring vertex, highest vertical wall vertex matches highest roof vertex.
+      for (const [e, n] of b.ring) {
+        const vx = e - frame.originE;
+        const vz = frame.originN - n;
+        let wallMax = -Infinity;
+        let roofMax = -Infinity;
+        for (let k = fg.start; k < fg.start + fg.count; k += 1) {
+          if (Math.hypot(fullPos.getX(k) - vx, fullPos.getZ(k) - vz) > 0.02) continue;
+          const ny = fullNorm.getY(k);
+          const y = fullPos.getY(k);
+          if (Math.abs(ny) < 0.05) wallMax = Math.max(wallMax, y);
+          else if (ny > 0.05) roofMax = Math.max(roofMax, y);
+        }
+        expect(wallMax, `missing wall at ${b.id} (${e},${n})`).toBeGreaterThan(b.base);
+        expect(roofMax, `missing roof at ${b.id} (${e},${n})`).toBeGreaterThan(b.base);
+        expect(Math.abs(wallMax - roofMax), `wall-roof gap at ${b.id} (${e},${n})`).toBeLessThan(0.02);
+      }
+
+      // Multi-facet roofs must emit internal vertical step walls where facet heights differ.
+      if (b.roof.facets.length > 1) {
+        let internalVertical = 0;
+        for (let k = fg.start; k < fg.start + fg.count; k += 3) {
+          if (Math.abs(fullNorm.getY(k)) >= 0.05) continue;
+          const mx = (fullPos.getX(k) + fullPos.getX(k + 1) + fullPos.getX(k + 2)) / 3;
+          const mz = (fullPos.getZ(k) + fullPos.getZ(k + 1) + fullPos.getZ(k + 2)) / 3;
+          const [me, mn] = toEN(mx, mz);
+          if (pointInRing(me, mn, b.ring) && distanceToRing(me, mn, b.ring) > 0.05) {
+            internalVertical += 1;
+          }
+        }
+        if (internalVertical > 0) multiFacetStepWalls += 1;
+      }
+    });
+
+    expect(measuredChecked).toBe(29);
+    expect(estimatedChecked).toBe(4);
+    expect(multiFacetStepWalls).toBeGreaterThanOrEqual(15);
   });
 });
 

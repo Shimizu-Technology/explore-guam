@@ -1,9 +1,11 @@
+import { clipToRect, decodeLabels, smoothLabels } from './roofGrid';
 import type {
   DetailDataset,
   DetailManifest,
   EN,
   GridSpec,
   HeightGrid,
+  RoofFacet,
 } from './types';
 
 /** Approved sample: Barrigada Heights 500 m × 750 m area (EPSG:8693). */
@@ -42,6 +44,90 @@ function isGrid(v: unknown): v is GridSpec {
   return isNum(g.minE) && isNum(g.minN) && isNum(g.step) && g.step > 0
     && Number.isInteger(g.cols) && Number.isInteger(g.rows)
     && (g.cols as number) >= 2 && (g.rows as number) >= 2;
+}
+
+function validateRoof(roof: unknown, ring: readonly EN[], base: number, top: number): string | null {
+  if (!roof || typeof roof !== 'object') return 'Malformed building roof';
+  const r = roof as Record<string, unknown>;
+  if (r.status === 'estimate') {
+    if (typeof r.reason !== 'string' || r.reason.trim().length === 0) return 'Malformed estimated roof';
+    return null;
+  }
+  if (r.status !== 'measured') return 'Unknown building roof status';
+  if (!isEN(r.origin) || typeof r.pitched !== 'boolean') return 'Malformed measured roof';
+  if (!Array.isArray(r.facets) || r.facets.length < 1 || r.facets.length > 16) {
+    return 'Malformed measured roof facets';
+  }
+  for (const facet of r.facets) {
+    if (!Array.isArray(facet) || facet.length !== 3 || !facet.every(isNum)) {
+      return 'Malformed measured roof facet';
+    }
+    if (Math.hypot(facet[0] as number, facet[1] as number) > 2.0) {
+      return 'Measured roof slope exceeds safe limit';
+    }
+  }
+  const g = r.grid as Record<string, unknown> | undefined;
+  if (!g || typeof g !== 'object'
+    || !isNum(g.e0) || !isNum(g.n0) || !isNum(g.cell) || g.cell <= 0 || g.cell > 5
+    || !Number.isInteger(g.cols) || (g.cols as number) < 1 || (g.cols as number) > 512
+    || !Number.isInteger(g.rows) || (g.rows as number) < 1 || (g.rows as number) > 512
+    || !Array.isArray(g.labels) || g.labels.length < 2 || g.labels.length % 2 !== 0) {
+    return 'Malformed measured roof grid';
+  }
+  const cols = g.cols as number;
+  const rows = g.rows as number;
+  const cell = g.cell as number;
+  const e0 = g.e0 as number;
+  const n0 = g.n0 as number;
+  const e1 = e0 + cols * cell;
+  const n1 = n0 + rows * cell;
+  for (const [e, n] of ring) {
+    if (e < e0 - 1e-6 || e > e1 + 1e-6 || n < n0 - 1e-6 || n > n1 + 1e-6) {
+      return 'Measured roof grid does not cover building outline';
+    }
+  }
+  const facetCount = r.facets.length;
+  let total = 0;
+  for (let i = 0; i < g.labels.length; i += 2) {
+    const label = g.labels[i];
+    const run = g.labels[i + 1];
+    if (!Number.isInteger(label) || (label as number) < 0 || (label as number) >= facetCount
+      || !Number.isInteger(run) || (run as number) <= 0) {
+      return 'Malformed measured roof label run';
+    }
+    total += run as number;
+  }
+  if (total !== cols * rows) return 'Measured roof label count does not match grid';
+  // A label used only inside the outline can be invisible at every ring vertex.
+  // A planar facet reaches its extrema at the vertices of its clipped region.
+  const [ox, oy] = r.origin;
+  const facets = r.facets as readonly RoofFacet[];
+  const raw = decodeLabels(g.labels as number[], cols, rows);
+  const rendered = smoothLabels(raw, cols, rows);
+  let peak = -Infinity;
+  for (let row = 0; row < rows; row++) {
+    const y = n0 + row * cell;
+    for (let col = 0; col < cols;) {
+      const start = row * cols + col;
+      let end = col + 1;
+      while (end < cols && raw[row * cols + end] === raw[start] && rendered[row * cols + end] === rendered[start]) end++;
+      const points = clipToRect(ring, e0 + col * cell, e0 + end * cell, y, y + cell);
+      col = end;
+      if (points.length < 3) continue;
+      for (const label of new Set([raw[start]!, rendered[start]!])) {
+        const [a, b, c] = facets[label]!;
+        for (const [e, n] of points) {
+          const h = a * (e - ox) + b * (n - oy) + c;
+          if (!Number.isFinite(h) || h <= base + 1 || h > top + 0.05) {
+            return 'Measured roof height is incompatible with building solid';
+          }
+          peak = Math.max(peak, h);
+        }
+      }
+    }
+  }
+  if (peak < top - 0.05) return 'Measured roof peak does not match building top';
+  return null;
 }
 
 /**
@@ -121,6 +207,10 @@ export function validateDetailManifest(payload: unknown): string | null {
       || (bl.storeys !== 1 && bl.storeys !== 2) || !isNum(bl.area) || bl.area <= 0
       || !Array.isArray(bl.ring) || bl.ring.length < 3 || !bl.ring.every(isEN)) {
       return 'Malformed building';
+    }
+    if (bl.roof !== undefined) {
+      const roofErr = validateRoof(bl.roof, bl.ring, bl.base, bl.top);
+      if (roofErr) return roofErr;
     }
   }
   const start = m.start as Record<string, unknown> | undefined;
