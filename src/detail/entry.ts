@@ -27,9 +27,12 @@ import type { StreetViewHandle, StreetViewModule } from './streetView';
  */
 export function renderWalkEntry(state: MapSessionState): string {
   if (state.graphicsStatus === 'webgl2') {
-    return `<div class="walk-entry">
+    return `<div class="walk-entry walk-entry--modes">
       <button type="button" class="control-btn control-btn--primary walk-entry-btn" data-testid="walk-btn">
         ${iconWalk()}<span>Walk N Sabana</span>
+      </button>
+      <button type="button" class="control-btn walk-entry-btn" data-testid="fly-btn">
+        ${iconFly()}<span>Fly overhead</span>
       </button>
     </div>`;
   }
@@ -51,6 +54,9 @@ export function renderWalkEntry(state: MapSessionState): string {
 export function bindWalkEntry(container: HTMLElement, controller: MapSessionController): void {
   container.querySelector<HTMLButtonElement>('[data-testid="walk-btn"]')?.addEventListener('click', () => {
     controller.enterStreetView();
+  });
+  container.querySelector<HTMLButtonElement>('[data-testid="fly-btn"]')?.addEventListener('click', () => {
+    controller.enterStreetView('fly');
   });
   const retry = container.querySelector<HTMLButtonElement>('[data-testid="walk-retry-graphics-btn"]');
   retry?.addEventListener('click', () => {
@@ -308,6 +314,7 @@ export function mountStreetViewHost(
     layer.dataset.enterMs = String(Math.round(performance.now() - enterStarted));
     layer.dataset.detailBytes = String(dataset.bytes);
     if (layer.contains(document.activeElement) || document.activeElement === document.body) viewport.focus();
+    view.setMode(controller.getState().streetEntryMode);
     view.setPaused(controller.getState().sourcesOpen);
   }
 
@@ -351,26 +358,29 @@ export function mountStreetViewHost(
   };
 
   // One same-document entry per visit. Never put coordinates or a pose in history.
-  const isWalkEntry = () => window.history.state?.exploreGuam === 'walk';
+  const isStreetEntry = () => {
+    const mode = window.history.state?.exploreGuam;
+    return mode === 'walk' || mode === 'fly';
+  };
   // Reload always starts at the island, even when the browser retained a walk entry.
-  if (!controller.getState().streetView && isWalkEntry()) window.history.replaceState(null, '');
-  const pushWalkEntry = () => window.history.pushState({ exploreGuam: 'walk' }, '');
+  if (!controller.getState().streetView && isStreetEntry()) window.history.replaceState(null, '');
+  const pushStreetEntry = () => window.history.pushState({ exploreGuam: controller.getState().streetEntryMode }, '');
   let returningToIsland = false;
   const onHistoryChange = () => {
     const state = controller.getState();
     if (returningToIsland) {
       returningToIsland = false;
       // A newer Walk can open before the browser finishes the previous exit.
-      if (state.streetView && !isWalkEntry()) pushWalkEntry();
+      if (state.streetView && !isStreetEntry()) pushStreetEntry();
       return;
     }
-    if (isWalkEntry() === state.streetView) return;
+    if (isStreetEntry() === state.streetView) return;
     if (state.sourcesOpen) controller.closeSources();
-    if (!isWalkEntry()) {
+    if (!isStreetEntry()) {
       goIsland();
     } else if (state.dataset && state.graphicsStatus === 'webgl2') {
       controller.selectTarget(state.dataset.pilotTarget.id);
-      controller.enterStreetView();
+      controller.enterStreetView(window.history.state.exploreGuam);
     }
   };
   window.addEventListener('popstate', onHistoryChange);
@@ -378,12 +388,12 @@ export function mountStreetViewHost(
   const onMapState = (state: MapSessionState) => {
     if (state.streetView && !wasStreetView) {
       wasStreetView = true;
-      if (!returningToIsland && !isWalkEntry()) pushWalkEntry();
+      if (!returningToIsland && !isStreetEntry()) pushStreetEntry();
       open();
     } else if (!state.streetView && wasStreetView) {
       wasStreetView = false;
       // Island and Escape consume the same entry as browser Back.
-      if (!returningToIsland && isWalkEntry()) {
+      if (!returningToIsland && isStreetEntry()) {
         returningToIsland = true;
         window.history.back();
       }
@@ -407,12 +417,14 @@ export function mountStreetViewHost(
     wasSourcesOpen = state.sourcesOpen;
   };
 
-  walkBtn.addEventListener('click', () => {
-    view?.setMode('walk');
-  });
-  flyBtn.addEventListener('click', () => {
-    view?.setMode('fly');
-  });
+  for (const [button, mode] of [[walkBtn, 'walk'], [flyBtn, 'fly']] as const) {
+    button.addEventListener('click', (event) => {
+      if (!view || button.getAttribute('aria-disabled') === 'true') return;
+      view.setMode(mode);
+      // After a pointer selection Space should climb. Keyboard users keep button focus.
+      if (event.detail > 0) viewport.focus({ preventScroll: true });
+    });
+  }
   resetBtn.addEventListener('click', () => {
     view?.reset();
   });

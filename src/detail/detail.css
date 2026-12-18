@@ -7,6 +7,15 @@
   gap: var(--space-2);
 }
 
+.walk-entry--modes {
+  flex-direction: row;
+  gap: var(--space-2);
+}
+
+.walk-entry--modes .control-btn {
+  padding-inline: clamp(8px, 3vw, 14px);
+}
+
 .walk-entry-btn {
   align-self: flex-start;
 }
@@ -154,8 +163,8 @@
   position: absolute;
   top: calc(max(var(--space-4), env(safe-area-inset-top, 16px)) + 72px);
   left: max(var(--space-4), env(safe-area-inset-left, 16px));
-  width: 44px;
-  height: 44px;
+  width: 52px;
+  height: 52px;
   display: grid;
   place-items: center;
   z-index: 2;
@@ -468,7 +477,7 @@
   }
 
   .street-notice {
-    top: calc(max(var(--space-4), env(safe-area-inset-top, 16px)) + 156px);
+    top: calc(max(var(--space-4), env(safe-area-inset-top, 16px)) + 164px);
     width: calc(100% - 24px);
     left: 50%;
   }

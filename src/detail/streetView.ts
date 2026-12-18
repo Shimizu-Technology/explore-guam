@@ -257,6 +257,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   };
 
   const needle = hud.compass.querySelector<SVGGElement>('.street-compass-needle');
+  const northLabel = needle?.querySelector('text');
   let wasMoving = false;
   const syncHud = (moving: boolean, now: number) => {
     const { pose } = cameraFrame(now);
@@ -270,6 +271,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       : baseLabel;
     if (hud.location.textContent !== label) hud.location.textContent = label;
     needle?.setAttribute('transform', `rotate(${(-pose.heading).toFixed(1)} 20 20)`);
+    northLabel?.setAttribute('transform', `rotate(${pose.heading.toFixed(1)} 20 8)`);
     const facing = `Facing ${compassWord(pose.heading)}, ${Math.round(pose.heading)} degrees from north`;
     if (hud.compass.getAttribute('aria-label') !== facing) hud.compass.setAttribute('aria-label', facing);
     const transKey = transition?.kind ?? '';
@@ -368,6 +370,16 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     dirty = true;
   };
 
+  const finishTransition = () => {
+    if (!transition) return;
+    const { landing } = transition;
+    transition = null;
+    if (landing) applyLanding(landing);
+    hud.flyBtn.removeAttribute('aria-disabled');
+    hud.layer.dataset.transition = '';
+    dirty = true;
+  };
+
   const frameLoop = (now: number) => {
     if (disposed) return;
     raf = requestAnimationFrame(frameLoop);
@@ -379,13 +391,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
         moving = true;
         dirty = true;
         if (now - transition.startedAt >= transition.durationMs) {
-          const finished = transition;
-          transition = null;
-          if (finished.kind === 'to-walk' && finished.landing) {
-            applyLanding(finished.landing);
-            hud.flyBtn.removeAttribute('aria-disabled');
-          }
-          hud.layer.dataset.transition = '';
+          finishTransition();
           moving = false;
         }
       } else {
@@ -597,7 +603,10 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     dismissNotice,
     setPaused(next: boolean) {
       paused = next;
-      if (next) stopAll();
+      if (next) {
+        stopAll();
+        finishTransition();
+      }
     },
     dispose() {
       if (disposed) return;

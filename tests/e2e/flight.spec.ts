@@ -127,6 +127,87 @@ async function dragLook(page: Page, testInfo: TestInfo, dx: number, dy: number):
 }
 
 test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
+  test('flies directly from the area card, turns twice and restores the chosen entry on Forward', async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    const blocked = await enforceLocalOnly(page);
+    await page.goto('/');
+    await activate(page.getByTestId('select-barrigada-btn'), testInfo);
+    const fly = page.getByTestId('fly-btn');
+    for (const action of [page.getByTestId('walk-btn'), fly]) {
+      await expect(action).toBeInViewport({ ratio: 1 });
+      const box = (await action.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    await expect(page.getByTestId('island-3d-viewport')).toHaveAttribute('data-distance', isTouch(testInfo) ? '16500' : '12500');
+    await captureP104(page, testInfo, 'choose-mode');
+    await activate(fly, testInfo);
+    await waitReady(page);
+    const start = await waitModeSettled(page, 'fly');
+    expect(start.agl).toBeGreaterThanOrEqual(17);
+    await expect(page.getByTestId('target-detail-card')).toHaveCount(0);
+    await expect(page.getByTestId('walk-btn')).toHaveCount(0);
+    await expect(page.locator('.atlas-topbar')).toHaveJSProperty('inert', true);
+    const compass = page.getByTestId('street-compass');
+    await expect(compass).toHaveAttribute('aria-label', /Facing east/);
+    await expect(compass.locator('svg')).toHaveCSS('width', '52px');
+    const turn = page.locator('.pad-btn[data-move="turn-right"]');
+    const box = await turn.boundingBox();
+    const { x, y } = await centre(turn);
+    for (let i = 0; i < 2; i++) {
+      const before = await flightPose(page);
+      if (isTouch(testInfo)) await page.touchscreen.tap(x, y);
+      else await page.mouse.click(x, y);
+      await expect.poll(async () => (await flightPose(page)).heading).toBeGreaterThan(before.heading);
+      expect(await turn.boundingBox()).toEqual(box);
+    }
+    await page.goBack();
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
+    await page.goForward();
+    await waitReady(page);
+    await waitModeSettled(page, 'fly');
+    await page.reload();
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
+    expect(await page.evaluate(() => history.state?.exploreGuam)).toBeUndefined();
+    expect(blocked).toEqual([]);
+  });
+
+  test('accepts Space after a pointer takeoff and finishes switching behind Sources', async ({ page }, testInfo) => {
+    const blocked = await enforceLocalOnly(page);
+    await page.goto('/');
+    const street = await enterStreetView(page, testInfo);
+    await waitReady(page);
+    const viewport = page.getByTestId('street-viewport');
+    const fly = page.getByTestId('street-fly-btn');
+    await activate(fly, testInfo, false);
+    const lifted = await waitModeSettled(page, 'fly');
+    await page.keyboard.down('Space');
+    try {
+      await expect.poll(async () => (await flightPose(page)).altitude, { timeout: 3000 }).toBeGreaterThan(lifted.altitude + 1);
+    } finally {
+      await page.keyboard.up('Space');
+    }
+    await expect(viewport).toBeFocused();
+    await activate(page.getByTestId('street-walk-btn'), testInfo, false);
+    await expect(viewport).toBeFocused();
+    await waitModeSettled(page, 'walk');
+    // Space on a focused button must continue to activate that button.
+    await fly.focus();
+    await page.keyboard.press('Space');
+    await expect(fly).toBeFocused();
+    await waitModeSettled(page, 'fly');
+    await street.evaluate((el) => {
+      el.querySelector<HTMLButtonElement>('[data-testid="street-walk-btn"]')!.click();
+      el.querySelector<HTMLButtonElement>('[data-testid="street-sources-btn"]')!.click();
+    });
+    await expect(page.getByTestId('sources-dialog')).toBeVisible();
+    await expect(street).toHaveAttribute('data-transition', '', { timeout: 1500 });
+    await expect(page.getByTestId('street-canvas')).toHaveCSS('opacity', '1');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('street-sources-btn')).toBeFocused();
+    expect((await flightPose(page)).agl).toBeCloseTo(1.6, 1);
+    expect(blocked).toEqual([]);
+  });
+
   test('switches to Fly in one tap, climbs to ceiling and descends, hits west edge and returns', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     const blocked = await enforceLocalOnly(page);
@@ -238,12 +319,17 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
         observer.disconnect();
         street.querySelector<HTMLButtonElement>('[data-testid="street-fly-btn"]')!.click();
         street.dataset.fadeInterrupted = street.dataset.transition;
+        street.querySelector<HTMLButtonElement>('[data-testid="street-sources-btn"]')!.click();
       });
       observer.observe(canvas, { attributes: true, attributeFilter: ['style'] });
     });
     await activate(page.getByTestId('street-walk-btn'), testInfo);
     await expect(page.getByTestId('street-view')).toHaveAttribute('data-fade-interrupted', 'to-walk');
+    await expect(page.getByTestId('sources-dialog')).toBeVisible();
+    await expect(page.getByTestId('street-canvas')).toHaveCSS('opacity', '1');
     const landed = await waitModeSettled(page, 'walk');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('sources-dialog')).toBeHidden();
     await expect(page.getByTestId('street-mode')).toHaveText('Walking');
     expect(landed.heading).toBeCloseTo(overRoof.heading, 0);
     expect(landed.heading).toBeCloseTo(aimed.heading, 0);
@@ -269,7 +355,7 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     expect(atStart.heading).toBeCloseTo(START.heading, 1);
     await expect(notice).toBeHidden();
 
-    // Near-edge landing: fly west to the edge, shift north off-road, then land safely inside bounds.
+    // Near-edge landing: fly west to the edge, then land safely inside bounds.
     await activate(page.getByTestId('street-fly-btn'), testInfo);
     await waitModeSettled(page, 'fly');
     await activate(page.locator('.pad-btn[data-move="turn-around"]'), testInfo, false);
@@ -444,7 +530,7 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await activate(page.getByTestId('street-fly-btn'), testInfo);
     await waitModeSettled(page, 'fly');
 
-    // Measure frame times during 3 seconds of flying forward and turning.
+    // Measure frame times during 3 seconds of turning in place in Fly mode.
     let touch: Touch | null = null;
     if (isTouch(testInfo)) {
       touch = await Touch.on(page);
