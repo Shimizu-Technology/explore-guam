@@ -110,6 +110,7 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(detailCard).toBeVisible();
     await expect(svg).toHaveCount(1);
     await expect(svg).toHaveAttribute('data-view', 'detail');
+    await expect(svg).toHaveAccessibleName('Barrigada Heights and the surrounding coast of Guam');
     const zoomed = await page.getByTestId('guam-shoreline-layer').boundingBox();
     expect(zoomed!.width).toBeGreaterThan(fullIsland!.width);
     if (testInfo.project.name === 'mobile-touch') {
@@ -146,6 +147,7 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(detailCard).toBeHidden();
 
     await expect(svg).toHaveAttribute('data-view', 'island');
+    await expect(svg).toHaveAccessibleName(/Cocos Island/);
     expect(await page.getByTestId('guam-shoreline-layer').boundingBox()).toEqual(fullIsland);
     // Open Sources modal, verify notices/provenance/external link safety, close & return focus
     const sourcesBtn = page.getByTestId('sources-btn');
@@ -328,12 +330,15 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
       await route.continue();
     }, { times: 1 });
     await page.goto('/');
-    await page.getByTestId('cancel-load-btn').click();
+    await page.getByTestId('cancel-load-btn').focus();
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId('loading-state')).toBeHidden();
-    await expect(page.getByTestId('error-state')).toContainText('cancelled');
+    await expect(page.getByTestId('retry-load-btn')).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Loading cancelled' })).toBeVisible();
     release();
-    await page.getByTestId('retry-load-btn').click();
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId('guam-atlas-svg')).toHaveAttribute('data-view', 'island');
+    await expect(page.getByTestId('target-barrigada-heights')).toBeFocused();
   });
 
   test('respects prefers-reduced-motion without breaking rendering or controls', async ({ page }) => {

@@ -140,10 +140,10 @@ describe('MapSessionController shared selection & lifecycle', () => {
     const first = controller.loadIslandMap();
     controller.cancelInFlightLoad();
     expect(loadMap.mock.calls[0]?.[0].aborted).toBe(true);
-    expect(controller.getState()).toMatchObject({ loadStatus: 'error', dataset: null });
+    expect(controller.getState()).toMatchObject({ loadStatus: 'cancelled', dataset: null });
     pending.resolve(sampleDataset);
     await first;
-    expect(controller.getState().loadError).toMatch(/cancel/i);
+    expect(controller.getState()).toMatchObject({ loadStatus: 'cancelled', loadError: null });
     await controller.retryLoad();
     expect(controller.getState()).toMatchObject({ loadStatus: 'ready', activeView: 'island' });
   });

@@ -3,7 +3,7 @@ import { isValidGuamMapDataset } from '../geo/epsg8693';
 import { detectWebGL2Support, type WebGL2ProbeResult } from '../graphics/webgl2';
 
 export type ActiveViewId = 'island' | 'detail';
-export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
+export type LoadStatus = 'idle' | 'loading' | 'ready' | 'cancelled' | 'error';
 export type GraphicsStatus = 'checking' | 'webgl2' | 'fallback';
 
 export interface MapSessionState {
@@ -147,8 +147,8 @@ export class MapSessionController {
     this.activeAbortController.abort();
     this.activeAbortController = null;
     this.setState({
-      loadStatus: 'error',
-      loadError: 'Map loading cancelled.',
+      loadStatus: 'cancelled',
+      loadError: null,
       statusMessage: 'Map loading cancelled. Retry when ready.',
     });
   }

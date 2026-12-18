@@ -116,6 +116,8 @@ export function mountExploreGuamApp(
       return;
     }
 
+    // Transfer focus only when replacing the control the visitor was using.
+    const hadStageFocus = stageEl.contains(document.activeElement) && !state.sourcesOpen;
     lastRenderedLoadStatus = state.loadStatus;
     lastRenderedDatasetRef = state.dataset;
     lastRenderedView = state.activeView;
@@ -135,23 +137,28 @@ export function mountExploreGuamApp(
           </div>
         </div>
       `;
-      stageEl.querySelector('[data-testid="cancel-load-btn"]')!.addEventListener('click', () => {
+      const cancelBtn = stageEl.querySelector<HTMLButtonElement>('[data-testid="cancel-load-btn"]')!;
+      if (hadStageFocus) cancelBtn.focus();
+      cancelBtn.addEventListener('click', () => {
         controller.cancelInFlightLoad();
       });
       return;
     }
 
-    if (state.loadStatus === 'error' || !state.dataset) {
-      const detail = state.loadError ?? 'Unable to load the local Guam map data.';
+    const cancelled = state.loadStatus === 'cancelled';
+    if (cancelled || state.loadStatus === 'error' || !state.dataset) {
+      const detail = cancelled
+        ? 'You can load the map again when you’re ready.'
+        : `${state.loadError ?? 'We couldn’t open the Guam map.'} Try loading it again.`;
       stageEl.innerHTML = `
-        <div class="state-overlay" data-testid="error-state" role="alert">
+        <div class="state-overlay" data-testid="error-state" role="${cancelled ? 'status' : 'alert'}">
           <div class="state-card">
             <h2 class="state-card-heading">
-              ${iconAlert()}
-              <span>Map data unavailable</span>
+              ${cancelled ? '' : iconAlert()}
+              <span>${cancelled ? 'Loading cancelled' : 'Map data unavailable'}</span>
             </h2>
             <p class="state-card-text">
-              ${escapeHtml(detail)} Try loading it again.
+              ${escapeHtml(detail)}
             </p>
             <div class="state-card-actions">
               <button
@@ -175,6 +182,7 @@ export function mountExploreGuamApp(
         </div>
       `;
       const retryBtn = stageEl.querySelector<HTMLButtonElement>('[data-testid="retry-load-btn"]');
+      if (hadStageFocus || (cancelled && !state.sourcesOpen)) retryBtn?.focus();
       retryBtn?.addEventListener('click', () => {
         void controller.retryLoad();
       });
@@ -195,6 +203,7 @@ export function mountExploreGuamApp(
 
     const targetGroup = stageEl.querySelector<SVGGElement>('[data-testid="target-barrigada-heights"]');
     if (targetGroup) {
+      if (hadStageFocus) targetGroup.focus();
       const activateTarget = () => {
         controller.selectTarget(state.dataset!.pilotTarget.id);
         panelsEl.querySelector<HTMLButtonElement>('[data-testid="close-target-btn"]')?.focus();

@@ -109,7 +109,9 @@ export function renderGuamAtlasSvg(
     viewBox="0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}"
     preserveAspectRatio="xMidYMid meet"
     role="group"
-    aria-label="True-scale EPSG:8693 island atlas of Guam showing the shoreline, Cocos Island, and the Barrigada Heights pilot target"
+    aria-label="${isSelected
+      ? 'Barrigada Heights and the surrounding coast of Guam'
+      : 'Guam and Cocos Island with Barrigada Heights marked'}"
     data-testid="guam-atlas-svg"
     data-view="${view}"
     data-crs="${escapeHtml(dataset.crs)}"
