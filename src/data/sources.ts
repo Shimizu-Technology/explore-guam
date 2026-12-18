@@ -41,6 +41,20 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
       'Downsampled offline to a 150 m overview grid (268 × 337 samples, 0.1 m Int16 quantization, 15 m node window mean) at true 1:1 vertical scale with no exaggeration. Where the survey has gaps, the model shows water at an assumed depth. Coarse overview spacing smooths fine cliffs and predates post-2020 grading or coastal change. For street view, we resampled bare-earth tile 2020_260000e_1495000n bilinearly at 1 m spacing in the 500 m × 750 m sample (501 × 751 posts) and 10 m across the surrounding 1.5 km × 1.75 km (151 × 176 posts), storing heights to 1 cm. The walking camera sits 1.6 m above the ground. Outside the sample the 10 m backdrop is joined to the 1 m ground without a step. Beyond the backdrop the distant land is estimated: it eases from the last measured heights to their average and fades into the haze.',
   },
   {
+    id: 'noaa-point-cloud-2020',
+    linkLabel: 'NOAA 2020 lidar point cloud',
+    title: 'Barrigada Heights Corridor Roof Profiles (NOAA 2020 Lidar Point Cloud)',
+    status: 'active',
+    vintage: '2020 NOAA NGS Topobathy Lidar (flown Jan 23–24, 2020)',
+    agency: 'NOAA National Geodetic Survey / Office for Coastal Management',
+    license: 'Public Domain (U.S. Government Work)',
+    sourceUrl: 'https://www.fisheries.noaa.gov/inport/item/64811',
+    provenance:
+      'InPort 64811 classified point cloud tiles 20200123_264000e_1492000n.copc.laz (flown Jan 23–24, 2020) and 20200123_264000e_1492500n.copc.laz (flown Jan 24, 2020) in EPSG:8693 and GUVD04 vertical meters. Predates Typhoon Mawar (May 2023) and later construction or roof changes.',
+    edits:
+      'Used offline only within the 30 m flat-ended corridor along Lirio Avenue (33 whole USA Structures outlines). Point tiles were aligned to the DEM frame and registered to the mapped outlines by a single 1.5 m common horizontal shift. Of the 33 corridor outlines, 29 carry measured 2020 roof profiles (including pitched and multi-level forms) preserved identically at both graphics settings; 4 outlines obscured by canopy keep positive low-rise estimated heights rather than fitting to foliage. Four measured roofs remain more than 2 m horizontally offset from their mapped outlines after common registration. Wall finishes, windows and roof tones remain neutral and illustrative.',
+  },
+  {
     id: 'census-tigerweb-roads',
     linkLabel: 'Census TIGERweb roads',
     title: 'Barrigada Heights Road Network Reference',
@@ -63,13 +77,13 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     license: 'CC BY 4.0',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     sourceUrl: 'https://www.arcgis.com/home/item.html?id=0ec8512ad21e4bb987d7e848d14e7e24',
-    provenance: 'Of 180 local outlines, 174 use imagery from July 7, 2026 and six use imagery from November 10, 2018.',
-    edits: 'Street view keeps only the exterior outline of the 180 footprints that intersect the 500 m × 750 m sample, rounded to 0.1 m, oriented counterclockwise from the smallest coordinate, and discards every attribute. Edge buildings keep their full outlines. Each outline becomes an illustrative low-rise building sunk at least 0.6 m below the ground around it. Heights (one storey of 3.2 m, two storeys over 600 m², plus a 0.4 m parapet) are estimates. Roof forms are chosen by pattern, not observed: flat concrete roofs with parapets, or hipped and gabled roofs on rectangular and L-shaped outlines. Windows, window hoods, water tanks, solar panels, roof units and colours are generic and do not show any real home. Nothing rises above the estimated height; eaves reach at most 0.42 m past an outline, above 2.2 m. The static map omits buildings.',
+    provenance: 'Of 180 intersecting outlines (167 centres inside, 13 edge outlines kept whole), 174 use imagery from July 7, 2026 and six use imagery from November 10, 2018.',
+    edits: 'Street view keeps only the exterior outline of the 180 footprints that intersect the 500 m × 750 m sample, rounded to 0.1 m, oriented counterclockwise from the smallest coordinate, and discards every attribute. Edge buildings keep their full outlines and sink at least 0.6 m below drawn ground. Inside the 30 m Lirio Avenue corridor (33 outlines), 29 roofs use measured 2020 NOAA lidar profiles and 4 canopy-obscured outlines keep positive low-rise estimated heights (3.2 m per storey plus 0.4 m parapet), all with neutral finishes and no invented roof fittings. Outside the corridor (147 outlines), heights, flat/hipped/gabled roof forms, colours, window hoods and roof fittings remain illustrative and do not show any real home. The static map omits buildings.',
   },
 ];
 
 export const MODELED_FEATURES_NOTICE =
-  'The island and street views use NOAA ground elevations at true vertical scale. The blue bands around the coast are decorative. They do not show depth. Sky, light, ocean shading and land colors are illustrative. In Barrigada Heights, the roads and building outlines come from mapped data. Road widths, lane markings, surface colors, roofs, and building heights are estimates. Trees, shrubs, windows and roof fittings are illustrative and placed by a fixed pattern: they are not mapped trees, and they do not show any real home. Planting stays clear of streets and junctions. The sun and its shadows are a fixed morning scene.';
+  'The island and street views use 2020 NOAA ground elevations (InPort 64812) at true vertical scale. The blue bands around the coast are decorative and do not show depth. Sky, light, ocean shading and land colors are illustrative. In Barrigada Heights, roads and all 180 building outlines come from mapped data. Inside the 30 m Lirio Avenue corridor (33 outlines), 29 roofs use measured 2020 NOAA lidar profiles (InPort 64811) while 4 canopy-obscured outlines keep positive low-rise estimates with neutral finishes and no invented roof equipment; outside the corridor (147 outlines), building heights, roofs, colors and fittings remain illustrative. All wall finishes, generic windows, road widths, lane markings, trees and shrubs are illustrative and do not show any real home. The 2020 lidar predates Typhoon Mawar (May 2023) and later changes.';
 
 export const DISCLAIMERS: readonly string[] = [
   'Not for navigation: never use this map or future 3D views for maritime, aviation, emergency, or land navigation.',

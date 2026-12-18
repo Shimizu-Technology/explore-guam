@@ -15,7 +15,7 @@ Heights are GUVD04 (Geoid12B) metres from the NOAA DEM.
 Only the Python 3.10+ standard library is used. Raw inputs are never committed.
 
 Usage:
-  python3 scripts/prepare-barrigada-detail.py DEM.tif roads6.json roads8.json structures.json
+  python3 scripts/prepare-barrigada-detail.py DEM.tif roads6.json roads8.json structures.json [survey-surfaces.json]
 """
 
 from __future__ import annotations
@@ -497,6 +497,164 @@ def prepare_buildings(structures: dict, dem: GeoTiff, roads):
     return buildings, min_clearance
 
 
+def _rle_decode(pairs: list[int], expected: int) -> list[int]:
+    if len(pairs) % 2 != 0:
+        raise ValueError("Malformed RLE label list: odd length")
+    out: list[int] = []
+    for i in range(0, len(pairs), 2):
+        label, run = pairs[i], pairs[i + 1]
+        if not isinstance(label, int) or not isinstance(run, int) or run <= 0:
+            raise ValueError("Malformed RLE label pair")
+        out.extend([label] * run)
+    if len(out) != expected:
+        raise ValueError(f"Decoded {len(out)} labels, expected {expected}")
+    return out
+
+
+def _measured_roof_bounds(ring: list[list[float]], origin: list[float], facets: list[list[float]], grid: dict) -> tuple[float, float]:
+    """Exact min and max height of a piecewise-planar measured roof over the footprint polygon."""
+    e0, n0, cell = float(grid["e0"]), float(grid["n0"]), float(grid["cell"])
+    cols, rows = int(grid["cols"]), int(grid["rows"])
+    labels = _rle_decode(grid["labels"], cols * rows)
+    ox, oy = float(origin[0]), float(origin[1])
+    ring_t = [(p[0], p[1]) for p in ring]
+    xs = [p[0] for p in ring_t]
+    ys = [p[1] for p in ring_t]
+    if min(xs) < e0 - 1e-9 or max(xs) > e0 + cols * cell + 1e-9 or min(ys) < n0 - 1e-9 or max(ys) > n0 + rows * cell + 1e-9:
+        raise ValueError("Measured roof grid does not cover the building outline")
+
+    def eval_cell(col: int, row: int, e: float, n: float) -> float:
+        k = labels[row * cols + col]
+        if not 0 <= k < len(facets):
+            raise ValueError(f"Facet label {k} out of range")
+        a, bf, c = facets[k]
+        return a * (e - ox) + bf * (n - oy) + c
+
+    zmin = math.inf
+    zmax = -math.inf
+
+    # 1. Cell corners inside ring
+    for row in range(rows):
+        y0, y1 = n0 + row * cell, n0 + (row + 1) * cell
+        if y1 < min(ys) or y0 > max(ys):
+            continue
+        for col in range(cols):
+            x0, x1 = e0 + col * cell, e0 + (col + 1) * cell
+            if x1 < min(xs) or x0 > max(xs):
+                continue
+            for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+                if point_in_ring((cx, cy), ring_t):
+                    z = eval_cell(col, row, cx, cy)
+                    zmin = min(zmin, z)
+                    zmax = max(zmax, z)
+
+    # 2. Ring vertices and edge-grid intersections (evaluated on inward side)
+    for i in range(len(ring_t)):
+        a = ring_t[i]
+        b = ring_t[(i + 1) % len(ring_t)]
+        de, dn = b[0] - a[0], b[1] - a[1]
+        seg_len = math.hypot(de, dn)
+        if seg_len < 1e-9:
+            continue
+        # Ring is CCW, so inward normal is (-dn/L, de/L)
+        in_e, in_n = -dn / seg_len, de / seg_len
+        ts = {0.0, 1.0}
+        if abs(de) > 1e-9:
+            c_lo = max(0, math.floor((min(a[0], b[0]) - e0) / cell))
+            c_hi = min(cols, math.ceil((max(a[0], b[0]) - e0) / cell))
+            for col in range(c_lo, c_hi + 1):
+                t = (e0 + col * cell - a[0]) / de
+                if 0.0 < t < 1.0:
+                    ts.add(t)
+        if abs(dn) > 1e-9:
+            r_lo = max(0, math.floor((min(a[1], b[1]) - n0) / cell))
+            r_hi = min(rows, math.ceil((max(a[1], b[1]) - n0) / cell))
+            for row in range(r_lo, r_hi + 1):
+                t = (n0 + row * cell - a[1]) / dn
+                if 0.0 < t < 1.0:
+                    ts.add(t)
+        st = sorted(ts)
+        for t0, t1 in zip(st, st[1:]):
+            tm = 0.5 * (t0 + t1)
+            em = a[0] + de * tm + in_e * 1e-5
+            nm = a[1] + dn * tm + in_n * 1e-5
+            col = max(0, min(cols - 1, math.floor((em - e0) / cell)))
+            row = max(0, min(rows - 1, math.floor((nm - n0) / cell)))
+            for t in (t0, t1):
+                z = eval_cell(col, row, a[0] + de * t, a[1] + dn * t)
+                zmin = min(zmin, z)
+                zmax = max(zmax, z)
+
+    if not math.isfinite(zmin) or not math.isfinite(zmax):
+        raise ValueError("Measured roof produced no valid heights")
+    return zmin, zmax
+
+
+def attach_survey_roofs(buildings: list[dict], survey_path: pathlib.Path) -> dict:
+    """Join p1.09 corridor roof surfaces by canonical ring, keeping estimates unchanged."""
+    survey = json.loads(survey_path.read_text())
+    if survey.get("schemaVersion") != 1 or survey.get("crs") != "EPSG:8693":
+        raise ValueError("Incompatible survey surfaces schema or CRS")
+    roofs = survey.get("roofs")
+    if not isinstance(roofs, list) or not roofs:
+        raise ValueError("Survey surfaces missing roofs list")
+
+    by_ring: dict[tuple[tuple[float, float], ...], dict] = {}
+    for b in buildings:
+        rk = tuple((p[0], p[1]) for p in b["ring"])
+        if rk in by_ring:
+            raise ValueError(f"Duplicate building canonical ring at {rk[0]}")
+        by_ring[rk] = b
+
+    seen_survey: set[tuple[tuple[float, float], ...]] = set()
+    measured_count = 0
+    estimated_count = 0
+    for r in roofs:
+        rk = tuple(canonical_ring(r["ring"]))
+        if rk in seen_survey:
+            raise ValueError(f"Duplicate survey roof canonical ring at {rk[0]}")
+        seen_survey.add(rk)
+        if rk not in by_ring:
+            raise ValueError(f"Survey roof ring has no match in detail buildings at {rk[0]}")
+        b = by_ring[rk]
+        status = r.get("status")
+        if status == "measured":
+            origin = r["origin"]
+            facets = r["facets"]
+            grid = r["grid"]
+            pitched = bool(r.get("pitched", False))
+            zmin, zmax = _measured_roof_bounds(b["ring"], origin, facets, grid)
+            if zmin <= b["base"] + 1.0:
+                raise ValueError(f"Measured roof {b['id']} height {zmin:.2f} m too close to base {b['base']:.2f} m")
+            b["top"] = math.ceil(zmax * 100) / 100
+            b["roof"] = {
+                "status": "measured",
+                "origin": origin,
+                "facets": facets,
+                "grid": grid,
+                "pitched": pitched,
+            }
+            measured_count += 1
+        elif status == "estimate":
+            est_top = float(r["estimatedTop"])
+            if abs(est_top - b["top"]) > 0.01:
+                raise ValueError(f"Estimated roof {b['id']} top {est_top} differs from map top {b['top']}")
+            b["roof"] = {
+                "status": "estimate",
+                "reason": str(r.get("reason", "insufficient roof returns")),
+            }
+            estimated_count += 1
+        else:
+            raise ValueError(f"Unknown survey roof status: {status!r}")
+
+    return {
+        "total": len(roofs),
+        "measured": measured_count,
+        "estimated": estimated_count,
+        "surveySurfacesSha256": sha256(survey_path),
+    }
+
+
 # --------------------------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------------------------
@@ -516,10 +674,12 @@ def sha256(path: pathlib.Path) -> str:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 5:
+    if len(argv) not in (5, 6):
         print(__doc__)
         return 2
-    dem_path, r6_path, r8_path, st_path = (pathlib.Path(a) for a in argv[1:])
+    dem_path, r6_path, r8_path, st_path = (pathlib.Path(a) for a in argv[1:5])
+    default_survey = pathlib.Path(__file__).resolve().parent.parent / "evidence" / "p1-09" / "survey-surfaces.json"
+    survey_path = pathlib.Path(argv[5]) if len(argv) == 6 else default_survey
     dem = GeoTiff(dem_path)
     layer6 = json.loads(r6_path.read_text())
     layer8 = json.loads(r8_path.read_text())
@@ -544,6 +704,7 @@ def main(argv: list[str]) -> int:
 
     roads, raw_count, dupes, snapped = prepare_roads(layer6, layer8)
     buildings, clearance = prepare_buildings(structures, dem, roads)
+    corridor_summary = attach_survey_roofs(buildings, survey_path)
     for road in roads:
         gap = clearance[road["id"]]
         road["minBuildingClearance"] = round(gap, 2)
@@ -604,6 +765,7 @@ def main(argv: list[str]) -> int:
             "duplicateAliasPathsRemoved": dupes,
             "endpointsSnapped": snapped,
             "buildingsWithCentreInside": sum(1 for b in buildings if b["centreInside"]),
+            "corridorRoofs": corridor_summary,
         },
     }
 

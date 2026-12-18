@@ -4,7 +4,7 @@ The street view loads two local files on demand when a visitor chooses **Walk N 
 
 | File | Bytes | Contents |
 | --- | ---: | --- |
-| `public/data/barrigada-detail.json` | 53,005 | Roads, canonical building solids, junction checks, start pose, input checksums |
+| `public/data/barrigada-detail.json` | 71,679 | Roads, canonical building solids, 29 measured Lirio corridor roofs + 4 corridor estimates, junction checks, start pose, input checksums |
 | `public/data/barrigada-ground.bin` | 805,654 | Ground heights, Uint16 little-endian centimetres above 73 m, rows south to north |
 | `dist/assets/streetView-*.js` | 51,570 on disk | Street renderer, procedural streetscape and controls, loaded with the data |
 

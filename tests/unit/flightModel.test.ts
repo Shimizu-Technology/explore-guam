@@ -127,8 +127,28 @@ describe('FlightModel bounds, ceiling and clearances', () => {
 
     // Below roof height: horizontal movement cannot enter the building ring.
     const lowAlt = Math.max(flight.groundAt(ce, cn) + 1, target.top - 1);
+    expect(lowAlt).toBeLessThan(target.top);
     expect(flight.isHorizontallyClear(ce, cn, lowAlt)).toBe(false);
     expect(pointInRing(ce, cn, target.ring)).toBe(true);
+  });
+
+  it('enforces 3 m overhead roof clearance over every measured corridor roof in horizontal flight and descent', () => {
+    const flight = new FlightModel(data);
+    const measured = data.manifest.buildings.filter((b) => b.roof?.status === 'measured');
+    expect(measured).toHaveLength(29);
+    for (const b of measured) {
+      const ce = b.ring.reduce((s, p) => s + p[0], 0) / b.ring.length;
+      const cn = b.ring.reduce((s, p) => s + p[1], 0) / b.ring.length;
+      const floor = flight.minAltitudeAt(ce, cn);
+      expect(floor.minAlt).toBeGreaterThanOrEqual(b.top + FLIGHT_ROOF_CLEARANCE_M - 1e-6);
+      expect(flight.isHorizontallyClear(ce, cn, b.top + FLIGHT_ROOF_CLEARANCE_M - 0.1)).toBe(false);
+      // Descent directly over the measured roof stops at least 3 m above its peak.
+      expect(flight.setPose(ce, cn, b.top + 15, 180, -30)).toBe(true);
+      for (let i = 0; i < 30; i += 1) {
+        flight.step({ ...idleFlightInput(), ascend: -1 }, 0.2);
+      }
+      expect(flight.getPose().alt).toBeGreaterThanOrEqual(b.top + FLIGHT_ROOF_CLEARANCE_M - 1e-4);
+    }
   });
 
   it('crosses a road edge at minimum height without a sudden climb', () => {

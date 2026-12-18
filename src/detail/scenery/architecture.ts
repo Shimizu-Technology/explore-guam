@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, ShapeUtils, Vector2 } from 'three';
-import type { DetailBuilding, EN } from '../types';
+import type { DetailBuilding, EN, MeasuredRoof } from '../types';
 import { epsg8693ToLocal, type LocalOrigin } from '../../graphics/threeRenderer';
 import { distanceToPath, distanceToSegment, pointInRing } from '../walkModel';
 import { hash } from './random';
@@ -33,6 +33,10 @@ const DECK_BELOW_TOP_M = 0.9;
 const WALLS = ['#efe3c8', '#f2d8b8', '#e9c9a6', '#dfe6d8', '#f0e9de', '#e8cfc2', '#d8e3e6', '#f3e2a9', '#e6d3b3'];
 const FLAT_ROOFS = ['#d6d3ca', '#e9e7e1', '#c9c5ba', '#dcd8cd'];
 const PITCHED_ROOFS = ['#a4553f', '#6f8d7a', '#7c8a96', '#8b5a44', '#b0684c', '#5f7f8f'];
+/** Neutral illustrative finishes for corridor structures (no randomized colours or invented fittings). */
+const CORRIDOR_WALL = '#e6dfd3';
+const CORRIDOR_FLAT_ROOF = '#cbc6bb';
+const CORRIDOR_PITCHED_ROOF = '#9b968c';
 const PLINTH = new Color('#9d988c');
 const GLASS = new Color('#2f3d45');
 const FRAME = new Color('#f4f1ea');
@@ -52,7 +56,7 @@ export interface RoofRect {
   readonly b: number;
 }
 
-export type RoofKind = 'flat' | 'hip' | 'gable';
+export type RoofKind = 'flat' | 'hip' | 'gable' | 'measured';
 
 export interface BuildingPlan {
   readonly kind: RoofKind;
@@ -153,9 +157,33 @@ function fitsRing(rects: RoofRect[], ring: readonly EN[]): RoofRect[] {
   return rects;
 }
 
-/** Chooses the illustrative form of a building from its footprint and estimated top. */
+/** Chooses the architectural form of a building from its measured roof or illustrative fallback. */
 export function planBuilding(b: DetailBuilding, index: number): BuildingPlan {
   const floor = b.top - b.storeys * STOREY_M - PARAPET_M;
+  if (b.roof?.status === 'measured') {
+    return {
+      kind: 'measured',
+      floor,
+      wallTop: b.top,
+      roofTop: b.top,
+      rects: [],
+      wall: CORRIDOR_WALL,
+      roof: b.roof.pitched ? CORRIDOR_PITCHED_ROOF : CORRIDOR_FLAT_ROOF,
+      fitting: 'none',
+    };
+  }
+  if (b.roof?.status === 'estimate') {
+    return {
+      kind: 'flat',
+      floor,
+      wallTop: b.top,
+      roofTop: b.top,
+      rects: [],
+      wall: CORRIDOR_WALL,
+      roof: CORRIDOR_FLAT_ROOF,
+      fitting: 'none',
+    };
+  }
   const wall = WALLS[Math.floor(hash(index * 3 + 7) * WALLS.length)]!;
   const rects = b.area < 600 ? roofRects(b.ring) : [];
   const pick = hash(index * 5 + 11);
@@ -295,6 +323,14 @@ export function buildingsGeometry(frame: LocalOrigin, buildings: readonly Detail
     const ring = b.ring;
     const ccw = signedArea(ring) > 0;
     const bottomAt = (e: number, n: number) => Math.min(b.base, opts.groundAt(e, n) - 0.6);
+
+    if (b.roof?.status === 'measured') {
+      measuredBuilding(out, L, b, bi, b.roof, wall, bottomAt, opts);
+      out.finishBuilding();
+      under.finishBuilding();
+      return;
+    }
+
     const plinthTop = plan.floor + 0.3;
 
     // Walls with a concrete plinth showing wherever the ground falls away.
@@ -323,6 +359,422 @@ export function buildingsGeometry(frame: LocalOrigin, buildings: readonly Detail
   return { buildings: out.geometry(), undersides: under.geometry() };
 }
 
+const PITCH_SLOPE_MIN = Math.tan((5 * Math.PI) / 180);
+
+function decodeLabels(labels: readonly number[], size: number): Uint8Array {
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (let i = 0; i < labels.length; i += 2) {
+    const label = labels[i]!;
+    const run = labels[i + 1]!;
+    out.fill(label, offset, offset + run);
+    offset += run;
+  }
+  return out;
+}
+
+/** Clips a convex 2D polygon against an axis-aligned rectangle [x0, x1] x [y0, y1]. */
+function clipConvexToRect(poly: readonly EN[], x0: number, x1: number, y0: number, y1: number): EN[] {
+  let pts: EN[] = [...poly];
+  const clipEdge = (inside: (p: EN) => boolean, intersect: (a: EN, b: EN) => EN): void => {
+    if (pts.length === 0) return;
+    const next: EN[] = [];
+    let prev = pts[pts.length - 1]!;
+    let prevIn = inside(prev);
+    for (const curr of pts) {
+      const currIn = inside(curr);
+      if (currIn) {
+        if (!prevIn) next.push(intersect(prev, curr));
+        next.push(curr);
+      } else if (prevIn) {
+        next.push(intersect(prev, curr));
+      }
+      prev = curr;
+      prevIn = currIn;
+    }
+    pts = next;
+  };
+  clipEdge((p) => p[0] >= x0, (a, b) => [x0, a[1] + ((b[1] - a[1]) * (x0 - a[0])) / (b[0] - a[0])]);
+  clipEdge((p) => p[0] <= x1, (a, b) => [x1, a[1] + ((b[1] - a[1]) * (x1 - a[0])) / (b[0] - a[0])]);
+  clipEdge((p) => p[1] >= y0, (a, b) => [a[0] + ((b[0] - a[0]) * (y0 - a[1])) / (b[1] - a[1]), y0]);
+  clipEdge((p) => p[1] <= y1, (a, b) => [a[0] + ((b[0] - a[0]) * (y1 - a[1])) / (b[1] - a[1]), y1]);
+  return pts;
+}
+
+/** Intervals of y in [yLo, yHi] along x = xLine that lie inside `ring`. */
+function clipVerticalSegmentToRing(xLine: number, yLo: number, yHi: number, ring: readonly EN[]): [number, number][] {
+  const ys: number[] = [];
+  for (let i = 0; i < ring.length; i += 1) {
+    const [ax, ay] = ring[i]!;
+    const [bx, by] = ring[(i + 1) % ring.length]!;
+    if ((ax <= xLine && bx > xLine) || (bx <= xLine && ax > xLine)) {
+      const t = (xLine - ax) / (bx - ax);
+      ys.push(ay + (by - ay) * t);
+    }
+  }
+  ys.sort((a, b) => a - b);
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < ys.length; i += 2) {
+    const lo = Math.max(yLo, ys[i]!);
+    const hi = Math.min(yHi, ys[i + 1]!);
+    if (hi - lo > 1e-4) out.push([lo, hi]);
+  }
+  return out;
+}
+
+/** Intervals of x in [xLo, xHi] along y = yLine that lie inside `ring`. */
+function clipHorizontalSegmentToRing(yLine: number, xLo: number, xHi: number, ring: readonly EN[]): [number, number][] {
+  const xs: number[] = [];
+  for (let i = 0; i < ring.length; i += 1) {
+    const [ax, ay] = ring[i]!;
+    const [bx, by] = ring[(i + 1) % ring.length]!;
+    if ((ay <= yLine && by > yLine) || (by <= yLine && ay > yLine)) {
+      const t = (yLine - ay) / (by - ay);
+      xs.push(ax + (bx - ax) * t);
+    }
+  }
+  xs.sort((a, b) => a - b);
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < xs.length; i += 2) {
+    const lo = Math.max(xLo, xs[i]!);
+    const hi = Math.min(xHi, xs[i + 1]!);
+    if (hi - lo > 1e-4) out.push([lo, hi]);
+  }
+  return out;
+}
+
+/** Emits a closed vertical riser wall between two facets along 2D segment (e0,n0)->(e1,n1). */
+function emitStepWall(
+  out: Builder,
+  L: (e: number, n: number, h: number) => V3,
+  e0: number,
+  n0: number,
+  e1: number,
+  n1: number,
+  z1a: number,
+  z1b: number,
+  z2a: number,
+  z2b: number,
+  normal1to2: V3,
+  color: Color,
+): void {
+  const da = z1a - z2a;
+  const db = z1b - z2b;
+  if (Math.abs(da) < 1e-4 && Math.abs(db) < 1e-4) return;
+  const normal2to1: V3 = [-normal1to2[0], 0, -normal1to2[2]];
+  if (da * db >= 0) {
+    const facing = da + db >= 0 ? normal1to2 : normal2to1;
+    const loA = Math.min(z1a, z2a);
+    const hiA = Math.max(z1a, z2a);
+    const loB = Math.min(z1b, z2b);
+    const hiB = Math.max(z1b, z2b);
+    out.quad(L(e0, n0, loA), L(e1, n1, loB), L(e1, n1, hiB), L(e0, n0, hiA), color, facing);
+    return;
+  }
+  // Planes cross along the segment: emit two closed triangles meeting at the crossing.
+  const t = da / (da - db);
+  const em = e0 + (e1 - e0) * t;
+  const nm = n0 + (n1 - n0) * t;
+  const zm = z1a + (z1b - z1a) * t;
+  const pm = L(em, nm, zm);
+  if (Math.abs(da) >= 1e-4) {
+    out.tri(L(e0, n0, Math.min(z1a, z2a)), pm, L(e0, n0, Math.max(z1a, z2a)), color, da > 0 ? normal1to2 : normal2to1);
+  }
+  if (Math.abs(db) >= 1e-4) {
+    out.tri(L(e1, n1, Math.min(z1b, z2b)), pm, L(e1, n1, Math.max(z1b, z2b)), color, db > 0 ? normal1to2 : normal2to1);
+  }
+}
+
+/**
+ * Watertight measured corridor building: outer walls follow the exact canonical
+ * outline up to the measured roof edge, multi-facet roofs triangulate each facet
+ * region clipped to the outline, and every height step between facets is closed.
+ * Identical roof profile in both full and lite graphics modes.
+ */
+function measuredBuilding(
+  out: Builder,
+  L: (e: number, n: number, h: number) => V3,
+  b: DetailBuilding,
+  bi: number,
+  measured: MeasuredRoof,
+  wall: Color,
+  bottomAt: (e: number, n: number) => number,
+  opts: ArchitectureOptions,
+): void {
+  const ring = b.ring;
+  const ccw = signedArea(ring) > 0;
+  const [ox, oy] = measured.origin;
+  const { facets, grid } = measured;
+  const { e0, n0, cell, cols, rows } = grid;
+  const labels = decodeLabels(grid.labels, cols * rows);
+  const flatColor = new Color(CORRIDOR_FLAT_ROOF);
+  const pitchedColor = new Color(CORRIDOR_PITCHED_ROOF);
+  const facetColors = facets.map(([a, bf], k) => {
+    const base = Math.hypot(a, bf) >= PITCH_SLOPE_MIN ? pitchedColor : flatColor;
+    const shade = 0.95 + 0.05 * hash(bi * 17 + k * 7 + 3);
+    return base.clone().multiplyScalar(shade);
+  });
+  const evalFacet = (k: number, e: number, n: number): number => {
+    const [a, bf, c] = facets[k]!;
+    return Math.min(b.top, a * (e - ox) + bf * (n - oy) + c);
+  };
+  const stepWallColor = wall.clone().multiplyScalar(0.93);
+  const groundMax = Math.max(...ring.map(([e, n]) => opts.groundAt(e, n)));
+
+  // Collect perimeter wall sub-segments (split at grid crossings for multi-facet roofs)
+  // so every outer wall meets the roof edge with zero gaps.
+  interface WallSeg {
+    readonly ea: number;
+    readonly na: number;
+    readonly eb: number;
+    readonly nb: number;
+    readonly za: number;
+    readonly zb: number;
+    readonly oe: number;
+    readonly on: number;
+    readonly wi: number;
+  }
+  const wallSegs: WallSeg[] = [];
+  let minEdgeZ = Infinity;
+
+  for (let i = 0; i < ring.length; i += 1) {
+    const [ae, an] = ring[i]!;
+    const [be, bn] = ring[(i + 1) % ring.length]!;
+    const de = be - ae;
+    const dn = bn - an;
+    const len = Math.hypot(de, dn);
+    if (len < 1e-3) continue;
+    const oe = (ccw ? dn : -dn) / len;
+    const on = (ccw ? -de : de) / len;
+    if (facets.length === 1) {
+      const za = evalFacet(0, ae, an);
+      const zb = evalFacet(0, be, bn);
+      minEdgeZ = Math.min(minEdgeZ, za, zb);
+      wallSegs.push({ ea: ae, na: an, eb: be, nb: bn, za, zb, oe, on, wi: i });
+      continue;
+    }
+    const ts: number[] = [0, 1];
+    if (Math.abs(de) > 1e-9) {
+      const cLo = Math.max(0, Math.floor((Math.min(ae, be) - e0) / cell));
+      const cHi = Math.min(cols, Math.ceil((Math.max(ae, be) - e0) / cell));
+      for (let col = cLo; col <= cHi; col += 1) {
+        const t = (e0 + col * cell - ae) / de;
+        if (t > 1e-7 && t < 1 - 1e-7) ts.push(t);
+      }
+    }
+    if (Math.abs(dn) > 1e-9) {
+      const rLo = Math.max(0, Math.floor((Math.min(an, bn) - n0) / cell));
+      const rHi = Math.min(rows, Math.ceil((Math.max(an, bn) - n0) / cell));
+      for (let row = rLo; row <= rHi; row += 1) {
+        const t = (n0 + row * cell - an) / dn;
+        if (t > 1e-7 && t < 1 - 1e-7) ts.push(t);
+      }
+    }
+    ts.sort((a, bVal) => a - bVal);
+    // Deduplicate near-equal t values and merge consecutive sub-segments with the same facet.
+    const runs: { t0: number; t1: number; k: number }[] = [];
+    for (let s = 0; s + 1 < ts.length; s += 1) {
+      const t0 = ts[s]!;
+      const t1 = ts[s + 1]!;
+      if (t1 - t0 < 1e-6) continue;
+      const tm = 0.5 * (t0 + t1);
+      // Nudge slightly inward so edges lying on a grid line pick the interior cell.
+      const em = ae + de * tm - oe * 1e-5;
+      const nm = an + dn * tm - on * 1e-5;
+      const col = Math.max(0, Math.min(cols - 1, Math.floor((em - e0) / cell)));
+      const row = Math.max(0, Math.min(rows - 1, Math.floor((nm - n0) / cell)));
+      const k = labels[row * cols + col]!;
+      const prev = runs[runs.length - 1];
+      if (prev && prev.k === k) prev.t1 = t1;
+      else runs.push({ t0, t1, k });
+    }
+    for (const run of runs) {
+      const ea = ae + de * run.t0;
+      const na = an + dn * run.t0;
+      const eb = ae + de * run.t1;
+      const nb = an + dn * run.t1;
+      const za = evalFacet(run.k, ea, na);
+      const zb = evalFacet(run.k, eb, nb);
+      minEdgeZ = Math.min(minEdgeZ, za, zb);
+      wallSegs.push({ ea, na, eb, nb, za, zb, oe, on, wi: i });
+    }
+  }
+
+  const floor = Math.min(groundMax, minEdgeZ - 2.3);
+  const plinthTop = Math.min(floor + 0.3, minEdgeZ - 0.4);
+  const wallColor = new Color();
+  const frameColor = FRAME.clone().lerp(wall, 0.3);
+
+  for (const seg of wallSegs) {
+    const out3: V3 = [seg.oe, 0, -seg.on];
+    const b0 = bottomAt(seg.ea, seg.na);
+    const b1 = bottomAt(seg.eb, seg.nb);
+    const p0 = Math.max(b0 + 0.05, Math.min(plinthTop, seg.za - 0.05));
+    const p1 = Math.max(b1 + 0.05, Math.min(plinthTop, seg.zb - 0.05));
+    out.quad(L(seg.ea, seg.na, b0), L(seg.eb, seg.nb, b1), L(seg.eb, seg.nb, p1), L(seg.ea, seg.na, p0), PLINTH, out3);
+    const shade = 0.96 + 0.04 * hash(bi * 31 + seg.wi);
+    wallColor.copy(wall).multiplyScalar(shade);
+    out.quad(L(seg.ea, seg.na, p0), L(seg.eb, seg.nb, p1), L(seg.eb, seg.nb, seg.zb), L(seg.ea, seg.na, seg.za), wallColor, out3);
+
+    // Subtle generic windows (no hoods or projections beyond 3 cm glass/frame) when wall height allows.
+    const len = Math.hypot(seg.eb - seg.ea, seg.nb - seg.na);
+    const minTop = Math.min(seg.za, seg.zb);
+    const sill = floor + 0.95;
+    const head = sill + 1.1;
+    if (len >= 2.8 && head <= minTop - 0.35) {
+      const te = (seg.eb - seg.ea) / len;
+      const tn = (seg.nb - seg.na) / len;
+      const count = Math.min(opts.lite ? 3 : 6, Math.max(1, Math.floor((len - 0.6) / 3.2)));
+      const width = 1.0 + hash(bi * 23 + seg.wi) * 0.4;
+      for (let k = 0; k < count; k += 1) {
+        if (hash(bi * 97 + seg.wi * 13 + k * 7) < 0.22) continue;
+        const centre = (len * (k + 0.5)) / count;
+        const half = Math.min(width / 2, len / count / 2 - 0.35);
+        if (half < 0.35) continue;
+        const ea = seg.ea + te * (centre - half);
+        const na = seg.na + tn * (centre - half);
+        const eb = seg.ea + te * (centre + half);
+        const nb = seg.na + tn * (centre + half);
+        if (Math.max(opts.groundAt(ea, na), opts.groundAt(eb, nb)) > sill - 0.25) continue;
+        const at = (e: number, n: number, h: number, off: number) => L(e + seg.oe * off, n + seg.on * off, h);
+        const f = 0.07;
+        out.quad(at(ea - te * f, na - tn * f, sill - f, 0.015), at(eb + te * f, nb + tn * f, sill - f, 0.015),
+          at(eb + te * f, nb + tn * f, head + f, 0.015), at(ea - te * f, na - tn * f, head + f, 0.015), frameColor, out3);
+        out.quad(at(ea, na, sill, 0.03), at(eb, nb, sill, 0.03), at(eb, nb, head, 0.03), at(ea, na, head, 0.03), GLASS, out3);
+      }
+    }
+  }
+
+  // Roof surface
+  const tris = triangulate(ring);
+  if (facets.length === 1) {
+    const roofCol = facetColors[0]!;
+    for (const [ia, ib, ic] of tris) {
+      const a = ring[ia!]!;
+      const cPt = ring[ib!]!;
+      const d = ring[ic!]!;
+      out.tri(
+        L(a[0], a[1], evalFacet(0, a[0], a[1])),
+        L(cPt[0], cPt[1], evalFacet(0, cPt[0], cPt[1])),
+        L(d[0], d[1], evalFacet(0, d[0], d[1])),
+        roofCol,
+        UP,
+      );
+    }
+    return;
+  }
+
+  // Precompute 2D bounding boxes for each footprint triangle.
+  const triBoxes = tris.map(([ia, ib, ic]) => {
+    const a = ring[ia!]!;
+    const cPt = ring[ib!]!;
+    const d = ring[ic!]!;
+    return {
+      pts: [a, cPt, d] as readonly EN[],
+      minE: Math.min(a[0], cPt[0], d[0]),
+      maxE: Math.max(a[0], cPt[0], d[0]),
+      minN: Math.min(a[1], cPt[1], d[1]),
+      maxN: Math.max(a[1], cPt[1], d[1]),
+    };
+  });
+
+  // 1. Emit roof triangles by clipping each footprint triangle against each horizontal facet run.
+  for (let row = 0; row < rows; row += 1) {
+    const y0 = n0 + row * cell;
+    const y1 = y0 + cell;
+    let col = 0;
+    while (col < cols) {
+      const k = labels[row * cols + col]!;
+      let end = col + 1;
+      while (end < cols && labels[row * cols + end] === k) end += 1;
+      const x0 = e0 + col * cell;
+      const x1 = e0 + end * cell;
+      const roofCol = facetColors[k]!;
+      for (const tb of triBoxes) {
+        if (tb.maxE <= x0 || tb.minE >= x1 || tb.maxN <= y0 || tb.minN >= y1) continue;
+        const clipped = clipConvexToRect(tb.pts, x0, x1, y0, y1);
+        if (clipped.length < 3) continue;
+        const p0 = clipped[0]!;
+        const v0 = L(p0[0], p0[1], evalFacet(k, p0[0], p0[1]));
+        for (let m = 1; m + 1 < clipped.length; m += 1) {
+          const p1 = clipped[m]!;
+          const p2 = clipped[m + 1]!;
+          const area2 = Math.abs((p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1]));
+          if (area2 < 1e-8) continue;
+          out.tri(
+            v0,
+            L(p1[0], p1[1], evalFacet(k, p1[0], p1[1])),
+            L(p2[0], p2[1], evalFacet(k, p2[0], p2[1])),
+            roofCol,
+            UP,
+          );
+        }
+      }
+      // 2a. Vertical internal step wall between k (left) and next facet (right).
+      if (end < cols) {
+        const kRight = labels[row * cols + end]!;
+        const xLine = e0 + end * cell;
+        for (const [ya, yb] of clipVerticalSegmentToRing(xLine, y0, y1, ring)) {
+          emitStepWall(
+            out,
+            L,
+            xLine,
+            ya,
+            xLine,
+            yb,
+            evalFacet(k, xLine, ya),
+            evalFacet(k, xLine, yb),
+            evalFacet(kRight, xLine, ya),
+            evalFacet(kRight, xLine, yb),
+            [1, 0, 0],
+            stepWallColor,
+          );
+        }
+      }
+      col = end;
+    }
+
+    // 2b. Horizontal internal step walls between row (south) and row + 1 (north).
+    if (row + 1 < rows) {
+      const yLine = n0 + (row + 1) * cell;
+      let cIdx = 0;
+      while (cIdx < cols) {
+        const kSouth = labels[row * cols + cIdx]!;
+        const kNorth = labels[(row + 1) * cols + cIdx]!;
+        if (kSouth === kNorth) {
+          cIdx += 1;
+          continue;
+        }
+        let cEnd = cIdx + 1;
+        while (cEnd < cols
+          && labels[row * cols + cEnd] === kSouth
+          && labels[(row + 1) * cols + cEnd] === kNorth) {
+          cEnd += 1;
+        }
+        const xLo = e0 + cIdx * cell;
+        const xHi = e0 + cEnd * cell;
+        for (const [xa, xb] of clipHorizontalSegmentToRing(yLine, xLo, xHi, ring)) {
+          emitStepWall(
+            out,
+            L,
+            xa,
+            yLine,
+            xb,
+            yLine,
+            evalFacet(kSouth, xa, yLine),
+            evalFacet(kSouth, xb, yLine),
+            evalFacet(kNorth, xa, yLine),
+            evalFacet(kNorth, xb, yLine),
+            [0, 0, -1],
+            stepWallColor,
+          );
+        }
+        cIdx = cEnd;
+      }
+    }
+  }
+}
+
 function windowsOnWall(
   out: Builder,
   under: Builder,
@@ -344,7 +796,7 @@ function windowsOnWall(
   const [oe, on] = outward;
   const out3: V3 = [oe, 0, -on];
   const count = Math.min(opts.lite ? 3 : 6, Math.max(1, Math.floor((len - 0.6) / 3)));
-  const hooded = plan.kind === 'flat' && hash(bi * 19 + 1) < 0.6;
+  const hooded = !b.roof && plan.kind === 'flat' && hash(bi * 19 + 1) < 0.6;
   const width = 1.0 + hash(bi * 23 + wi) * 0.5;
   const frameColor = FRAME.clone().lerp(wall, 0.3);
   for (let s = 0; s < b.storeys; s += 1) {

@@ -23,16 +23,45 @@ export interface DetailRoad {
   readonly path: readonly EN[];
 }
 
+export type RoofFacet = readonly [a: number, b: number, c: number];
+
+export interface MeasuredRoofGrid {
+  readonly e0: number;
+  readonly n0: number;
+  readonly cell: number;
+  readonly cols: number;
+  readonly rows: number;
+  /** Run-length encoded facet indices `[label, run, ...]`, west to east, south to north. */
+  readonly labels: readonly number[];
+}
+
+export interface MeasuredRoof {
+  readonly status: 'measured';
+  readonly origin: EN;
+  readonly facets: readonly RoofFacet[];
+  readonly grid: MeasuredRoofGrid;
+  readonly pitched: boolean;
+}
+
+export interface EstimatedCorridorRoof {
+  readonly status: 'estimate';
+  readonly reason: string;
+}
+
+export type CorridorRoof = MeasuredRoof | EstimatedCorridorRoof;
+
 export interface DetailBuilding {
   readonly id: string;
   readonly ring: readonly EN[];
   /** Bottom of the solid (below the lowest ground under the footprint). */
   readonly base: number;
-  /** Estimated roof height in GUVD04 metres. */
+  /** Highest roof height in GUVD04 metres (measured peak for corridor measured roofs, estimated top otherwise). */
   readonly top: number;
   readonly storeys: number;
   readonly area: number;
   readonly centreInside: boolean;
+  /** Present on the 33 whole outlines intersecting the 30 m Lirio survey corridor. */
+  readonly roof?: CorridorRoof;
 }
 
 export interface DetailJunction {
