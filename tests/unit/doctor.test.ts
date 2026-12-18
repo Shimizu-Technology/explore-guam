@@ -14,7 +14,7 @@ it('reports missing dependencies, outdated sources and damaged bundled data befo
     for (const file of ['doctor.mjs', 'check-build.mjs']) {
       copyFileSync(join('scripts', file), join(root, 'scripts', file));
     }
-    for (const file of ['index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'src/main.ts']) {
+    for (const file of ['index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json', 'src/main.ts']) {
       writeFileSync(join(root, file), '{}');
     }
     writeFileSync(join(root, 'public/data/guam-terrain.bin'), 'terrain');
@@ -28,10 +28,13 @@ it('reports missing dependencies, outdated sources and damaged bundled data befo
     copyFileSync(join(root, 'public/data/guam-terrain.bin'), join(root, 'dist/data/guam-terrain.bin'));
     expect(run().stdout).toContain('[PASS] Production build');
     const newer = new Date(Date.now() + 10_000);
-    utimesSync(join(root, 'src/main.ts'), newer, newer);
-    const stale = run();
-    expect(stale.status).toBe(1);
-    expect(stale.stdout).toContain('src/main.ts changed after the last build');
+    for (const input of ['src/main.ts', 'src', 'public', 'tsconfig.json']) {
+      utimesSync(join(root, input), newer, newer);
+      const stale = run();
+      expect(stale.status).toBe(1);
+      expect(stale.stdout).toContain(`${input} changed after the last build`);
+      utimesSync(join(root, input), 1, 1);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -209,9 +209,10 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await expect(page.getByTestId('sources-dialog')).toBeVisible();
     await expect(street).toHaveAttribute('data-transition', '', { timeout: 1500 });
     await expect(page.getByTestId('street-canvas')).toHaveCSS('opacity', '1');
+    const landed = await settledFlightPose(page, 'walk');
+    expect(landed.agl).toBeCloseTo(1.6, 1);
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('street-sources-btn')).toBeFocused();
-    expect((await flightPose(page)).agl).toBeCloseTo(1.6, 1);
     expect(blocked).toEqual([]);
   });
 

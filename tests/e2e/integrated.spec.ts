@@ -181,6 +181,10 @@ test.describe('p1.06 Integrated launch regressions', () => {
     const street = await enterStreetView(page, testInfo);
     await waitReady(page);
 
+    // Move away first so a Reset that only cancels takeoff cannot pass.
+    const walked = await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, p => p.e > START.e + 4, 20_000);
+    expect(walked.e).toBeGreaterThan(START.e + 4);
+
     // 1. Trigger Fly and prove data-transition === 'to-fly' is underway right when Reset fires.
     const resetInterruption = await page.evaluate(() => {
       const el = document.querySelector<HTMLElement>('[data-testid="street-view"]')!;
@@ -198,6 +202,7 @@ test.describe('p1.06 Integrated launch regressions', () => {
     expect(resetInterruption.transitionDuring).toBe('to-fly');
     expect(resetInterruption.transitionAfter).toBe('');
     expect(resetInterruption.modeAfter).toBe('walk');
+    await waitModeSettled(page, 'walk');
     const afterReset = await settled(page);
     expect(afterReset.e).toBeCloseTo(START.e, 1);
     expect(afterReset.n).toBeCloseTo(START.n, 1);
