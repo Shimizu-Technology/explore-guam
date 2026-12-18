@@ -207,7 +207,7 @@ body {
 .landmark-label {
   fill: rgba(247, 243, 232, 0.88);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: 17px;
   font-weight: 500;
   paint-order: stroke;
   stroke: rgba(9, 44, 63, 0.78);
@@ -219,7 +219,7 @@ body {
   fill: rgba(196, 233, 243, 0.82);
   font-style: italic;
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 17px;
 }
 
 /* Interactive Barrigada Heights pilot target */
@@ -297,14 +297,6 @@ body {
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 700;
-}
-
-.pilot-callout-sub {
-  fill: var(--ink-secondary);
-  font-family: var(--font-ui);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
 }
 
 .pilot-target-group:focus-visible .pilot-callout-bg {
@@ -493,12 +485,14 @@ body {
   align-items: flex-end;
   gap: var(--space-3);
   max-width: min(360px, calc(100vw - 32px));
+  max-height: calc(100% - 100px);
   z-index: 15;
   pointer-events: none;
 }
 
 .floating-card {
   pointer-events: auto;
+  overflow: auto;
   width: 100%;
   background: var(--parchment-elevated);
   border: 1px solid var(--parchment-border);
@@ -568,18 +562,25 @@ body {
   text-align: right;
 }
 
-.target-streets {
-  margin: var(--space-2) 0 0;
-  font-size: 0.8125rem;
-  line-height: 1.4;
-  color: var(--ink-secondary);
+.floating-card summary {
+  cursor: pointer;
+  min-height: 44px;
+  line-height: 44px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ocean-deep);
 }
 
-.fallback-actions {
-  margin-top: var(--space-3);
+.fallback-card {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fallback-card .control-btn {
+  flex-shrink: 0;
+  background: var(--accent-coral-hover);
 }
 
 /* Reserved single-line slot for repeat-tap feedback (UI-07 stability) */
@@ -618,10 +619,12 @@ body {
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
-  z-index: 20;
+  z-index: 5;
 }
 
 .state-card {
+  max-height: calc(100% - 120px);
+  overflow: auto;
   max-width: 420px;
   width: 100%;
   background: var(--parchment-elevated);
@@ -838,7 +841,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 36px;
+  min-height: 44px;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--ocean-deep);
@@ -875,8 +878,17 @@ body {
     white-space: nowrap;
   }
 
-  .atlas-subtitle-extra {
+  .landmark-label {
+    font-size: 25px;
+  }
+
+  .graticule-label {
     display: none;
+  }
+
+  .atlas-stage--fallback {
+    top: 64px;
+    height: calc(100% - 240px);
   }
 
   .control-btn {
@@ -897,6 +909,7 @@ body {
     right: 12px;
     bottom: max(72px, calc(env(safe-area-inset-bottom, 12px) + 60px));
     max-width: none;
+    max-height: calc(100% - 150px);
     align-items: stretch;
   }
 
@@ -914,6 +927,16 @@ body {
 
   .modal-content {
     padding: var(--space-4);
+  }
+}
+
+@media (max-width: 379px) {
+  .atlas-controls svg, .fallback-card svg {
+    display: none;
+  }
+
+  .control-btn {
+    padding: 0 8px;
   }
 }
 

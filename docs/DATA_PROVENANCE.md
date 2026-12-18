@@ -15,7 +15,18 @@ All coordinates in Explore Guam use a common **EPSG:8693** (`NAD83(MA11) / UTM z
   1. Filtered shapefile records to `STATEFP = "66"` (Guam main island: 571 vertices; Cocos Island: 11 vertices; total 582 vertices).
   2. Projected NAD83 (GRS80) geographic coordinates `(lon, lat)` to EPSG:8693 (`NAD83(MA11) / UTM zone 55N`) true-scale meters.
   3. Rounded vertex coordinates to `0.1 m` precision and wrote `public/data/guam-map.json` (bundled locally into `dist/data/guam-map.json`).
-  4. Verified shipped shoreline vertices against four independent coastal control points (Ritidian Point, Pati Point, Orote Point, Cocos Island) in `tests/unit/epsg8693.test.ts`.
+  4. Verified shipped shoreline vertices against four approximate coastal reference points (Ritidian Point, Pati Point, Orote Point, Cocos Island) in `tests/unit/epsg8693.test.ts`.
+
+### Reproduce the shoreline
+
+Download the [2023 state boundaries archive](https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_state_500k.zip) for data preparation only. Its SHA-256 is `4a9b4f5cf993cd23738ac49b58fbb556f1f097fcf5e404a9dc10348dd41f7432`. From the project root, run the following with Python 3.10 or newer.
+
+```sh
+python3 scripts/prepare-guam-data.py /path/to/cb_2023_us_state_500k.zip
+git diff --exit-code -- public/data/guam-map.json
+```
+
+The production app only reads the bundled JSON. The source archive reproduces all 582 shoreline vertices. The preparation script supplies approximate place labels and four reference coordinates separately. Those coordinates help detect gross shifts and inverted axes. They have no documented survey accuracy.
 
 ## Referenced Pilot Datasets (Planned 3D Increments)
 

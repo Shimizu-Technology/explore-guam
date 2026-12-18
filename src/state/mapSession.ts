@@ -230,13 +230,10 @@ export class MapSessionController {
     });
   }
 
-  /**
-   * Resets selection, cancels any in-flight transition, and returns to the default
-   * full-island EPSG:8693 framing.
-   */
   resetView(): void {
-    if (this.state.loadStatus === 'loading') {
-      this.cancelInFlightLoad();
+    // The island request is already loading the reset destination.
+    if (this.state.loadStatus === 'loading' && this.state.activeView === 'island') {
+      return;
     }
     this.setState({
       activeView: 'island',

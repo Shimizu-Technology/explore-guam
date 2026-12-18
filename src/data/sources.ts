@@ -11,7 +11,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     sourceUrl: 'https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html',
     provenance: 'Extracted from cb_2023_us_state_500k (STATEFP=66, NAD83 / GRS80).',
     edits:
-      'Filtered to Guam main island (571 vertices) and Cocos Island (11 vertices), projected to EPSG:8693 (NAD83(MA11) / UTM zone 55N) true-scale meters, rounded to 0.1 m, and verified against four independent coastal control points.',
+      'Filtered to Guam main island (571 vertices) and Cocos Island (11 vertices), projected to EPSG:8693 (NAD83(MA11) / UTM zone 55N) true-scale meters, rounded to 0.1 m, and verified against four approximate coastal reference points.',
   },
   {
     id: 'noaa-lidar-2020',
@@ -22,7 +22,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     license: 'Public Domain (U.S. Government Work)',
     sourceUrl: 'https://www.fisheries.noaa.gov/inport/item/64812',
     provenance:
-      'Defines the 500 m × 500 m Barrigada Heights sample bounds (264000–264500 E, 1492000–1492500 N, EPSG:8693). Detailed 3D terrain mesh lands in a follow-up increment.',
+      'Defines the 500 m × 500 m Barrigada Heights sample bounds (264000–264500 E, 1492000–1492500 N, EPSG:8693).',
     edits: 'Nominal tile extents plotted in true scale on the EPSG:8693 island atlas.',
   },
   {
@@ -34,8 +34,8 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     license: 'Public Domain (U.S. Government Work)',
     sourceUrl: 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/8',
     provenance:
-      'Secondary roads (Layer 6, Route 16 / Army Drive) and local roads (Layer 8, N Sabana Barrigada Drive, Carinoso, Lirio Avenue) for upcoming neighborhood walk exploration.',
-    edits: 'Street names referenced in the pilot target summary; road geometry loads in later 3D increments.',
+      'Secondary roads (Layer 6, Route 16 / Army Drive) and local roads (Layer 8, N Sabana Barrigada Drive, Carinoso, Lirio Avenue).',
+    edits: 'The neighborhood description uses street names from these layers.',
   },
   {
     id: 'usa-structures',
@@ -46,13 +46,13 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     license: 'CC BY 4.0',
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     sourceUrl: 'https://www.arcgis.com/home/item.html?id=0ec8512ad21e4bb987d7e848d14e7e24',
-    provenance: 'Building footprint locations for the upcoming Barrigada Heights neighborhood scene.',
-    edits: 'Not yet rendered in this static atlas increment; future footprints will be simplified to low-rise illustrative volumes.',
+    provenance: 'Building outlines for Barrigada Heights.',
+    edits: 'The static map omits buildings. The 3D view will use simplified low-rise models.',
   },
 ];
 
 export const MODELED_FEATURES_NOTICE =
-  'Ocean bathymetry contours, coastal shelf rings, island shading, and — as added in upcoming 3D increments — trees, vegetation, surface colors, roofs, and building heights are modeled and illustrative rather than live measurements.';
+  'The blue bands around the coast are decorative. They do not show depth. Island shading is illustrative. The 3D model will also use estimated trees, vegetation, surface colors, roofs, and building heights.';
 
 export const DISCLAIMERS: readonly string[] = [
   'Not for navigation: never use this map or future 3D views for maritime, aviation, emergency, or land navigation.',

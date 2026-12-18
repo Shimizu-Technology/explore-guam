@@ -211,18 +211,30 @@ export function verifyControlPoints(
   });
 }
 
+function isPoint(point: unknown): point is CoordinatePair {
+  return Array.isArray(point) && point.length === 2 && point.every(Number.isFinite);
+}
+
+function isBounds(box?: Epsg8693Bounds): box is Epsg8693Bounds {
+  return !!box && [box.minE, box.maxE, box.minN, box.maxN].every(Number.isFinite)
+    && box.minE < box.maxE && box.minN < box.maxN;
+}
+
 export function isValidGuamMapDataset(value: unknown): value is GuamMapDataset {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-  const candidate = value as Partial<GuamMapDataset>;
+  if (!value || typeof value !== 'object') return false;
+  const data = value as Partial<GuamMapDataset>;
+  const target = data.pilotTarget;
   return (
-    candidate.schemaVersion === 1 &&
-    candidate.crs === 'EPSG:8693' &&
-    Array.isArray(candidate.islands) &&
-    candidate.islands.length > 0 &&
-    Boolean(candidate.pilotTarget) &&
-    Boolean(candidate.bounds) &&
-    Array.isArray(candidate.controlPoints)
+    data.schemaVersion === 1 && data.crs === 'EPSG:8693' && data.units === 'meters' &&
+    isBounds(data.bounds) &&
+    Array.isArray(data.islands) && data.islands.length > 0 &&
+    data.islands.every(island => typeof island?.id === 'string' &&
+      Array.isArray(island.ring) && island.ring.length >= 3 && island.ring.every(isPoint)) &&
+    target?.id === 'barrigada-heights' && typeof target.name === 'string' &&
+    typeof target.tileId === 'string' && isPoint(target.center) && isBounds(target.bounds) &&
+    Array.isArray(target.referenceStreets) && target.referenceStreets.every(s => typeof s === 'string') &&
+    Array.isArray(data.landmarks) && data.landmarks.every(point =>
+      typeof point?.id === 'string' && typeof point.name === 'string' && isPoint(point.epsg8693)) &&
+    Array.isArray(data.controlPoints) && data.controlPoints.every(point => isPoint(point?.epsg8693))
   );
 }

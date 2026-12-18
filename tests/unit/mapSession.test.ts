@@ -38,6 +38,16 @@ describe('MapSessionController shared selection & lifecycle', () => {
     expect(controller.getState().viewRevision).toBe(1);
   });
 
+  it('finishes loading the island if reset is pressed before the data arrives', async () => {
+    const pending = createDeferred<GuamMapDataset>();
+    const controller = new MapSessionController({ loadMap: () => pending.promise });
+    const loading = controller.loadIslandMap();
+    controller.resetView();
+    pending.resolve(sampleDataset);
+    await loading;
+    expect(controller.getState().loadStatus).toBe('ready');
+  });
+
   it('aborts in-flight requests on cancellation and ignores late arrivals', async () => {
     const first = createDeferred<GuamMapDataset>();
     const second = createDeferred<GuamMapDataset>();

@@ -1,14 +1,6 @@
+import { escapeHtml } from './escapeHtml';
 import { DISCLAIMERS, MODELED_FEATURES_NOTICE, SOURCE_CREDITS } from '../data/sources';
 import { iconAlert, iconClose, iconExternalLink } from './icons';
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
 
 export function renderSourcesModalMarkup(): string {
   const sourceItems = SOURCE_CREDITS.map((credit) => {

@@ -8,7 +8,7 @@ Private, loopback-only local web build showing an accurate, true-scale EPSG:8693
 
 ## Prerequisites
 
-- **Node.js 22** (pinned in `.node-version` and `.nvmrc`)
+- **Node.js 22.22.0** (pinned in `.node-version` and `.nvmrc`)
 
 ## Repeatable Install, Build, Launch & Exact Stop
 
@@ -39,6 +39,9 @@ Loopback-only (127.0.0.1); PID <pid>. Stop with Ctrl+C or: kill <pid>
 ```bash
 # Fast local gate: TypeScript check, ESLint, Vitest unit tests, and production build
 npm run check
+
+# Install Chromium once before running the visitor checks
+npx playwright install chromium
 
 # Headless Playwright visitor checks (1280px desktop keyboard/pointer + 390px simulated touch)
 npm run test:e2e

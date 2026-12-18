@@ -75,3 +75,15 @@ describe('EPSG:8693 true-scale coordinate frame & Guam dataset', () => {
     expect(y2).toBeLessThan(y0);
   });
 });
+
+it('rejects damaged map geometry and missing callout fields before rendering', () => {
+  for (const patch of [
+    { landmarks: null },
+    { islands: [{ ring: [null] }] },
+    { pilotTarget: { ...dataset.pilotTarget, center: [NaN, 1] } },
+    { pilotTarget: { ...dataset.pilotTarget, referenceStreets: null } },
+    { bounds: { ...dataset.bounds, maxE: dataset.bounds.minE } },
+  ]) {
+    expect(isValidGuamMapDataset({ ...dataset, ...patch })).toBe(false);
+  }
+});

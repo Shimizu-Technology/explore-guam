@@ -1,6 +1,7 @@
+import { escapeHtml } from './ui/escapeHtml';
 import './styles/main.css';
 import { MapSessionController, type MapSessionState } from './state/mapSession';
-import { renderGuamAtlasSvg } from './ui/atlasView';
+import { renderGuamAtlasSvg, sizeAtlasSymbols } from './ui/atlasView';
 import {
   iconAlert,
   iconClose,
@@ -9,15 +10,6 @@ import {
   iconSources,
 } from './ui/icons';
 import { getFocusableElements, renderSourcesModalMarkup } from './ui/sourcesModal';
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
 
 function renderNorthCueSvg(): string {
   return `<svg viewBox="0 0 28 28" width="24" height="24" aria-hidden="true">
@@ -36,7 +28,7 @@ export function mountExploreGuamApp(
       <header class="atlas-topbar">
         <div class="atlas-brand">
           <h1 class="atlas-title">Explore Guam</h1>
-          <p class="atlas-subtitle">EPSG:8693<span class="atlas-subtitle-extra"> · Island Atlas</span></p>
+          <p class="atlas-subtitle">Island atlas</p>
         </div>
         <nav class="atlas-controls" aria-label="Map controls">
           <button
@@ -106,12 +98,7 @@ export function mountExploreGuamApp(
     if (!svg) {
       return;
     }
-    const rect = svg.getBoundingClientRect();
-    const scale = Math.min(rect.width / 920, rect.height / 1060);
-    if (scale > 0) {
-      const widthPx = Math.max(52, Math.min(180, Math.round(scale * 920 * lastScaleBarRatio)));
-      scaleBarTrackEl.style.width = `${widthPx}px`;
-    }
+    scaleBarTrackEl.style.width = `${sizeAtlasSymbols(svg, lastScaleBarRatio)}px`;
   }
 
   let lastFocusedBeforeModal: HTMLElement | null = null;
@@ -142,7 +129,7 @@ export function mountExploreGuamApp(
               <span>Loading Guam atlas</span>
             </h2>
             <p class="state-card-text">
-              Reading bundled EPSG:8693 shoreline geometry and Barrigada Heights coordinates.
+              Drawing the coastline and locating Barrigada Heights.
             </p>
           </div>
         </div>
@@ -206,6 +193,7 @@ export function mountExploreGuamApp(
     if (targetGroup) {
       const activateTarget = () => {
         controller.selectTarget(state.dataset!.pilotTarget.id);
+        panelsEl.querySelector<HTMLButtonElement>('[data-testid="close-target-btn"]')?.focus();
       };
       targetGroup.addEventListener('click', activateTarget);
       targetGroup.addEventListener('keydown', (event: KeyboardEvent) => {
@@ -217,6 +205,7 @@ export function mountExploreGuamApp(
     }
   }
 
+  let panelMarkup = '';
   function renderPanels(state: MapSessionState): void {
     const cards: string[] = [];
 
@@ -230,7 +219,7 @@ export function mountExploreGuamApp(
         >
           <div class="floating-card-header">
             <div>
-              <p class="floating-card-kicker">Pilot target</p>
+              <p class="floating-card-kicker">500 m × 500 m</p>
               <h2 class="floating-card-title" id="target-card-title">${escapeHtml(target.name)}</h2>
             </div>
             <button
@@ -243,68 +232,55 @@ export function mountExploreGuamApp(
             </button>
           </div>
           <p class="floating-card-body">
-            Nominal 500 m neighborhood sample in true-scale EPSG:8693 coordinates. Interactive 3D terrain and street walking connect to this target in the next increment.
+            N Sabana Barrigada Drive climbs from Route 16 (Army Drive) past Carinoso toward Lirio Avenue.
+            ${state.graphicsStatus === 'fallback' ? 'Street view requires WebGL 2.' : ''}
           </p>
-          <div class="target-meta-grid">
-            <div class="target-meta-row">
-              <span class="target-meta-label">NOAA tile</span>
-              <span class="target-meta-value">${escapeHtml(target.tileId)}</span>
+          <details>
+            <summary>Map coordinates</summary>
+            <div class="target-meta-grid">
+              <div class="target-meta-row">
+                <span class="target-meta-label">NOAA tile</span>
+                <span class="target-meta-value">${escapeHtml(target.tileId)}</span>
+              </div>
+              <div class="target-meta-row">
+                <span class="target-meta-label">Easting</span>
+                <span class="target-meta-value">${target.bounds.minE}–${target.bounds.maxE} E</span>
+              </div>
+              <div class="target-meta-row">
+                <span class="target-meta-label">Northing</span>
+                <span class="target-meta-value">${target.bounds.minN}–${target.bounds.maxN} N</span>
+              </div>
             </div>
-            <div class="target-meta-row">
-              <span class="target-meta-label">Easting</span>
-              <span class="target-meta-value">${target.bounds.minE}–${target.bounds.maxE} E</span>
-            </div>
-            <div class="target-meta-row">
-              <span class="target-meta-label">Northing</span>
-              <span class="target-meta-value">${target.bounds.minN}–${target.bounds.maxN} N</span>
-            </div>
-          </div>
-          <p class="target-streets">
-            <strong>Reference streets:</strong> ${escapeHtml(target.referenceStreets.join(' · '))}
-          </p>
+          </details>
         </section>
       `);
     }
 
-    if (state.loadStatus === 'ready' && state.graphicsStatus === 'fallback') {
-      const retrySummary =
-        state.graphicsRetryCount > 0
-          ? `Checked ${state.graphicsRetryCount} ${state.graphicsRetryCount === 1 ? 'time' : 'times'} · WebGL 2 still unavailable`
-          : 'Static EPSG:8693 atlas active';
-
+    if (state.loadStatus === 'ready' && !state.selectedTargetId && state.graphicsStatus === 'fallback') {
+      const count = state.graphicsRetryCount;
+      const retrySummary = count ? `Checked ${count} ${count === 1 ? 'time' : 'times'}` : 'Showing the 2D map';
       cards.push(`
-        <section
-          class="floating-card"
-          data-testid="webgl-fallback-card"
-          aria-labelledby="fallback-card-title"
-        >
-          <div class="floating-card-header">
-            <div>
-              <p class="floating-card-kicker">Static atlas mode</p>
-              <h2 class="floating-card-title" id="fallback-card-title">3D graphics (WebGL 2) unavailable</h2>
-            </div>
+        <section class="floating-card fallback-card" data-testid="webgl-fallback-card"
+          aria-labelledby="fallback-card-title">
+          <div>
+            <h2 class="floating-card-title" id="fallback-card-title">3D needs WebGL 2</h2>
+            <p class="fallback-status-slot" data-testid="fallback-status-slot">${escapeHtml(retrySummary)}</p>
           </div>
-          <p class="floating-card-body">
-            ${escapeHtml(state.graphicsReason)} You can still explore the true-scale Guam shoreline, Barrigada Heights bounds, and source credits here.
-          </p>
-          <div class="fallback-actions">
-            <button
-              type="button"
-              class="control-btn control-btn--primary"
-              data-testid="retry-graphics-btn"
-            >
-              ${iconRefresh()}
-              <span>Retry graphics</span>
-            </button>
-          </div>
-          <p class="fallback-status-slot" data-testid="fallback-status-slot">${escapeHtml(retrySummary)}</p>
+          <button type="button" class="control-btn control-btn--primary" data-testid="retry-graphics-btn">
+            ${iconRefresh()}
+            <span>Retry graphics</span>
+          </button>
         </section>
       `);
     }
 
+    const markup = cards.join('');
+    if (panelMarkup === markup) return;
+    panelMarkup = markup;
     // Preserve focus if retry-graphics-btn was focused and re-rendered
     const activeTestId = (document.activeElement as HTMLElement | null)?.dataset?.testid;
-    panelsEl.innerHTML = cards.join('\n');
+    panelsEl.innerHTML = markup;
+    panelsEl.scrollTop = 0;
 
     const closeTargetBtn = panelsEl.querySelector<HTMLButtonElement>('[data-testid="close-target-btn"]');
     closeTargetBtn?.addEventListener('click', () => {
@@ -320,8 +296,8 @@ export function mountExploreGuamApp(
       controller.retryGraphics();
     });
 
-    if (activeTestId === 'retry-graphics-btn' && retryGraphicsBtn) {
-      retryGraphicsBtn.focus();
+    if (activeTestId === 'retry-graphics-btn') {
+      (retryGraphicsBtn ?? resetBtn).focus();
     }
   }
 
@@ -341,6 +317,8 @@ export function mountExploreGuamApp(
   }
 
   function render(state: MapSessionState): void {
+    stageEl.classList.toggle('atlas-stage--fallback',
+      state.loadStatus === 'ready' && state.graphicsStatus === 'fallback');
     renderStage(state);
     renderPanels(state);
     syncModal(state);
@@ -404,7 +382,7 @@ export function mountExploreGuamApp(
 
   document.addEventListener('keydown', handleGlobalKeydown);
 
-  window.addEventListener('resize', syncScaleBarWidth);
+  new ResizeObserver(syncScaleBarWidth).observe(stageEl);
 
   controller.subscribe(render);
   render(controller.getState());

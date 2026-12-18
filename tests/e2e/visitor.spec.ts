@@ -75,11 +75,14 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
         resetTop: resetRect.top,
         sourcesW: sourcesRect.width,
         sourcesH: sourcesRect.height,
+        targetTop: targetRect.top,
+        navToggles: document.querySelectorAll('nav button[aria-controls*="menu"]').length,
         targetW: targetRect.width,
         targetH: targetRect.height,
       };
     });
 
+    if (CAPTURE_EVIDENCE) console.log('Map controls', layoutMetrics);
     expect(layoutMetrics.overflow).toBeLessThanOrEqual(0);
     expect(layoutMetrics.resetW).toBeGreaterThanOrEqual(44);
     expect(layoutMetrics.resetH).toBeGreaterThanOrEqual(44);
@@ -105,20 +108,28 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     const detailCard = page.getByTestId('target-detail-card');
     await expect(detailCard).toBeVisible();
     await expect(detailCard).toContainText('Barrigada Heights');
+    await expect(page.getByTestId('close-target-btn')).toBeFocused();
+    await expect(detailCard).toContainText('Lirio Avenue');
+    await detailCard.locator('summary').click();
     await expect(detailCard).toContainText('264000–264500 E');
     await expect(detailCard).toContainText('1492000–1492500 N');
 
     // Reset view returns to island overview and stays stable on repeat taps (UI-07)
     const resetBtn = page.getByTestId('reset-view-btn');
-    const beforeResetBounds = await resetBtn.boundingBox();
+    const beforeResetBounds = (await resetBtn.boundingBox())!;
+    const resetX = beforeResetBounds.x + beforeResetBounds.width / 2;
+    const resetY = beforeResetBounds.y + beforeResetBounds.height / 2;
     if (testInfo.project.name === 'mobile-touch') {
-      await resetBtn.tap();
-      await resetBtn.tap();
+      await page.touchscreen.tap(resetX, resetY);
+      await expect(detailCard).toBeHidden();
+      await page.touchscreen.tap(resetX, resetY);
     } else {
-      await resetBtn.click();
-      await resetBtn.click();
+      await page.mouse.click(resetX, resetY);
+      await expect(detailCard).toBeHidden();
+      await page.mouse.click(resetX, resetY);
     }
     const afterResetBounds = await resetBtn.boundingBox();
+    if (CAPTURE_EVIDENCE) console.log('Reset bounds', beforeResetBounds, afterResetBounds);
     expect(afterResetBounds).toEqual(beforeResetBounds);
     await expect(detailCard).toBeHidden();
 
@@ -196,6 +207,12 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(fallbackCard).toBeVisible();
     await expect(fallbackCard).toContainText('WebGL 2');
 
+    const shoreline = (await page.getByTestId('guam-shoreline-layer').boundingBox())!;
+    const notice = (await fallbackCard.boundingBox())!;
+    expect(shoreline.y + shoreline.height <= notice.y || shoreline.x + shoreline.width <= notice.x).toBe(true);
+    const label = (await page.locator('.pilot-callout-bg').boundingBox())!;
+    expect(label.height).toBeGreaterThanOrEqual(43.99);
+    expect(label.x + label.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     const retryBtn = page.getByTestId('retry-graphics-btn');
     await expect(retryBtn).toBeVisible();
 
@@ -206,26 +223,27 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     }
 
     // Repeat tap on Retry graphics must not move or resize the button (UI-07)
-    const boundsBefore = await retryBtn.boundingBox();
+    const boundsBefore = (await retryBtn.boundingBox())!;
+    const retryX = boundsBefore.x + boundsBefore.width / 2;
+    const retryY = boundsBefore.y + boundsBefore.height / 2;
     if (testInfo.project.name === 'mobile-touch') {
-      await retryBtn.tap();
+      await page.touchscreen.tap(retryX, retryY);
     } else {
-      await retryBtn.click();
+      await page.mouse.click(retryX, retryY);
     }
     await expect(page.getByTestId('fallback-status-slot')).toContainText('Checked 1 time');
     const boundsAfter = await retryBtn.boundingBox();
-    expect(boundsAfter?.x).toBe(boundsBefore?.x);
-    expect(boundsAfter?.y).toBe(boundsBefore?.y);
-    expect(boundsAfter?.height).toBe(boundsBefore?.height);
+    if (CAPTURE_EVIDENCE) console.log('Retry bounds', boundsBefore, boundsAfter);
+    expect(boundsAfter).toEqual(boundsBefore);
 
     // When WebGL 2 becomes available on retry, fallback banner clears
     await page.evaluate(() => {
       (window as unknown as { __allowWebGL2?: boolean }).__allowWebGL2 = true;
     });
     if (testInfo.project.name === 'mobile-touch') {
-      await retryBtn.tap();
+      await page.touchscreen.tap(retryX, retryY);
     } else {
-      await retryBtn.click();
+      await page.mouse.click(retryX, retryY);
     }
     await expect(fallbackCard).toBeHidden();
     expect(blockedUrls).toEqual([]);
@@ -236,12 +254,13 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
   }, testInfo) => {
     const blockedUrls = await enforceLocalOnlyNetwork(page);
 
+    let release!: () => void;
+    const loading = new Promise<void>(resolve => { release = resolve; });
     let attempt = 0;
     await page.route('**/data/guam-map.json', async (route) => {
       attempt += 1;
       if (attempt === 1) {
-        // Hold briefly so visible loading state can be verified, then return 404
-        await new Promise((r) => setTimeout(r, 250));
+        await loading;
         await route.fulfill({ status: 404, body: 'Not Found' });
         return;
       }
@@ -251,6 +270,8 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await page.goto('/');
     await expect(page.getByTestId('loading-state')).toBeVisible();
 
+    await page.getByTestId('reset-view-btn').click();
+    release();
     const errorState = page.getByTestId('error-state');
     await expect(errorState).toBeVisible();
     await expect(errorState).toContainText('Map data unavailable');

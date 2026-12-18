@@ -1,3 +1,4 @@
+import { escapeHtml } from './escapeHtml';
 import type { CoordinatePair, GuamMapDataset } from '../data/types';
 import { createAtlasProjection, type AtlasProjection } from '../geo/epsg8693';
 
@@ -14,15 +15,6 @@ function ringToSvgPath(ring: readonly CoordinatePair[], projection: AtlasProject
     return `${prefix}${x.toFixed(1)},${y.toFixed(1)}`;
   });
   return `${commands.join(' ')} Z`;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 }
 
 export interface RenderedAtlas {
@@ -82,18 +74,7 @@ export function renderGuamAtlasSvg(
   const tileW = Math.max(tileMaxX - tileMinX, 8);
   const tileH = Math.max(tileMaxY - tileMinY, 8);
 
-  // Position Barrigada Heights callout cleanly over the eastern ocean so it never collides with labels
-  const calloutX = Math.min(tx + 56, VIEWBOX_WIDTH - 246);
-  const calloutY = Math.max(ty - 36, 92);
-  const calloutW = 224;
-  const calloutH = 60;
   const isSelected = selectedTargetId === target.id;
-
-  // Hit area generously spans marker + leader + callout (>=44x44 CSS px even at 390px viewport)
-  const hitX = tx - 38;
-  const hitY = Math.min(ty - 55, calloutY - 26);
-  const hitW = calloutX + calloutW - hitX + 16;
-  const hitH = Math.max(120, calloutY + calloutH - hitY + 26);
 
   // Contextual orientation landmarks
   const landmarkMarkup = dataset.landmarks
@@ -119,7 +100,7 @@ export function renderGuamAtlasSvg(
     class="atlas-svg"
     viewBox="0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}"
     preserveAspectRatio="xMidYMid meet"
-    role="img"
+    role="group"
     aria-label="True-scale EPSG:8693 island atlas of Guam showing the shoreline, Cocos Island, and the Barrigada Heights pilot target"
     data-testid="guam-atlas-svg"
     data-crs="${escapeHtml(dataset.crs)}"
@@ -193,35 +174,24 @@ export function renderGuamAtlasSvg(
       data-selected="${isSelected ? 'true' : 'false'}"
     >
       <rect
-        class="pilot-target-hit"
-        x="${hitX.toFixed(1)}"
-        y="${hitY.toFixed(1)}"
-        width="${hitW.toFixed(1)}"
-        height="${hitH.toFixed(1)}"
-        rx="14"
-      />
-      <rect
         class="pilot-tile-footprint"
         x="${(tx - tileW / 2).toFixed(1)}"
         y="${(ty - tileH / 2).toFixed(1)}"
         width="${tileW.toFixed(1)}"
         height="${tileH.toFixed(1)}"
       />
-      <circle class="pilot-pulse-ring" cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="15" />
-      <line
-        class="pilot-leader"
-        x1="${(tx + 10).toFixed(1)}"
-        y1="${(ty - 3).toFixed(1)}"
-        x2="${calloutX.toFixed(1)}"
-        y2="${(calloutY + calloutH / 2).toFixed(1)}"
-      />
-      <circle class="pilot-beacon-outer" cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="9" />
-      <circle class="pilot-beacon-core" cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="4" />
-
-      <g transform="translate(${calloutX.toFixed(1)} ${calloutY.toFixed(1)})">
-        <rect class="pilot-callout-bg" x="0" y="0" width="${calloutW}" height="${calloutH}" rx="12" />
-        <text class="pilot-callout-title" x="14" y="27">${escapeHtml(target.name)}</text>
-        <text class="pilot-callout-sub" x="14" y="46">500 m sample · EPSG:8693</text>
+      <g transform="translate(${tx} ${ty})">
+        <g class="pilot-symbol">
+          <rect class="pilot-target-hit" x="-22" y="-22" width="44" height="44" />
+          <line class="pilot-leader" x1="0" y1="0" x2="32" y2="0" />
+          <circle class="pilot-pulse-ring" r="13" />
+          <circle class="pilot-beacon-outer" r="8" />
+          <circle class="pilot-beacon-core" r="3.5" />
+          <g class="pilot-caption">
+            <rect class="pilot-callout-bg" width="162" height="44" rx="12" />
+            <text class="pilot-callout-title" text-anchor="middle" x="81" y="27">${escapeHtml(target.name)}</text>
+          </g>
+        </g>
       </g>
     </g>
   </svg>`;
@@ -231,4 +201,29 @@ export function renderGuamAtlasSvg(
     scaleBarKm,
     scaleBarWidthRatio,
   };
+}
+
+// Keep the label legible and the touch area constant as the map scales.
+export function sizeAtlasSymbols(svg: SVGSVGElement, scaleBarRatio: number): number {
+  const { width, height } = svg.getBoundingClientRect();
+  const scale = Math.min(width / VIEWBOX_WIDTH, height / VIEWBOX_HEIGHT);
+  if (!scale) return 0;
+  const symbol = svg.querySelector<SVGGElement>('.pilot-symbol')!;
+  symbol.setAttribute('transform', `scale(${1 / scale})`);
+  const origin = symbol.getScreenCTM();
+  const space = origin ? svg.getBoundingClientRect().right - origin.e : width / 2;
+  const x = Math.min(32, Math.floor(space) - 174);
+  const below = x < 18;
+  // The gap between the pin and its label is part of the same button.
+  const hit = symbol.querySelector('.pilot-target-hit')!;
+  const left = Math.min(-22, x);
+  hit.setAttribute('x', String(left));
+  hit.setAttribute('width', String(x + 162 - left));
+  hit.setAttribute('height', below ? '95' : '44');
+  symbol.querySelector('.pilot-caption')!.setAttribute('transform',
+    `translate(${x} ${below ? 29 : -22})`);
+  const leader = symbol.querySelector('.pilot-leader')!;
+  leader.setAttribute('x2', String(below ? Math.max(0, x + 28) : x));
+  leader.setAttribute('y2', below ? '29' : '0');
+  return scale * VIEWBOX_WIDTH * scaleBarRatio;
 }
