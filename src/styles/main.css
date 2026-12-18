@@ -951,6 +951,11 @@ body {
     scroll-behavior: auto !important;
   }
 
+  /* The generic duration override would animate every property, including map scale. */
+  .scale-bar-track, .island-pilot-marker, .island-landmark, .north-cue svg {
+    transition: none !important;
+  }
+
   .pilot-pulse-ring {
     animation: none;
     opacity: 0.55;

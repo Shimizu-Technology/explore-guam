@@ -1,5 +1,6 @@
 export interface WebGL2ProbeResult {
   readonly available: boolean;
+  readonly software?: boolean;
   readonly reason: string;
 }
 
@@ -27,11 +28,16 @@ export function detectWebGL2Support(): WebGL2ProbeResult {
       };
     }
 
+    // Use the existing probe to choose a lighter renderer on CPU-only WebGL.
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = gl.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);
+    const software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(renderer));
     const loseExt = gl.getExtension('WEBGL_lose_context');
     loseExt?.loseContext();
 
     return {
       available: true,
+      software,
       reason: 'WebGL 2 graphics support detected.',
     };
   } catch {

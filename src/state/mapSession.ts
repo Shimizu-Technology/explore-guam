@@ -1,9 +1,11 @@
 import type { GuamMapDataset } from '../data/types';
 import { isValidGuamMapDataset } from '../geo/epsg8693';
 import { detectWebGL2Support, type WebGL2ProbeResult } from '../graphics/webgl2';
+import { fetchLocalGuamTerrain, type GuamTerrainDataset } from '../island/terrainData';
 
 export type ActiveViewId = 'island' | 'detail';
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'cancelled' | 'error';
+export type TerrainLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type GraphicsStatus = 'checking' | 'webgl2' | 'fallback';
 
 export interface MapSessionState {
@@ -11,19 +13,27 @@ export interface MapSessionState {
   readonly loadStatus: LoadStatus;
   readonly loadError: string | null;
   readonly dataset: GuamMapDataset | null;
+  readonly terrainStatus: TerrainLoadStatus;
+  readonly terrainError: string | null;
+  readonly terrain: GuamTerrainDataset | null;
   readonly selectedTargetId: string | null;
+  readonly resetVersion: number;
   readonly graphicsStatus: GraphicsStatus;
+  readonly softwareGraphics: boolean;
   readonly graphicsReason: string;
   readonly graphicsRetryCount: number;
+  readonly choseStaticMap: boolean;
   readonly sourcesOpen: boolean;
   readonly statusMessage: string;
 }
 
 export type MapLoaderFn = (signal: AbortSignal) => Promise<GuamMapDataset>;
+export type TerrainLoaderFn = (signal: AbortSignal) => Promise<GuamTerrainDataset>;
 export type WebGL2ProbeFn = () => WebGL2ProbeResult;
 
 export interface MapSessionOptions {
   readonly loadMap?: MapLoaderFn;
+  readonly loadTerrain?: TerrainLoaderFn;
   readonly probeWebGL2?: WebGL2ProbeFn;
 }
 
@@ -47,21 +57,30 @@ export class MapSessionController {
   private state: MapSessionState;
   private readonly listeners = new Set<(state: MapSessionState) => void>();
   private readonly loadMapFn: MapLoaderFn;
+  private readonly loadTerrainFn: TerrainLoaderFn;
   private readonly probeWebGL2Fn: WebGL2ProbeFn;
   private activeAbortController: AbortController | null = null;
+  private terrainAbortController: AbortController | null = null;
 
   constructor(options: MapSessionOptions = {}) {
     this.loadMapFn = options.loadMap ?? fetchLocalGuamMap;
+    this.loadTerrainFn = options.loadTerrain ?? fetchLocalGuamTerrain;
     this.probeWebGL2Fn = options.probeWebGL2 ?? detectWebGL2Support;
     this.state = {
       activeView: 'island',
       loadStatus: 'idle',
       loadError: null,
       dataset: null,
+      terrainStatus: 'idle',
+      terrainError: null,
+      terrain: null,
       selectedTargetId: null,
+      resetVersion: 0,
       graphicsStatus: 'checking',
+      softwareGraphics: false,
       graphicsReason: 'Checking browser graphics support…',
       graphicsRetryCount: 0,
+      choseStaticMap: false,
       sourcesOpen: false,
       statusMessage: 'Loading Guam atlas…',
     };
@@ -99,12 +118,17 @@ export class MapSessionController {
    */
   async loadIslandMap(): Promise<void> {
     this.activeAbortController?.abort();
+    this.terrainAbortController?.abort();
+    this.terrainAbortController = null;
     const controller = new AbortController();
     this.activeAbortController = controller;
 
     this.setState({
       activeView: 'island',
       loadStatus: 'loading',
+      terrainStatus: 'idle',
+      terrain: null,
+      terrainError: null,
       selectedTargetId: null,
       dataset: null,
       loadError: null,
@@ -140,9 +164,58 @@ export class MapSessionController {
   }
 
   /**
+   * Loads (or reloads) the 3D Guam terrain dataset with cancellation and stale-response protection.
+   */
+  async loadIslandTerrain(): Promise<void> {
+    this.terrainAbortController?.abort();
+    const controller = new AbortController();
+    this.terrainAbortController = controller;
+
+    this.setState({
+      terrainStatus: 'loading',
+      terrainError: null,
+      terrain: null,
+      statusMessage: 'Loading 3D Guam elevation terrain…',
+    });
+
+    try {
+      const terrain = await this.loadTerrainFn(controller.signal);
+      if (controller.signal.aborted) {
+        return;
+      }
+      this.terrainAbortController = null;
+      this.setState({
+        terrainStatus: 'ready',
+        terrainError: null,
+        terrain,
+        statusMessage: '3D Guam island overview ready.',
+      });
+    } catch (error) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      this.terrainAbortController = null;
+      console.warn('Guam 3D terrain load failed', error);
+      this.setState({
+        terrainStatus: 'error',
+        terrainError: 'We couldn’t load the 3D terrain data.',
+        terrain: null,
+        statusMessage: 'We couldn’t load the 3D terrain data. Try loading it again or open the 2D map.',
+      });
+    }
+  }
+
+  async retryTerrain(): Promise<void> {
+    await this.loadIslandTerrain();
+  }
+
+  /**
    * Cancels any active load request so late arrivals are ignored.
    */
   cancelInFlightLoad(): void {
+    if (this.terrainAbortController) {
+      this.useStaticFallback('3D loading cancelled. Showing the 2D map.');
+    }
     if (!this.activeAbortController) return;
     this.activeAbortController.abort();
     this.activeAbortController = null;
@@ -164,7 +237,7 @@ export class MapSessionController {
     const statusMessage = result.available
       ? isRetry
         ? 'WebGL 2 graphics are now available.'
-        : this.state.statusMessage
+        : this.state.choseStaticMap ? '3D map ready.' : this.state.statusMessage
       : isRetry
         ? `WebGL 2 is still unavailable (checked ${retryCount} ${retryCount === 1 ? 'time' : 'times'}). Showing the static Guam atlas.`
         : 'WebGL 2 is unavailable. Showing the static Guam atlas.';
@@ -172,6 +245,8 @@ export class MapSessionController {
     this.setState({
       graphicsStatus,
       graphicsReason: result.reason,
+      softwareGraphics: result.software ?? false,
+      choseStaticMap: false,
       graphicsRetryCount: retryCount,
       statusMessage,
     });
@@ -179,7 +254,33 @@ export class MapSessionController {
   }
 
   retryGraphics(): WebGL2ProbeResult {
-    return this.checkGraphics(true);
+    return this.checkGraphics(!this.state.choseStaticMap);
+  }
+
+  reportGraphicsLost(reason = 'Your browser lost the 3D WebGL 2 graphics context.'): void {
+    this.terrainAbortController?.abort();
+    this.terrainAbortController = null;
+    this.setState({
+      graphicsStatus: 'fallback',
+      terrainStatus: this.state.terrain ? 'ready' : 'idle',
+      terrainError: null,
+      graphicsReason: reason,
+      statusMessage: '3D graphics were interrupted. Showing the static Guam atlas.',
+    });
+  }
+
+  useStaticFallback(reason = 'Switched to the static 2D Guam atlas.'): void {
+    this.terrainAbortController?.abort();
+    this.terrainAbortController = null;
+    this.setState({
+      graphicsStatus: 'fallback',
+      terrainStatus: this.state.terrain ? 'ready' : 'idle',
+      terrainError: null,
+      graphicsReason: reason,
+      choseStaticMap: true,
+      graphicsRetryCount: 0,
+      statusMessage: 'Showing the static Guam atlas.',
+    });
   }
 
   /**
@@ -211,7 +312,12 @@ export class MapSessionController {
   }
 
   resetView(): void {
-    this.clearSelection();
+    this.setState({
+      activeView: 'island',
+      selectedTargetId: null,
+      resetVersion: this.state.resetVersion + 1,
+      statusMessage: 'Returned to full Guam overview.',
+    });
   }
 
   openSources(): void {

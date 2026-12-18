@@ -1,0 +1,52 @@
+{
+  "machine": "leon-mbp-main (darwin arm64, Apple M1 Max)",
+  "browser": "Chromium 156.0.8078.4 (headless)",
+  "gpuMode": "Google Inc. (Google) / ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+  "throttling": "10 Mbps / 100 ms RTT, cold start, cache disabled",
+  "coldLoadMs": 2031,
+  "drag": {
+    "input": "30 synthetic pointer moves at 1280 × 800, one per animation frame",
+    "medianFrameMs": 33.4,
+    "p95FrameMs": 66.7,
+    "drawingBuffer": [
+      1280,
+      800
+    ]
+  },
+  "targetMs": 5000,
+  "withinTarget": true,
+  "totalOverviewBytes": 813092,
+  "totalOverviewKB": 794,
+  "resources": [
+    {
+      "url": "/",
+      "status": 200,
+      "bytes": 1070
+    },
+    {
+      "url": "/assets/index-B-WB1brY.css",
+      "status": 200,
+      "bytes": 19351
+    },
+    {
+      "url": "/assets/index-DSLgGKGO.js",
+      "status": 200,
+      "bytes": 593912
+    },
+    {
+      "url": "/data/guam-map.json",
+      "status": 200,
+      "bytes": 14678
+    },
+    {
+      "url": "/data/guam-terrain.json",
+      "status": 200,
+      "bytes": 2975
+    },
+    {
+      "url": "/data/guam-terrain.bin",
+      "status": 200,
+      "bytes": 181106
+    }
+  ]
+}

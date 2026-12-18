@@ -2,7 +2,32 @@
 
 All coordinates in Explore Guam use a common **EPSG:8693** (`NAD83(MA11) / UTM zone 55N`, GRS80 ellipsoid, true-scale meters) coordinate frame.
 
-## Active Dataset (`p1.01`)
+## Active Datasets (`p1.01` & `p1.02`)
+
+### NOAA 2020 Guam Topobathymetric Lidar DEM — 3D Island Terrain (`p1.02`)
+- **Dataset:** 2020 NOAA NGS Topobathy Lidar DEM: Guam (InPort 64812)
+- **Survey vintage:** January 20, 2020 – July 14, 2020 (published 2021)
+- **Agency:** NOAA National Geodetic Survey / Office for Coastal Management
+- **License:** Public Domain (U.S. Government Work)
+- **URL:** https://www.fisheries.noaa.gov/inport/item/64812
+- **Public S3 tiles:** https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/NGS_Guam_topobathy_DEM_2020_9323/
+- **Native CRS & vertical datum:** `EPSG:8693` (`NAD83(MA11) / UTM zone 55N`, meters), vertical datum `GUVD04` (meters)
+- **Extraction & transformation script:** `scripts/prepare-guam-terrain.py`
+- **Transformations applied:**
+  1. Read all 47 5 km × 5 km 1 m GeoTIFF tiles overlapping Guam and Cocos Island (`240000–280050 E`, `1462000–1512400 N`, EPSG:8693).
+  2. Downsampled to a 150 m overview grid (`268 × 337` samples = 90,316 cells) using a 15 m × 15 m mean window around each grid node to preserve ridge peaks without single-pixel noise.
+  3. Quantized elevations to little-endian `Int16` decimeters (`0.1 m` vertical precision, `-32768` nodata) and wrote `public/data/guam-terrain.bin` (180,632 bytes) and `public/data/guam-terrain.json`.
+  4. Rendered at true 1:1 vertical scale (`x = easting - originE`, `y = ground elevation in meters`, `z = originN - northing`) with no vertical exaggeration.
+  5. Verified shipped grid elevations against independent 1 m source samples at Barrigada Heights, Mount Lamlam, Hagåtña, Cocos Island, Ritidian Point, and Tumon Bay in `tests/unit/islandTerrain.test.ts`.
+- **Model limitations:** The 2020 survey predates recent grading, construction, and coastal erosion. The 150 m overview grid smooths narrow cliffs, stream valleys, and small islets. Missing elevations use a modeled seabed. The edges of survey gaps slope down to 36 m below sea level, with a deeper background plane below the survey. These gaps include offshore water and parts of Apra Harbor. The generalized shoreline can differ from the terrain near the coast. Ocean shading, lighting and land colors are illustrative. The scale bar estimates horizontal distance at the camera target. Perspective changes that scale across the screen.
+
+### Reproduce the 3D island terrain
+
+From the project root, run the preparation script with `uv` (no global Python installs required; reduced-resolution per-tile slices are cached outside git in `$TMPDIR/explore-guam-dem-cache` and raw GeoTIFF tiles are removed immediately after downsampling):
+
+```sh
+uv run --with rasterio --with numpy python3 scripts/prepare-guam-terrain.py --workers 4
+```
 
 ### U.S. Census Bureau 2023 Cartographic Boundary File — Guam Shoreline
 - **Source file:** `cb_2023_us_state_500k.zip` (1:500,000 generalized shoreline)
@@ -49,5 +74,5 @@ Reference coordinates were projected separately using PROJ (`Transformer.from_cr
 
 ## Modeled Features & Notices
 
-- Decorative coastal rings, land shading, and (as added in later increments) trees, colors, roofs, and building heights are **modeled / illustrative**.
+- The 3D island overview uses real 2020 NOAA elevations at true 1:1 vertical scale, while ocean surface shading, sky/sun lighting, hypsometric land colors, decorative 2D fallback coastal rings, and (as added in later increments) trees, roofs, and building heights are **modeled / illustrative**.
 - This map is **neither live nor survey-grade**, is **not for navigation**, and simulated access does not establish real-world public or legal access.
