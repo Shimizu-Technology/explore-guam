@@ -107,6 +107,9 @@ function formatLimitMessage(limits: readonly FlightLimit[], ceiling: number): st
   if (limits.includes('roof')) {
     return 'Minimum safe height above rooftops. Climb or move over a street to descend.';
   }
+  if (limits.includes('canopy')) {
+    return 'Minimum safe height above tree canopy. Climb or move over a street to descend.';
+  }
   if (limits.includes('ground')) {
     return 'Minimum safe height above ground and plantings. Switch to Walk to land on a street.';
   }

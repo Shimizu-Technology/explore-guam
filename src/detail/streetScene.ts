@@ -33,6 +33,7 @@ import {
   terrainGeometry,
 } from './scenery/landscape';
 import { placeVegetation, vegetationMeshes, type Plant } from './scenery/vegetation';
+import { buildMeasuredCanopyMeshes, type CanopyTrunk } from './scenery/canopy';
 
 export { MAX_PLANT_HEIGHT_M } from './scenery/vegetation';
 
@@ -102,8 +103,10 @@ function skyDome(): Mesh {
 export interface StreetScene {
   readonly scene: Scene;
   readonly sky: Mesh;
-  /** Every plant drawn, inside the sample and in the backdrop. */
+  /** Every procedural plant drawn, inside the sample and in the backdrop. */
   readonly plants: readonly Plant[];
+  /** Grounded trunks supporting the measured 2020 corridor canopy. */
+  readonly canopyTrunks: readonly CanopyTrunk[];
   dispose(): void;
 }
 
@@ -190,9 +193,15 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
     backdropHalfE: ((backdrop.cols - 1) * backdrop.step) / 2,
     backdropHalfN: ((backdrop.rows - 1) * backdrop.step) / 2,
   });
+  const measuredCanopy = manifest.canopy
+    ? buildMeasuredCanopyMeshes(frame, manifest.canopy, groundAt, lite)
+    : null;
   // Static contact shading: soft darkening under canopies and along wall feet.
   const spots: { e: number; n: number; r: number; k: number }[] = [];
   for (const p of plants) if (p.inSample && p.kind !== 'shrub') spots.push({ e: p.e, n: p.n, r: p.radius * 1.1, k: 0.22 });
+  if (measuredCanopy) {
+    for (const sp of measuredCanopy.shadeSpots) spots.push({ e: sp.e, n: sp.n, r: sp.r, k: sp.k });
+  }
   for (const bd of manifest.buildings) for (const [e, n] of bd.ring) spots.push({ e, n, r: 2.6, k: 0.16 });
   shadeGround(groundGeom, ground, spots);
 
@@ -238,6 +247,15 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
   geometries.push(...veg.geometries);
   materials.push(...veg.materials);
 
+  if (measuredCanopy && measuredCanopy.objects.length > 0) {
+    const canopyGroup = new Object3D();
+    canopyGroup.name = 'measured-canopy-group';
+    for (const obj of measuredCanopy.objects) canopyGroup.add(obj);
+    scene.add(canopyGroup);
+    geometries.push(...measuredCanopy.geometries);
+    materials.push(...measuredCanopy.materials);
+  }
+
   // Below eye height, so the limit reads as a low fence that never hides the view.
   add(boundaryGeometry(frame, ground, 1.1),
     new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, side: DoubleSide, depthWrite: false }),
@@ -252,10 +270,12 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
     scene,
     sky,
     plants,
+    canopyTrunks: measuredCanopy?.trunks ?? [],
     dispose() {
       for (const g of geometries) g.dispose();
       for (const m of new Set(materials)) m.dispose();
       for (const mesh of veg.meshes) mesh.dispose();
+      measuredCanopy?.trunkMesh?.dispose();
       sun.shadow.dispose();
       scene.clear();
     },

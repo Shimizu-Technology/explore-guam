@@ -21,12 +21,14 @@ Usage:
 from __future__ import annotations
 
 from collections import Counter
+import base64
 import hashlib
 import json
 import math
 import pathlib
 import struct
 import sys
+import zlib
 
 # Approved sample: Barrigada Heights 500 m x 750 m area (EPSG:8693),
 # extending 250 m south of NOAA lidar tile 20200123_264000e_1492500n.
@@ -681,6 +683,211 @@ def attach_survey_roofs(buildings: list[dict], survey_path: pathlib.Path) -> dic
     }
 
 
+SURVEY_SURFACES_SHA256 = "ed60082e5d8676e2abbd153cdb0e50e6337408e8db42f1362e2786ef7e897e60"
+CANOPY_CORRIDOR_BLDG_MARGIN_M = 0.25
+CANOPY_OUTSIDE_BLDG_MARGIN_M = 0.75
+CANOPY_ROAD_KERB_MARGIN_M = 0.25
+CANOPY_JUNCTION_CLEAR_M = 6.0
+
+
+def _kerb_radius(road: dict) -> float:
+    half = road["width"] / 2.0
+    return half + max(0.0, min(0.5, road["minBuildingClearance"] - half - 0.05))
+
+
+def _path_dist(px: float, py: float, path: list[list[float]]) -> float:
+    return min(seg_dist((px, py), tuple(a), tuple(b)) for a, b in zip(path, path[1:]))
+
+
+def _ring_dist(px: float, py: float, ring: list[list[float]]) -> float:
+    ring_t = [(p[0], p[1]) for p in ring]
+    if point_in_ring((px, py), ring_t):
+        return 0.0
+    return min(seg_dist((px, py), ring_t[i], ring_t[(i + 1) % len(ring_t)]) for i in range(len(ring_t)))
+
+
+def _rle_encode(values: bytes | bytearray) -> list[int]:
+    if not values:
+        return []
+    out: list[int] = []
+    cur = values[0]
+    run = 1
+    for v in values[1:]:
+        if v == cur:
+            run += 1
+        else:
+            out.extend([cur, run])
+            cur = v
+            run = 1
+    out.extend([cur, run])
+    return out
+
+
+def attach_survey_canopy(
+    roads: list[dict],
+    buildings: list[dict],
+    junctions: list[dict],
+    survey_path: pathlib.Path,
+) -> tuple[dict, dict]:
+    """Derive bounded runtime corridor canopy from verified p1.09 survey surfaces."""
+    source = survey_path.read_bytes()
+    digest = hashlib.sha256(source).hexdigest()
+    if digest != SURVEY_SURFACES_SHA256:
+        raise ValueError("Survey surfaces differ from the verified p1.09 release")
+    survey = json.loads(source)
+    if survey.get("schemaVersion") != 1 or survey.get("crs") != "EPSG:8693":
+        raise ValueError("Incompatible survey surfaces schema or CRS")
+
+    route = survey.get("route")
+    canopy = survey.get("canopy")
+    if not isinstance(route, dict) or not isinstance(canopy, dict):
+        raise ValueError("Survey surfaces missing route or canopy")
+    if route.get("corridorHalfWidth") != 30.0 or route.get("corridorCaps") != "flat":
+        raise ValueError("Unexpected corridor buffer specification in survey surfaces")
+    route_path = [[r1(p[0]), r1(p[1])] for p in route["path"]]
+    if len(route_path) < 2:
+        raise ValueError("Corridor route path is degenerate")
+
+    heights = canopy["heights"]
+    e0 = float(heights["e0"])
+    n0 = float(heights["n0"])
+    cell = float(heights["cell"])
+    cols = int(heights["cols"])
+    rows = int(heights["rows"])
+    unit = float(heights["unit"])
+    raw = zlib.decompress(base64.b64decode(heights["data"]))
+    if len(raw) != cols * rows:
+        raise ValueError(f"Decoded canopy grid has {len(raw)} cells, expected {cols * rows}")
+    if e0 < MIN_E or n0 < MIN_N or e0 + cols * cell > MAX_E or n0 + rows * cell > MAX_N:
+        raise ValueError("Canopy grid extends outside the approved sample bounds")
+
+    raw_groups_list = canopy.get("groups")
+    if not isinstance(raw_groups_list, list) or len(raw_groups_list) != 46:
+        raise ValueError(f"Expected 46 measured canopy groups, found {len(raw_groups_list) if isinstance(raw_groups_list, list) else 0}")
+
+    bldg_boxes = []
+    for b in buildings:
+        ring = b["ring"]
+        es = [p[0] for p in ring]
+        ns = [p[1] for p in ring]
+        margin = CANOPY_CORRIDOR_BLDG_MARGIN_M if "roof" in b else CANOPY_OUTSIDE_BLDG_MARGIN_M
+        bldg_boxes.append((ring, min(es) - margin - cell, max(es) + margin + cell, min(ns) - margin - cell, max(ns) + margin + cell, margin))
+
+    road_info = [(rd["path"], _kerb_radius(rd)) for rd in roads]
+    junc_pts = [(j["e"], j["n"]) for j in junctions]
+
+    kept = bytearray(cols * rows)
+    raw_cells = 0
+    kept_cells = 0
+    bldg_clipped = 0
+    road_clipped = 0
+    junc_clipped = 0
+
+    for row in range(rows):
+        y0 = n0 + row * cell
+        y1 = y0 + cell
+        ym = y0 + 0.5 * cell
+        for col in range(cols):
+            idx = row * cols + col
+            v = raw[idx]
+            if v == 0:
+                continue
+            raw_cells += 1
+            x0 = e0 + col * cell
+            x1 = x0 + cell
+            xm = x0 + 0.5 * cell
+            pts = ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (xm, ym))
+
+            hit_bldg = False
+            for ring, bx0, bx1, by0, by1, margin in bldg_boxes:
+                if xm < bx0 or xm > bx1 or ym < by0 or ym > by1:
+                    continue
+                if any(_ring_dist(px, py, ring) < margin for px, py in pts):
+                    hit_bldg = True
+                    break
+            if hit_bldg:
+                bldg_clipped += 1
+                continue
+
+            if any(_path_dist(px, py, rpath) - krad < CANOPY_ROAD_KERB_MARGIN_M for px, py in pts for rpath, krad in road_info):
+                road_clipped += 1
+                continue
+
+            if any(math.hypot(px - je, py - jn) < CANOPY_JUNCTION_CLEAR_M for px, py in pts for je, jn in junc_pts):
+                junc_clipped += 1
+                continue
+
+            kept[idx] = v
+            kept_cells += 1
+
+    # Count how many of the 46 raw 8-connected groups retain at least one kept cell.
+    visited = bytearray(cols * rows)
+    raw_group_count = 0
+    rendered_groups = 0
+    for row in range(rows):
+        for col in range(cols):
+            idx = row * cols + col
+            if raw[idx] == 0 or visited[idx]:
+                continue
+            raw_group_count += 1
+            stack = [(row, col)]
+            visited[idx] = 1
+            has_kept = False
+            while stack:
+                cr, cc = stack.pop()
+                if kept[cr * cols + cc] > 0:
+                    has_kept = True
+                for dr in (-1, 0, 1):
+                    for dc in (-1, 0, 1):
+                        if dr == 0 and dc == 0:
+                            continue
+                        nr, nc = cr + dr, cc + dc
+                        if 0 <= nr < rows and 0 <= nc < cols:
+                            nidx = nr * cols + nc
+                            if raw[nidx] > 0 and not visited[nidx]:
+                                visited[nidx] = 1
+                                stack.append((nr, nc))
+            if has_kept:
+                rendered_groups += 1
+
+    if raw_group_count != 46:
+        raise ValueError(f"Connected component check found {raw_group_count} raw groups, expected 46")
+
+    gaps = [
+        {"side": str(g["side"]), "from": float(g["from"]), "to": float(g["to"])}
+        for g in canopy.get("gaps", [])
+    ]
+    clipping = {
+        "rawCells": raw_cells,
+        "keptCells": kept_cells,
+        "buildingClipped": bldg_clipped,
+        "roadClipped": road_clipped,
+        "junctionClipped": junc_clipped,
+        "rawGroups": raw_group_count,
+        "renderedGroups": rendered_groups,
+    }
+    runtime_canopy = {
+        "route": route_path,
+        "corridorHalfWidth": 30,
+        "corridorCaps": "flat",
+        "e0": e0,
+        "n0": n0,
+        "cell": cell,
+        "cols": cols,
+        "rows": rows,
+        "unit": unit,
+        "heights": _rle_encode(kept),
+        "gaps": gaps,
+        "clipping": clipping,
+    }
+    summary = {
+        **clipping,
+        "gaps": len(gaps),
+        "surveySurfacesSha256": digest,
+    }
+    return runtime_canopy, summary
+
+
 # --------------------------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------------------------
@@ -700,11 +907,24 @@ def sha256(path: pathlib.Path) -> str:
 
 
 def main(argv: list[str]) -> int:
+    default_survey = pathlib.Path(__file__).resolve().parent.parent / "evidence" / "p1-09" / "survey-surfaces.json"
+    if len(argv) in (3, 4) and argv[1] == "--attach-canopy":
+        detail_path = pathlib.Path(argv[2])
+        survey_path = pathlib.Path(argv[3]) if len(argv) == 4 else default_survey
+        dataset = json.loads(detail_path.read_text())
+        runtime_canopy, canopy_summary = attach_survey_canopy(
+            dataset["roads"], dataset["buildings"], dataset["junctions"], survey_path
+        )
+        dataset["canopy"] = runtime_canopy
+        dataset.setdefault("preparation", {})["corridorCanopy"] = canopy_summary
+        detail_path.write_text(json.dumps(dataset, separators=(",", ":")) + "\n")
+        print(f"canopy: {canopy_summary}")
+        print(f"json: {detail_path.stat().st_size} bytes")
+        return 0
     if len(argv) not in (5, 6):
         print(__doc__)
         return 2
     dem_path, r6_path, r8_path, st_path = (pathlib.Path(a) for a in argv[1:5])
-    default_survey = pathlib.Path(__file__).resolve().parent.parent / "evidence" / "p1-09" / "survey-surfaces.json"
     survey_path = pathlib.Path(argv[5]) if len(argv) == 6 else default_survey
     dem = GeoTiff(dem_path)
     layer6 = json.loads(r6_path.read_text())
@@ -759,6 +979,7 @@ def main(argv: list[str]) -> int:
     junctions = [{"id": jid, "label": label, "e": e, "n": n,
                   "ground": round(dem.sample(e, n), 2), "reference": ref}
                  for jid, label, e, n, ref in junction_refs]
+    runtime_canopy, canopy_summary = attach_survey_canopy(roads, buildings, junctions, survey_path)
 
     dataset = {
         "schemaVersion": 1,
@@ -779,6 +1000,7 @@ def main(argv: list[str]) -> int:
         "roads": roads,
         "buildings": buildings,
         "junctions": junctions,
+        "canopy": runtime_canopy,
         "start": {"roadLabel": "N Sabana Barrigada Drive", "e": 264075.0, "n": None, "heading": None},
         "preparation": {
             "inputs": {
@@ -792,6 +1014,7 @@ def main(argv: list[str]) -> int:
             "endpointsSnapped": snapped,
             "buildingsWithCentreInside": sum(1 for b in buildings if b["centreInside"]),
             "corridorRoofs": corridor_summary,
+            "corridorCanopy": canopy_summary,
         },
     }
 

@@ -17,6 +17,7 @@ import { epsg8693ToLocal, type LocalOrigin } from '../../graphics/threeRenderer'
 import { distanceToPath, distanceToSegment, pointInRing } from '../walkModel';
 import { kerbRadius } from './roads';
 import { MAX_PROJECTION_M } from './architecture';
+import { distanceToFlatCorridor } from './canopy';
 import { hash, seeded } from './random';
 
 /**
@@ -35,6 +36,8 @@ export const ROAD_CANOPY_GAP_M = 1;
 export const JUNCTION_CLEARANCE_M = 14;
 /** No plant stands within this distance of the walk start. */
 export const START_CLEARANCE_M = 15;
+/** Clear gap between procedural crowns and the flat-ended measured Lirio corridor. */
+export const CORRIDOR_PLANT_GAP_M = 0.5;
 /** Corridor kept clear beyond each road that leaves the sample, so the road's line of sight continues. */
 export const EXIT_CORRIDOR_HALF_WIDTH_M = 14;
 
@@ -163,6 +166,7 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
   const keepOut: EN[] = manifest.junctions.map((j) => [j.e, j.n] as const);
   const start: EN = [manifest.start.e, manifest.start.n];
   const rays = exitRays(manifest);
+  const corridor = manifest.canopy;
   const plants: Plant[] = [];
 
   const spacing = opts.lite ? 10.5 : 7.8;
@@ -185,7 +189,8 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
       else kind = roll < 0.18 ? 'palm' : roll < 0.62 ? 'broadleaf' : roll < 0.7 ? 'flame' : roll < 0.82 ? 'shrub' : 'none';
       if (kind === 'none') continue;
       const plant = makePlant(kind, pe, pn, opts.groundAt(pe, pn), sizeRoll, yaw, tint, true);
-      // Canopy and trunk stay off every road, kerb, junction and the start.
+      // Canopy and trunk stay off every road, kerb, junction, start and the measured Lirio corridor.
+      if (corridor && distanceToFlatCorridor(pe, pn, corridor.route, corridor.corridorHalfWidth) < plant.reach + CORRIDOR_PLANT_GAP_M) continue;
       if (roadEdgeDistance(manifest, pe, pn) < plant.reach + ROAD_CANOPY_GAP_M) continue;
       if (keepOut.some(([je, jn]) => Math.hypot(pe - je, pn - jn) < JUNCTION_CLEARANCE_M + plant.reach)) continue;
       if (Math.hypot(pe - start[0], pn - start[1]) < START_CLEARANCE_M + plant.reach) continue;
@@ -237,8 +242,9 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
       const kindRoll = rand();
       const kind: PlantKind = d < 70 && !opts.lite ? (kindRoll < 0.15 ? 'palm' : kindRoll < 0.35 ? 'flame' : 'broadleaf') : 'clump';
       const plant = makePlant(kind, pe, pn, opts.backdropAt(pe, pn), sizeRoll, yaw, tint, false);
-      // Nothing from the backdrop leans over the sample edge.
+      // Nothing from the backdrop leans over the sample edge or into the measured Lirio corridor.
       if (d < plant.reach + 1) continue;
+      if (corridor && distanceToFlatCorridor(pe, pn, corridor.route, corridor.corridorHalfWidth) < plant.reach + CORRIDOR_PLANT_GAP_M) continue;
       // Edge footprints extend beyond the tile, even past the stitched strip.
       const clearance = plant.reach + MAX_PROJECTION_M;
       if (nearestBuilding(fps, pe, pn, clearance) < clearance) continue;
