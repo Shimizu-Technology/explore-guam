@@ -118,7 +118,7 @@ function validateRoof(roof: unknown, ring: readonly EN[], base: number, top: num
         const [a, b, c] = facets[label]!;
         for (const [e, n] of points) {
           const h = a * (e - ox) + b * (n - oy) + c;
-          if (!Number.isFinite(h) || h <= base || h > top + 0.05) {
+          if (!Number.isFinite(h) || h <= base + 1 || h > top + 0.05) {
             return 'Measured roof height is incompatible with building solid';
           }
           peak = Math.max(peak, h);

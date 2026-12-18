@@ -187,8 +187,10 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(dialog).toContainText('Road widths are estimates.');
     await expect(dialog).toContainText('A fixed pattern places the trees and shrubs. Their positions are not mapped.');
     await expect(dialog).toContainText('Roof details on four measured buildings may be more than 2 m out of place.');
-    await expect(dialog).toContainText('29 roofs use measured 2020 NOAA lidar profiles (InPort 64811)');
-    await expect(dialog).toContainText('4 canopy-obscured outlines keep positive low-rise estimates');
+    await expect(dialog).toContainText('29 roofs use measured 2020 NOAA lidar profiles.');
+    await expect(dialog).toContainText('Trees obscured four other roofs, so their heights are estimates.');
+    await expect(dialog).toContainText('InPort 64811');
+    await expect(dialog).toContainText('InPort 64812');
     await expect(dialog).toContainText('20200123_264000e_1492000n.copc.laz');
     await expect(dialog).toContainText('20200123_264000e_1492500n.copc.laz');
     await expect(dialog).toContainText('cb_2023_us_state_500k');

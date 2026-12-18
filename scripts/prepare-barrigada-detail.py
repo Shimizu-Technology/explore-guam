@@ -20,6 +20,7 @@ Usage:
 
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import json
 import math
@@ -503,7 +504,7 @@ def _rle_decode(pairs: list[int], expected: int) -> list[int]:
     out: list[int] = []
     for i in range(0, len(pairs), 2):
         label, run = pairs[i], pairs[i + 1]
-        if not isinstance(label, int) or not isinstance(run, int) or run <= 0:
+        if type(label) is not int or type(run) is not int or not 0 < run <= expected - len(out):
             raise ValueError("Malformed RLE label pair")
         out.extend([label] * run)
     if len(out) != expected:
@@ -514,8 +515,28 @@ def _rle_decode(pairs: list[int], expected: int) -> list[int]:
 def _measured_roof_bounds(ring: list[list[float]], origin: list[float], facets: list[list[float]], grid: dict) -> tuple[float, float]:
     """Exact min and max height of a piecewise-planar measured roof over the footprint polygon."""
     e0, n0, cell = float(grid["e0"]), float(grid["n0"]), float(grid["cell"])
-    cols, rows = int(grid["cols"]), int(grid["rows"])
+    cols, rows = grid["cols"], grid["rows"]
+    if any(type(size) is not int or not 1 <= size <= 512 for size in (cols, rows)) or not 0 < cell <= 5:
+        raise ValueError("Invalid roof grid dimensions")
+    if not 1 <= len(facets) <= 16:
+        raise ValueError("Invalid roof plane count")
+    for a, b, c in facets:
+        if not all(map(math.isfinite, (a, b, c))) or math.hypot(a, b) > 2:
+            raise ValueError("Invalid roof plane or slope")
     labels = _rle_decode(grid["labels"], cols * rows)
+    if any(not 0 <= label < len(facets) for label in labels):
+        raise ValueError("Roof plane index out of range")
+
+    # Mirror roofGrid.ts. Only the original neighbours vote, never earlier replacements.
+    rendered = labels.copy()
+    for row in range(1, rows - 1):
+        for col in range(1, cols - 1):
+            i = row * cols + col
+            votes = Counter(labels[i + dy * cols + dx] for dy in (-1, 0, 1)
+                            for dx in (-1, 0, 1) if dx or dy)
+            label, count = votes.most_common(1)[0]
+            if count >= 6:
+                rendered[i] = label
     ox, oy = float(origin[0]), float(origin[1])
     ring_t = [(p[0], p[1]) for p in ring]
     xs = [p[0] for p in ring_t]
@@ -523,15 +544,19 @@ def _measured_roof_bounds(ring: list[list[float]], origin: list[float], facets: 
     if min(xs) < e0 - 1e-9 or max(xs) > e0 + cols * cell + 1e-9 or min(ys) < n0 - 1e-9 or max(ys) > n0 + rows * cell + 1e-9:
         raise ValueError("Measured roof grid does not cover the building outline")
 
-    def eval_cell(col: int, row: int, e: float, n: float) -> float:
-        k = labels[row * cols + col]
-        if not 0 <= k < len(facets):
-            raise ValueError(f"Facet label {k} out of range")
-        a, bf, c = facets[k]
-        return a * (e - ox) + bf * (n - oy) + c
-
     zmin = math.inf
     zmax = -math.inf
+
+    def include_vertex(col: int, row: int, e: float, n: float) -> None:
+        nonlocal zmin, zmax
+        i = row * cols + col
+        for label in {labels[i], rendered[i]}:
+            a, b, c = facets[label]
+            z = a * (e - ox) + b * (n - oy) + c
+            if not math.isfinite(z):
+                raise ValueError("Non-finite roof height")
+            zmin = min(zmin, z)
+            zmax = max(zmax, z)
 
     # 1. Cell corners inside ring
     for row in range(rows):
@@ -544,9 +569,7 @@ def _measured_roof_bounds(ring: list[list[float]], origin: list[float], facets: 
                 continue
             for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
                 if point_in_ring((cx, cy), ring_t):
-                    z = eval_cell(col, row, cx, cy)
-                    zmin = min(zmin, z)
-                    zmax = max(zmax, z)
+                    include_vertex(col, row, cx, cy)
 
     # 2. Ring vertices and edge-grid intersections (evaluated on inward side)
     for i in range(len(ring_t)):
@@ -581,9 +604,7 @@ def _measured_roof_bounds(ring: list[list[float]], origin: list[float], facets: 
             col = max(0, min(cols - 1, math.floor((em - e0) / cell)))
             row = max(0, min(rows - 1, math.floor((nm - n0) / cell)))
             for t in (t0, t1):
-                z = eval_cell(col, row, a[0] + de * t, a[1] + dn * t)
-                zmin = min(zmin, z)
-                zmax = max(zmax, z)
+                include_vertex(col, row, a[0] + de * t, a[1] + dn * t)
 
     if not math.isfinite(zmin) or not math.isfinite(zmax):
         raise ValueError("Measured roof produced no valid heights")

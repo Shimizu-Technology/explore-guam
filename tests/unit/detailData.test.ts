@@ -270,7 +270,8 @@ describe('Street data validation and bad data', () => {
       } }],
     });
     expect(validateDetailManifest(manifest(104))).toBeNull();
-    for (const height of [98, 120]) expect(validateDetailManifest(manifest(height))).toMatch(/roof/i);
+    expect(validateDetailManifest(manifest(101.01))).toBeNull();
+    for (const height of [98, 100.6, 101, 120]) expect(validateDetailManifest(manifest(height))).toMatch(/roof/i);
   });
 
   it('rejects malformed scenery inputs before building any meshes', () => {
@@ -288,6 +289,7 @@ describe('Street data validation and bad data', () => {
       { status: 'invented' },
       { status: 'estimate', reason: '' },
       { ...measuredRoof, facets: [] },
+      { ...measuredRoof, facets: Array(17).fill([0, 0, measuredBldg.top]) },
       { ...measuredRoof, facets: [[3.5, 0, measuredBldg.top]] },
       { ...measuredRoof, grid: { ...measuredRoof.grid, e0: measuredRoof.grid.e0 + 50 } },
       { ...measuredRoof, grid: { ...measuredRoof.grid, labels: [99, measuredRoof.grid.cols * measuredRoof.grid.rows] } },

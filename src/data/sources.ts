@@ -83,9 +83,9 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
 ];
 
 export const MODELED_FEATURES_NOTICE =
-  'The island and street views use 2020 NOAA ground elevations (InPort 64812) at true vertical scale. The blue coastal bands are decorative and do not show depth. Sky, ocean shading and land colors are illustrative. The sun and its shadows are a fixed morning scene. ' +
+  'The island and street views use 2020 NOAA ground elevations at true vertical scale. The blue coastal bands are decorative and do not show depth. Sky, ocean shading and land colors are illustrative. The sun and its shadows are a fixed morning scene. ' +
   'In Barrigada Heights, roads and all 180 building outlines come from mapped data. Road widths are estimates. Lane markings and wall finishes show one possible appearance. Trees, shrubs, windows and roof fittings are illustrative. A fixed pattern places the trees and shrubs. Their positions are not mapped. ' +
-  'Within 30 m of Lirio Avenue, 29 roofs use measured 2020 NOAA lidar profiles (InPort 64811) and 4 canopy-obscured outlines keep positive low-rise estimates. All 33 use neutral finishes without invented roof equipment. Roof details on four measured buildings may be more than 2 m out of place. The 2020 survey predates Typhoon Mawar (May 2023) and later changes. The other 147 buildings have illustrative heights, roofs, colors and fittings.';
+  'Within 30 m of Lirio Avenue, 29 roofs use measured 2020 NOAA lidar profiles. Trees obscured four other roofs, so their heights are estimates. All 33 use neutral finishes without invented roof equipment. Roof details on four measured buildings may be more than 2 m out of place. The 2020 survey predates Typhoon Mawar (May 2023) and later changes. The other 147 buildings have illustrative heights, roofs, colors and fittings.';
 
 export const DISCLAIMERS: readonly string[] = [
   'Not for navigation: never use this map or future 3D views for maritime, aviation, emergency, or land navigation.',

@@ -235,7 +235,8 @@ describe('FlightModel safe street landing', () => {
     const flight = new FlightModel(data);
     const walk = new WalkModel(data);
     let checked = 0;
-    for (const { ring } of data.manifest.buildings) {
+    let measured = 0;
+    for (const { ring, roof } of data.manifest.buildings) {
       const e = ring.reduce((sum, p) => sum + p[0], 0) / ring.length;
       const n = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
       if (!pointInRing(e, n, ring) || !flight.setPose(e, n, 0, 307, -35)) continue;
@@ -251,7 +252,9 @@ describe('FlightModel safe street landing', () => {
         expect(frame.opacity).toBeCloseTo(Math.abs(1 - 2 * t));
       }
       checked++;
+      if (roof?.status === 'measured') measured++;
     }
+    expect(measured).toBe(29);
     expect(checked).toBeGreaterThanOrEqual(160);
   });
 
