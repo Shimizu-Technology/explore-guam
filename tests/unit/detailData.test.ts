@@ -32,7 +32,7 @@ describe('Barrigada Heights street data (EPSG:8693)', () => {
     expect(validateDetailManifest(manifest)).toBeNull();
   });
 
-  it('matches the independent junction heights within 1 m and climbs from Route 16 to Lirio and S Sabana', () => {
+  it('matches the original references and new ground regression values within 1 m and climbs from Route 16 to Lirio and S Sabana', () => {
     const refs: Record<string, number> = {
       'route-16': 125.0,
       carinoso: 136.5,
@@ -182,7 +182,7 @@ describe('Barrigada Heights street data (EPSG:8693)', () => {
       }
       expect(road.width / 2).toBeLessThan(road.minBuildingClearance);
     }
-    // Independent figures from the geography check (geography-qa.md, December 18, 2026).
+    // Regression values for the expanded road and footprint set.
     expect(byLabel('N Sabana Barrigada Drive')[0]!.minBuildingClearance).toBeCloseTo(5.4, 0);
     expect(byLabel('Lirio Avenue')[0]!.minBuildingClearance).toBeCloseTo(5.3, 0);
     expect(byLabel('Carinoso')[0]!.minBuildingClearance).toBeCloseTo(10.6, 0);

@@ -6,7 +6,7 @@ The street view loads two local files on demand when a visitor chooses **Walk N 
 | --- | ---: | --- |
 | `public/data/barrigada-detail.json` | 53,005 | Roads, canonical building solids, junction checks, start pose, input checksums |
 | `public/data/barrigada-ground.bin` | 805,654 | Ground heights, Uint16 little-endian centimetres above 73 m, rows south to north |
-| `dist/assets/streetView-*.js` | 51,561 on disk | Street renderer, procedural streetscape and controls, loaded with the data |
+| `dist/assets/streetView-*.js` | 51,570 on disk | Street renderer, procedural streetscape and controls, loaded with the data |
 
 All horizontal coordinates are EPSG:8693 (NAD83(MA11) / UTM zone 55N) metres over `264000–264500 E` and `1491750–1492500 N` (500 m × 750 m). Heights are GUVD04 (Geoid12B) metres from the NOAA DEM. The scene uses a local frame with `x = easting − 264250`, `y = height`, `z = 1492125 − northing`, so north is `−z` and the vertical scale is true.
 
@@ -49,7 +49,7 @@ The [preparation script](../scripts/prepare-barrigada-detail.py) uses only the P
 | Footprints with centres inside | 167 of 180 |
 | Minimum centreline clearance to a footprint | N Sabana 5.36 m, Lirio 5.26 m, Flores Rosa Loop 7.72 m, S Sabana 7.26 m, Carinoso 10.55 m, Route 16 17.15 m, unnamed link 2.49 m |
 
-The references come from an earlier smoothed 1 m ground experiment rounded to 0.5 m, so differences under 1 m are expected. The unit suite (`tests/unit/detailData.test.ts` and `tests/unit/walkModel.test.ts`) checks these values, the checksum, the absence of attributes, address or parcel fields, and scripted walks along every junction, both carriageways and all four edges.
+The three northern N Sabana references come from an earlier smoothed 1 m ground experiment rounded to 0.5 m. The two Flores Rosa and S Sabana reference values are regression snapshots rounded from the DEM. A separate check sampled the median of NOAA 64811 class 2 ground returns within 1.5 m of each junction after subtracting the measured tile offsets (0.46 m east, 0.18 m north and 0.43 m vertical). In table order the medians were 124.283, 136.093, 154.833, 160.183, 164.049 and 166.069 m. These agree with the DEM within 4 cm. Both products come from the same 2020 survey. The unit suite (`tests/unit/detailData.test.ts` and `tests/unit/walkModel.test.ts`) checks these values, the checksum, the absence of attributes, address or parcel fields, and scripted walks along every junction, both carriageways and all four edges.
 
 ## Regenerate
 
@@ -91,7 +91,7 @@ The streetscape is generated in the browser from the same data. No art, textures
 ### Buildings
 
 - Walls stand on each footprint ring. A darker concrete plinth shows where the ground falls away below the floor, which is taken as the highest ground under the footprint (`top − storeys × 3.2 − 0.4`).
-- Roof forms are chosen by pattern from the footprint. Rectangles and L-shapes under 600 m², whose rectangle corners lie within 15 cm of the outline (outlines are rounded to 0.1 m), can carry a hipped or gabled roof. 51 of the 111 buildings do: 33 hipped and 18 gabled. The other 60 have flat roofs. The eave sits at least 2.7 m above the floor, and the ridge reaches the solid's estimated top. Flat roofs are concrete, with a 0.9 m parapet around a deck, with a water tank, solar panels or a roof unit on some of them.
+- Roof forms are chosen by pattern from the footprint. Rectangles and L-shapes under 600 m², whose rectangle corners lie within 15 cm of the outline (outlines are rounded to 0.1 m), can carry a hipped or gabled roof. The 180 buildings have 51 hipped, 31 gabled and 98 flat roofs. The eave sits at least 2.7 m above the floor, and the ridge reaches the solid's estimated top. Flat roofs are concrete, with a 0.9 m parapet around a deck, with a water tank, solar panels or a roof unit on some of them.
 - Windows are dark glass with a light frame, one or two per 3 m of wall on each storey. On flat-roofed buildings, about 60 % of windows have a concrete hood. Windows are skipped where the hillside would cover them. Colours come from a warm island palette.
 - **Envelope.** Nothing rises above the solid's `top`. Glass and frames sit 3 cm proud of the wall. Eaves and hoods reach at most 0.42 m past the outline (at an eave corner), and only from 2.2 m above the floor. Walls sink at least 0.6 m below the drawn ground, including edge buildings over the backdrop. The collision prism (`ring`, `top`) and the walk model are unchanged.
 
@@ -100,23 +100,23 @@ The streetscape is generated in the browser from the same data. No art, textures
 - Coconut palms, round broadleaf trees, flame trees (about a third in bloom), shrubs (a quarter flowering) and, outside the sample, low-detail canopy clumps. A smooth noise field leaves open lawns between groves. Near buildings, palms and shrubs are more common.
 - **Clearances.** Every part of every plant in the sample stays at least 1 m outside the drawn kerb, more than its full reach (1.2 radii, plus a palm's lean) from each road edge. No plant stands within 14 m of a mapped junction or 15 m of the walk start. Both planting passes keep the full crown reach, including palm lean, plus 0.42 m for projecting eaves and hoods, clear of every footprint. Backdrop plants stay 12 m outside the sample, off the stitched edge, and out of a 14 m corridor beyond each road that leaves the sample.
 - **Maximum plant height: 11 m above the ground at the trunk** (`MAX_PLANT_HEIGHT_M`, exported from `streetScene.ts` for flight safety bounds). The tallest palms reach 10.1 m, broadleaf trees 8.3 m, flame trees 5.5 m and backdrop clumps 8.7 m.
-- Full quality draws 1,670 plants in the sample and 1,979 in the backdrop. Software graphics and coarse-pointer devices use simpler shapes and draw 919 and 903 plants respectively.
+- Across the sample, plants taller than 7 m are omitted if their tops would stand more than 11 m above the lowest of eight terrain samples taken 1 m beyond the crown. Full quality draws 2,347 plants in the sample and 2,393 in the backdrop. Software graphics and coarse-pointer devices use simpler shapes and draw 1,294 and 1,060 plants respectively.
 
 ### Light and shadow
 
-- A warm sun from the east-southeast, 52° above the horizon, with a sky and ground fill. One directional shadow map covers the sample (4096² full, 2048² lite) and is rendered once: the light and scene never move, so the shadow map is not redrawn while walking, and idle frames are still skipped.
+- A warm sun from the east-southeast, 52° above the horizon, with a sky and ground fill. The expanded shadow box spans about 976 m (previously 730 m), which reduces fine shadow detail. One directional shadow map covers the sample (4096² full, 2048² lite) and is rendered once: the light and scene never move, so the shadow map is not redrawn while walking, and idle frames are still skipped.
 - Static contact shading darkens the ground under each canopy and along wall feet, so shadows read even where the map is coarse.
 - Route 16 carries an illustrative dashed lane line.
 
 ### Landscape beyond the sample
 
-- The 10 m backdrop leaves out every cell within 10 m of the sample. A stitched strip joins the ground's 1,000 edge vertices (every 2 m, exact heights, colours and normals) to the backdrop posts 10 m outside, so there is no step, gap or seam. The soil skirt below the edge remains as a second guard.
-- Beyond the 1.5 km backdrop, an apron runs 2.6 km further. Its first row copies the backdrop edge exactly. Later rows smooth those heights along the edge, ease them to their average with a slight fall, and fade toward the haze colour. These distant heights are estimated.
+- The 10 m backdrop leaves out every cell within 10 m of the sample. A stitched strip joins the ground's 1,250 edge vertices (every 2 m, exact heights, colours and normals) to the backdrop posts 10 m outside, so there is no step, gap or seam. The soil skirt below the edge remains as a second guard.
+- Beyond the 1.5 × 1.75 km backdrop, an apron runs 2.6 km further. Its first row copies the backdrop edge exactly. Later rows smooth those heights along the edge, ease them to their average with a slight fall, and fade toward the haze colour. These distant heights are estimated.
 - Roads end flush with the sample edge. Each segment, rounded join and stripe is clipped at terrain rows, columns and triangle diagonals. The kerb, asphalt and paint follow the same planes as the ground with lifts of 5, 10 and 13 cm respectively. The orange boundary fence still marks the limit, and the backdrop is a muted colour so the edge stays legible.
 
 ### Checks
 
-`tests/unit/scenery.test.ts` checks the built geometry: every roof and fitting under its solid's top, the projection limits, wall bottoms below the drawn surface at every outline vertex, a watertight surface from the ground to the apron (only the outermost apron ring is open), every terrain triangle facing up, no backdrop inside the sample, the edge strip at the ground's exact heights, roads draped 5–13 cm above the drawn ground inside the sample, plant heights and ground contact per instance, and every plant vertex off the kerbs. `scripts/render-scenery.mjs` renders `tests/visual/scenery.html` (a local Vite page that is never built) from ground, aerial and edge poses. It also renders all four edges and two corners from above against a magenta background and counts background pixels below the horizon.
+`tests/unit/scenery.test.ts` checks the built geometry: every roof and fitting under its solid's top, the projection limits, wall bottoms below the drawn surface at every outline vertex, a watertight surface from the ground to the apron (only the outermost apron ring is open), every terrain triangle facing up, no backdrop inside the sample, the edge strip at the ground's exact heights, roads draped 5–13 cm above the drawn ground inside the sample, plant heights and ground contact per instance, and every plant vertex off the kerbs. `scripts/render-scenery.mjs` renders `tests/visual/scenery.html` (a local Vite page that is never built) from ground, aerial and edge poses. It also renders all four edges and all four corners from above against a magenta background and counts background pixels below the horizon.
 
 ## Walking and flight
 

@@ -15,6 +15,7 @@ import {
   settled,
   suffix,
   Touch,
+  waitModeSettled,
   waitReady,
   type Pose,
 } from './walkHelpers';
@@ -215,11 +216,22 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
     const sSabanaJ = junction('s-sabana');
     const flNorthIdx = lirio.findIndex(([e, n]) => Math.hypot(e - flNorth.e, n - flNorth.n) < 0.5);
     const flSouthIdx = lirio.findIndex(([e, n]) => Math.hypot(e - flSouth.e, n - flSouth.n) < 0.5);
+    const loop = roadsByLabel('Flores Rosa Loop')[0]!;
+    const tryTurn = async (j: typeof flNorth) => {
+      const [e, n] = loop.path[0]!;
+      const next = Math.hypot(e - j.e, n - j.n) < 0.5 ? loop.path[1]! : loop.path.at(-2)!;
+      const onLoop = await walkTo(page, testInfo, next);
+      expect(onLoop.road).toBe(loop.id);
+      await walkTo(page, testInfo, [j.e, j.n]);
+      await expectAtJunction(page, j.id);
+    };
     await walkPath(page, testInfo, lirio.slice(1, flNorthIdx + 1));
     await expectAtJunction(page, 'flores-rosa-north');
+    await tryTurn(flNorth);
     await walkPath(page, testInfo, lirio.slice(flNorthIdx + 1, flSouthIdx + 1));
     const atFlSouth = await expectAtJunction(page, 'flores-rosa-south');
     expect(atFlSouth.n).toBeLessThan(1492000);
+    await tryTurn(flSouth);
     await walkPath(page, testInfo, lirio.slice(flSouthIdx + 1));
     const atSSabana = await expectAtJunction(page, 's-sabana');
     expect(atSSabana.n).toBeLessThan(1491835);
@@ -280,6 +292,19 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
     await expect.poll(async () => Math.abs((((await pose(page)).heading - before.heading + 540) % 360) - 180)).toBeCloseTo(180, 0);
     await capture(page, testInfo, 'landscape');
     await page.setViewportSize(original);
+
+    // Fly across the former southern edge and land inside the extension.
+    await activate(page.getByTestId('street-fly-btn'), testInfo);
+    await waitModeSettled(page, 'fly');
+    await face(page, testInfo, [flSouth.e, flSouth.n]);
+    const across = await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' },
+      (p) => p.n < 1491960, 90_000);
+    expect(across.eye - across.ground).toBeGreaterThan(12);
+    await activate(page.getByTestId('street-walk-btn'), testInfo);
+    await waitModeSettled(page, 'walk');
+    const landed = await settled(page);
+    expect(landed.n).toBeLessThan(1492000);
+    expect(landed.eye - landed.ground).toBeCloseTo(1.6, 1);
 
     expect(blocked).toEqual([]);
     expect(errors).toEqual([]);

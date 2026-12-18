@@ -19,7 +19,7 @@ describe('FlightModel bounds, ceiling and clearances', () => {
   it('computes a finite practical ceiling above the highest ridge and roof', () => {
     const flight = new FlightModel(data);
     const maxTop = Math.max(...data.manifest.buildings.map((b) => b.top));
-    expect(flight.ceiling % 5).toBe(0);
+    expect(flight.ceiling).toBe(250);
     expect(flight.ceiling).toBeGreaterThanOrEqual(maxTop + 60);
     expect(flight.ceiling).toBeLessThanOrEqual(maxTop + 70);
   });

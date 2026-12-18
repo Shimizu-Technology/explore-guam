@@ -314,8 +314,11 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await settled(page);
     const overRoof = await flightPose(page);
     const building = readManifestJson().buildings.find((b) => pointInRing(overRoof.e, overRoof.n, b.ring));
-    expect(building).toBeDefined();
-    expect(building!.centreInside).toBe(true);
+    // The original landing fixture, identified by its canonical outline after renumbering.
+    expect(building?.ring).toEqual([
+      [264060.6, 1492222.9], [264063.5, 1492222], [264062.2, 1492217.7],
+      [264078.6, 1492212.6], [264094.8, 1492264.1], [264075.4, 1492270.2],
+    ]);
     expect(overRoof.eye).toBeGreaterThan(building!.top);
 
     // Tap Walk: lands on nearest safe street with heading preserved and shows explanation + Return to start.

@@ -68,8 +68,10 @@ export function validateDetailManifest(payload: unknown): string | null {
   // Version 1 uses a centred 1.5 km × 1.75 km backdrop (500 m margin on all sides).
   // The apron and stitched edge depend on aligned 10 m cells around the entire 1 m sample.
   const bg = ground.backdrop;
-  if (bg.step !== 10 || bg.cols !== 151 || bg.rows !== 176
-    || bg.minE !== DETAIL_BOUNDS.minE - 500 || bg.minN !== DETAIL_BOUNDS.minN - 500) {
+  const margin = 500;
+  if (bg.step !== 10 || bg.minE !== DETAIL_BOUNDS.minE - margin || bg.minN !== DETAIL_BOUNDS.minN - margin
+    || bg.minE + bg.step * (bg.cols - 1) !== DETAIL_BOUNDS.maxE + margin
+    || bg.minN + bg.step * (bg.rows - 1) !== DETAIL_BOUNDS.maxN + margin) {
     return 'Invalid backdrop grid';
   }
   const expectedBytes = (gridCells(d) + gridCells(ground.backdrop)) * Uint16Array.BYTES_PER_ELEMENT;

@@ -283,6 +283,18 @@ describe('Collisions, edges and reset', () => {
     for (const edge of expected) expect(res.limits).toContain(edge);
   });
 
+  it('stops at the building that covers the northeast corner', () => {
+    const model = new WalkModel(data);
+    expect(model.teleport(264496, 1492496, 45)).toBe(false);
+    expect(model.teleport(264470, 1492470, 45)).toBe(true);
+    const result = model.step({ ...idleInput(), forward: 1, run: true }, 6);
+    const { e, n } = model.getPose();
+    expect(result.blocked).toBe(true);
+    expect(result.moved).toBeGreaterThan(0);
+    expect(model.isFree(e, n)).toBe(true);
+    expect(model.insideWalkable(e, n)).toBe(true);
+  });
+
   it('caps diagonal speed and clamps lateral input in both directions', () => {
     for (const strafe of [-3, 3]) {
       const model = new WalkModel(data);

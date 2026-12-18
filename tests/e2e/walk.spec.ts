@@ -1,5 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { readManifestJson } from '../unit/detailFixture';
 import { expect, test } from '@playwright/test';
 import {
   activate,
@@ -203,12 +202,10 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     expect(atJunction.roadLabel).toBe('N Sabana and Route 16');
     // Either road can be nearest at the shared vertex. Measure the actual approach.
     expect(Math.hypot(atJunction.e - 264018.4, atJunction.n - 1492208.1)).toBeLessThan(12);
-    const manifestRoads = (JSON.parse(fs.readFileSync(path.resolve('public/data/barrigada-detail.json'), 'utf-8')) as {
-      roads: { id: string; label: string }[];
-    }).roads;
-    const junctionRoadIds = manifestRoads
-      .filter((r) => r.label === 'N Sabana Barrigada Drive' || r.label === 'Route 16 (Army Drive)')
+    const junctionRoadIds = readManifestJson().roads
+      .filter((r) => r.path.some(([e, n]) => e === 264018.4 && n === 1492208.1))
       .map((r) => r.id);
+    expect(junctionRoadIds).toHaveLength(2);
     expect(junctionRoadIds).toContain(atJunction.road);
     // Include the right turn even within the narrower portrait field of view.
     await drag(-69, -29);

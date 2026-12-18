@@ -33,7 +33,7 @@ export interface RenderedAtlas {
  * - Subtle EPSG:8693 coordinate graticule
  * - Accurate U.S. Census 2023 Guam & Cocos Island shorelines
  * - Contextual orientation landmarks
- * - Interactive, keyboard-focusable Barrigada Heights pilot target (500 m tile)
+ * - Interactive, keyboard-focusable Barrigada Heights pilot target (500 m × 750 m area)
  */
 export function renderGuamAtlasSvg(
   dataset: GuamMapDataset,

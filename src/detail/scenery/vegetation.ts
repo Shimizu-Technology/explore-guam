@@ -27,6 +27,8 @@ import { hash, seeded } from './random';
 
 /** Tallest plant anywhere in the scene, in metres above the ground at its trunk. For flight integration (#5). */
 export const MAX_PLANT_HEIGHT_M = 11;
+/** Check taller crowns against downhill terrain under their outer branches. */
+const SLOPE_CHECK_HEIGHT_M = 7;
 /** Clear gap between any canopy and the drawn kerb edge. */
 export const ROAD_CANOPY_GAP_M = 1;
 /** No plant stands within this distance of a mapped junction. */
@@ -191,7 +193,7 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
       if (near < plant.reach + MAX_PROJECTION_M) continue;
       if (pe - plant.reach < b.minE || pe + plant.reach > b.maxE || pn - plant.reach < b.minN || pn + plant.reach > b.maxN) continue;
       // On steep slopes, ensure the canopy stays within MAX_PLANT_HEIGHT_M of the downhill ground under its reach.
-      if (plant.top - plant.ground > 7) {
+      if (plant.top - plant.ground > SLOPE_CHECK_HEIGHT_M) {
         const r = plant.reach + 1;
         let minNearby = plant.ground;
         for (let k = 0; k < 8; k += 1) {
