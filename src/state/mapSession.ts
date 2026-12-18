@@ -129,15 +129,12 @@ export class MapSessionController {
         return;
       }
       this.activeAbortController = null;
-      const message =
-        error instanceof Error && error.message
-          ? error.message
-          : 'Unable to load the local Guam map dataset.';
+      console.warn('Guam map load failed', error);
       this.setState({
         activeView: 'island',
         loadStatus: 'error',
-        loadError: message,
-        statusMessage: 'Map data could not be loaded. Retry to reload local assets.',
+        loadError: 'We couldn’t open the Guam map.',
+        statusMessage: 'We couldn’t open the Guam map. Try loading it again.',
       });
     }
   }

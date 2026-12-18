@@ -23,7 +23,7 @@ export function detectWebGL2Support(): WebGL2ProbeResult {
     if (!gl) {
       return {
         available: false,
-        reason: 'This browser or device could not start a WebGL 2 graphics context.',
+        reason: 'Your browser couldn’t start WebGL 2.',
       };
     }
 
@@ -37,7 +37,7 @@ export function detectWebGL2Support(): WebGL2ProbeResult {
   } catch {
     return {
       available: false,
-      reason: 'WebGL 2 initialization threw a graphics error in this browser.',
+      reason: 'Your browser couldn’t start WebGL 2.',
     };
   }
 }

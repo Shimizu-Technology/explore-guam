@@ -391,7 +391,7 @@ body {
 }
 
 .control-btn--primary:hover {
-  background: var(--accent-coral-hover);
+  background: #842b15;
   border-color: var(--accent-coral-hover);
 }
 
@@ -565,8 +565,12 @@ body {
   color: var(--ocean-deep);
 }
 
+.fallback-card .floating-card-title,
 .graphics-help {
   grid-column: 1 / -1;
+}
+
+.graphics-help {
   margin: 0;
   font-size: 0.875rem;
   line-height: 1.4;
@@ -578,11 +582,6 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-}
-
-.fallback-card .control-btn {
-  flex-shrink: 0;
-  background: var(--accent-coral-hover);
 }
 
 /* Reserved single-line slot for repeat-tap feedback (UI-07 stability) */

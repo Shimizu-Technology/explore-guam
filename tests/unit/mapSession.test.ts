@@ -82,6 +82,7 @@ describe('MapSessionController shared selection & lifecycle', () => {
   });
 
   it('recovers from missing map data via retryLoad', async () => {
+    const diagnostic = vi.spyOn(console, 'warn').mockImplementation(() => {});
     let shouldFail = true;
     const controller = new MapSessionController({
       loadMap: async () => {
@@ -95,7 +96,9 @@ describe('MapSessionController shared selection & lifecycle', () => {
 
     await controller.initialize();
     expect(controller.getState().loadStatus).toBe('error');
-    expect(controller.getState().loadError).toContain('404');
+    expect(controller.getState().loadError).toBe('We couldn’t open the Guam map.');
+    expect(diagnostic).toHaveBeenCalledWith('Guam map load failed', new Error('HTTP 404'));
+    diagnostic.mockRestore();
 
     shouldFail = false;
     await controller.retryLoad();

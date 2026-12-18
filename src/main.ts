@@ -151,7 +151,7 @@ export function mountExploreGuamApp(
               <span>Map data unavailable</span>
             </h2>
             <p class="state-card-text">
-              ${escapeHtml(detail)} Try loading the local map again.
+              ${escapeHtml(detail)} Try loading it again.
             </p>
             <div class="state-card-actions">
               <button
@@ -272,11 +272,9 @@ export function mountExploreGuamApp(
       cards.push(`
         <section class="floating-card fallback-card" data-testid="webgl-fallback-card"
           aria-labelledby="fallback-card-title">
+          <h2 class="floating-card-title" id="fallback-card-title">3D unavailable</h2>
           <p class="graphics-help">${escapeHtml(state.graphicsReason)} Try enabling hardware acceleration in your browser, then retry.</p>
-          <div>
-            <h2 class="floating-card-title" id="fallback-card-title">3D unavailable</h2>
-            <p class="fallback-status-slot" data-testid="fallback-status-slot">${escapeHtml(retrySummary)}</p>
-          </div>
+          <p class="fallback-status-slot" data-testid="fallback-status-slot">${escapeHtml(retrySummary)}</p>
           <button type="button" class="control-btn control-btn--primary" data-testid="retry-graphics-btn">
             ${iconRefresh()}
             <span>Retry graphics</span>

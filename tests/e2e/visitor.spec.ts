@@ -112,6 +112,9 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(svg).toHaveAttribute('data-view', 'detail');
     const zoomed = await page.getByTestId('guam-shoreline-layer').boundingBox();
     expect(zoomed!.width).toBeGreaterThan(fullIsland!.width);
+    if (testInfo.project.name === 'mobile-touch') {
+      await expect(page.locator('[data-landmark="mount-lamlam"]')).toHaveAttribute('visibility', 'hidden');
+    }
     await expect(detailCard).toContainText('Barrigada Heights');
     await expect(page.getByTestId('close-target-btn')).toBeFocused();
     await expect(detailCard).toContainText('Lirio Avenue');
@@ -290,6 +293,8 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     const errorState = page.getByTestId('error-state');
     await expect(errorState).toBeVisible();
     await expect(errorState).toContainText('Map data unavailable');
+    await expect(errorState).toContainText('We couldn’t open the Guam map.');
+    await expect(errorState).not.toContainText('HTTP');
 
     const retryLoadBtn = page.getByTestId('retry-load-btn');
     if (testInfo.project.name === 'mobile-touch') {
@@ -301,6 +306,18 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(page.getByTestId('guam-atlas-svg')).toBeVisible();
     await expect(errorState).toBeHidden();
     expect(blockedUrls).toEqual([]);
+  });
+
+  test('explains invalid geography without exposing technical errors and can retry', async ({ page }) => {
+    await page.route('**/data/guam-map.json', route => route.fulfill({
+      json: { islands: [] },
+    }), { times: 1 });
+    await page.goto('/');
+    const error = page.getByTestId('error-state');
+    await expect(error).toContainText('We couldn’t open the Guam map.');
+    await expect(error).not.toContainText('EPSG');
+    await page.getByTestId('retry-load-btn').click();
+    await expect(page.getByTestId('guam-atlas-svg')).toBeVisible();
   });
 
   test('cancelling a delayed map leaves a working retry', async ({ page }) => {
