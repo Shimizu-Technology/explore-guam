@@ -494,6 +494,8 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
         if (height > 6) tallEdgeCells++;
       }
     });
+    // Reference counts from the clipped p1.11 survey grid (see p1-11-qa.md).
+    // Both modes must retain those samples, including every crown above 6 m.
     expect(edgeCells).toBe(340);
     expect(tallEdgeCells).toBe(125);
     for (const trunk of view.canopyTrunks) {

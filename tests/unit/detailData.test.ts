@@ -323,6 +323,16 @@ describe('Street data validation and bad data', () => {
     for (const height of [98, 100.6, 101, 120]) expect(validateDetailManifest(manifest(height))).toMatch(/roof/i);
   });
 
+  it('accepts the final partial metre of Lirio but rejects gaps beyond it', () => {
+    const canopy = manifest.canopy!;
+    const withEnd = (to: number) => ({
+      ...manifest, canopy: { ...canopy, gaps: [{ side: 'east', from: 467, to }] },
+    });
+    // The unrounded route is just over 475 m, even though its label rounds to 475.
+    expect(validateDetailManifest(withEnd(476))).toBeNull();
+    expect(validateDetailManifest(withEnd(477))).toMatch(/canopy gap/i);
+  });
+
   it('rejects malformed scenery inputs before building any meshes', () => {
     for (const patch of [{ length: undefined }, { length: -1 }, { length: 1e20 }, { path: [[264150, 1492150], [264150, 1492501]] }, { class: 'unknown' }]) {
       expect(validateDetailManifest({ ...good, roads: [{ ...good.roads[0], ...patch }] })).toMatch(/road/);

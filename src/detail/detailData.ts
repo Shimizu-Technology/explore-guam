@@ -139,7 +139,11 @@ function validateCanopy(canopy: unknown): string | null {
   if (!Array.isArray(c.route) || c.route.length < 2 || !c.route.every(isEN)) {
     return 'Malformed measured canopy route';
   }
-  for (const [e, n] of c.route as readonly EN[]) {
+  const route = c.route as readonly EN[];
+  let routeLength = 0;
+  for (const [i, [e, n]] of route.entries()) {
+    const previous = route[i - 1];
+    if (previous) routeLength += Math.hypot(e - previous[0], n - previous[1]);
     if (e < DETAIL_BOUNDS.minE || e > DETAIL_BOUNDS.maxE || n < DETAIL_BOUNDS.minN || n > DETAIL_BOUNDS.maxN) {
       return 'Measured canopy route extends outside sample bounds';
     }
@@ -177,10 +181,13 @@ function validateCanopy(canopy: unknown): string | null {
   }
   if (total !== cols * rows) return 'Measured canopy height count does not match grid';
   if (!Array.isArray(c.gaps)) return 'Malformed measured canopy gaps';
+  // The final partial metre is a station too. Gap ends are exclusive.
+  const stationCount = Math.ceil(routeLength);
   for (const gap of c.gaps as unknown[]) {
     if (!gap || typeof gap !== 'object') return 'Malformed measured canopy gap';
     const g = gap as Record<string, unknown>;
-    if ((g.side !== 'east' && g.side !== 'west') || !isNum(g.from) || !isNum(g.to) || !Number.isInteger(g.from) || !Number.isInteger(g.to) || g.from < 0 || g.to - g.from < 5) {
+    if ((g.side !== 'east' && g.side !== 'west') || !isNum(g.from) || !isNum(g.to)
+      || !Number.isInteger(g.from) || !Number.isInteger(g.to) || g.from < 0 || g.to > stationCount || g.to - g.from < 5) {
       return 'Malformed measured canopy gap';
     }
   }
