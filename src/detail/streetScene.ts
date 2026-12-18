@@ -18,8 +18,9 @@ import {
   type Material,
 } from 'three';
 import { sampleGrid } from './detailData';
-import type { DetailDataset, DetailRoad, EN, HeightGrid } from './types';
+import type { DetailDataset, EN, HeightGrid } from './types';
 import { epsg8693ToLocal, type LocalOrigin as LocalFrame } from '../graphics/threeRenderer';
+import { roadSurface } from './scenery/roads';
 import { buildingsGeometry } from './scenery/architecture';
 import {
   apronGeometry,
@@ -76,117 +77,6 @@ function boundaryGeometry(frame: LocalFrame, grid: HeightGrid, height: number): 
     colors[i * 3 + 2] = c.b;
   });
   geom.setAttribute('color', new BufferAttribute(colors, 3));
-  return geom;
-}
-
-type HeightAt = (e: number, n: number) => number;
-type Clamp = (e: number, n: number) => EN;
-
-function densify(path: readonly EN[], spacing: number): EN[] {
-  const out: EN[] = [path[0]!];
-  for (let i = 1; i < path.length; i += 1) {
-    const a = path[i - 1]!;
-    const b = path[i]!;
-    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const steps = Math.max(1, Math.ceil(d / spacing));
-    for (let k = 1; k <= steps; k += 1) out.push([a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps]);
-  }
-  return out;
-}
-
-/** Draped ribbon of the given width that follows the drawn ground across and along the road. */
-function ribbon(frame: LocalFrame, heightAt: HeightAt, clamp: Clamp, path: readonly EN[], width: number, lift: number, out: number[]): void {
-  const pts = densify(path, 1.5);
-  const half = width / 2;
-  const left: (readonly [number, number, number])[] = [];
-  const right: (readonly [number, number, number])[] = [];
-  for (let i = 0; i < pts.length; i += 1) {
-    const prev = pts[Math.max(0, i - 1)]!;
-    const next = pts[Math.min(pts.length - 1, i + 1)]!;
-    const te = next[0] - prev[0];
-    const tn = next[1] - prev[1];
-    const tl = Math.hypot(te, tn) || 1;
-    const ne = -tn / tl;
-    const nn = te / tl;
-    const [e, n] = pts[i]!;
-    // Roads end flush with the sample edge instead of hanging over the backdrop.
-    const [le, ln] = clamp(e + ne * half, n + nn * half);
-    const [re, rn] = clamp(e - ne * half, n - nn * half);
-    left.push(epsg8693ToLocal(le, ln, heightAt(le, ln) + lift, frame));
-    right.push(epsg8693ToLocal(re, rn, heightAt(re, rn) + lift, frame));
-  }
-  for (let i = 1; i < pts.length; i += 1) {
-    out.push(...left[i - 1]!, ...right[i - 1]!, ...left[i]!, ...left[i]!, ...right[i - 1]!, ...right[i]!);
-  }
-}
-
-/** Round draped cap so joins and dead ends never show a notch. */
-function disc(frame: LocalFrame, heightAt: HeightAt, clamp: Clamp, centre: EN, radius: number, lift: number, out: number[]): void {
-  const segments = 18;
-  const c = epsg8693ToLocal(centre[0], centre[1], heightAt(centre[0], centre[1]) + lift, frame);
-  for (let i = 0; i < segments; i += 1) {
-    const a0 = (i / segments) * Math.PI * 2;
-    const a1 = ((i + 1) / segments) * Math.PI * 2;
-    const [e0, n0] = clamp(centre[0] + Math.cos(a0) * radius, centre[1] + Math.sin(a0) * radius);
-    const [e1, n1] = clamp(centre[0] + Math.cos(a1) * radius, centre[1] + Math.sin(a1) * radius);
-    out.push(...c, ...epsg8693ToLocal(e0, n0, heightAt(e0, n0) + lift, frame), ...epsg8693ToLocal(e1, n1, heightAt(e1, n1) + lift, frame));
-  }
-}
-
-function roadsGeometry(frame: LocalFrame, heightAt: HeightAt, clamp: Clamp, roads: readonly DetailRoad[], extraWidth: number, lift: number): BufferGeometry {
-  const pos: number[] = [];
-  for (const road of roads) {
-    // Fit the kerb inside the nearest footprint clearance, allowing 5 cm for rounding.
-    const roomPerSide = Math.max(0, road.minBuildingClearance - road.width / 2 - 0.05);
-    const w = road.width + Math.min(extraWidth, 2 * roomPerSide);
-    ribbon(frame, heightAt, clamp, road.path, w, lift, pos);
-    for (let i = 0; i < road.path.length; i += 1) disc(frame, heightAt, clamp, road.path[i]!, w / 2, lift, pos);
-  }
-  // Ribbon winding depends on direction; the material renders both faces.
-  const geom = new BufferGeometry();
-  geom.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  const normals = new Float32Array(pos.length);
-  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
-  geom.setAttribute('normal', new BufferAttribute(normals, 3));
-  return geom;
-}
-
-/** Pieces of `path` between arclengths [s0, s1]. */
-function subPath(path: readonly EN[], s0: number, s1: number): EN[] {
-  const out: EN[] = [];
-  let acc = 0;
-  for (let i = 1; i < path.length; i += 1) {
-    const a = path[i - 1]!;
-    const b = path[i]!;
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const lo = Math.max(s0, acc);
-    const hi = Math.min(s1, acc + len);
-    if (hi > lo && len > 0) {
-      const p0: EN = [a[0] + ((b[0] - a[0]) * (lo - acc)) / len, a[1] + ((b[1] - a[1]) * (lo - acc)) / len];
-      const p1: EN = [a[0] + ((b[0] - a[0]) * (hi - acc)) / len, a[1] + ((b[1] - a[1]) * (hi - acc)) / len];
-      if (!out.length) out.push(p0);
-      out.push(p1);
-    }
-    acc += len;
-  }
-  return out;
-}
-
-/** Dashed lane line along the secondary road (illustrative marking, not surveyed). */
-function laneLineGeometry(frame: LocalFrame, heightAt: HeightAt, clamp: Clamp, roads: readonly DetailRoad[]): BufferGeometry {
-  const pos: number[] = [];
-  for (const road of roads) {
-    if (road.class !== 'secondary') continue;
-    for (let s0 = 4; s0 + 3 < road.length - 2; s0 += 9) {
-      const piece = subPath(road.path, s0, s0 + 3);
-      if (piece.length >= 2) ribbon(frame, heightAt, clamp, piece, 0.14, 0.13, pos);
-    }
-  }
-  const geom = new BufferGeometry();
-  geom.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  const normals = new Float32Array(pos.length);
-  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
-  geom.setAttribute('normal', new BufferAttribute(normals, 3));
   return geom;
 }
 
@@ -276,7 +166,6 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
   const inside = (e: number, n: number) => e >= b.minE && e <= b.maxE && n >= b.minN && n <= b.maxN;
   const groundAt = (e: number, n: number) => drawnHeight(ground, GROUND_STRIDE, e, n);
   const backdropAt = (e: number, n: number) => drawnHeight(backdrop, 1, e, n) - BACKDROP_SINK_M;
-  const clamp: Clamp = (e, n) => [Math.min(b.maxE, Math.max(b.minE, e)), Math.min(b.maxN, Math.max(b.minN, n))];
 
   // Backdrop with a hole one cell wider than the sample, stitched to the ground edge.
   const hole = {
@@ -292,7 +181,7 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
     skipCell: (c, r) => c >= hole.c0 && c < hole.c1 && r >= hole.r0 && r < hole.r1,
   });
 
-  const plants = placeVegetation(manifest, { lite, groundAt, backdropAt, backdropHalf: ((backdrop.cols - 1) * backdrop.step) / 2 });
+  const plants = placeVegetation(manifest, { lite, groundAt, backdropAt, stitchWidth: backdrop.step, backdropHalf: ((backdrop.cols - 1) * backdrop.step) / 2 });
   // Static contact shading: soft darkening under canopies and along wall feet.
   const spots: { e: number; n: number; r: number; k: number }[] = [];
   for (const p of plants) if (p.inSample && p.kind !== 'shrub') spots.push({ e: p.e, n: p.n, r: p.radius * 1.1, k: 0.22 });
@@ -310,14 +199,14 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
   // kerb where roads overlap at junctions and splits.
   const curb = new MeshLambertMaterial({ color: '#cdc6b5', side: DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const asphalt = new MeshLambertMaterial({ color: '#4d5154', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const edges = add(roadsGeometry(frame, groundAt, clamp, manifest.roads, 1.0, 0.05), curb, 'road-edges');
+  const edges = add(roadSurface(frame, ground, manifest.roads, 'kerb'), curb, 'road-edges');
   edges.renderOrder = 1;
   edges.receiveShadow = true;
-  const roads = add(roadsGeometry(frame, groundAt, clamp, manifest.roads, 0, 0.1), asphalt, 'roads');
+  const roads = add(roadSurface(frame, ground, manifest.roads, 'asphalt'), asphalt, 'roads');
   roads.renderOrder = 2;
   roads.receiveShadow = true;
   const paint = new MeshLambertMaterial({ color: '#e9e4d3', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
-  const lines = add(laneLineGeometry(frame, groundAt, clamp, manifest.roads), paint, 'lane-lines');
+  const lines = add(roadSurface(frame, ground, manifest.roads, 'paint'), paint, 'lane-lines');
   lines.renderOrder = 2;
   lines.receiveShadow = true;
 

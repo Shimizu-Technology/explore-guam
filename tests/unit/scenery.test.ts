@@ -1,8 +1,8 @@
 import { BufferGeometry, DirectionalLight, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3 } from 'three';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildStreetScene, MAX_PLANT_HEIGHT_M, type StreetScene } from '../../src/detail/streetScene';
-import { buildingsGeometry, MAX_PROJECTION_M, MIN_PROJECTION_HEIGHT_M, planBuilding } from '../../src/detail/scenery/architecture';
-import { BACKDROP_SINK_M, drawnHeight, GROUND_STRIDE } from '../../src/detail/scenery/landscape';
+import { MAX_PROJECTION_M, MIN_PROJECTION_HEIGHT_M, planBuilding } from '../../src/detail/scenery/architecture';
+import { drawnHeight, GROUND_STRIDE } from '../../src/detail/scenery/landscape';
 import {
   JUNCTION_CLEARANCE_M,
   PLANT_GEOMETRY_TOPS,
@@ -51,17 +51,18 @@ function surfaceAt(view: StreetScene, e: number, n: number): number {
 
 describe('architecture', () => {
   it('keeps every building inside its solid: nothing above the top, projections small and overhead', () => {
-    const lowGround = (e: number, n: number) => (inside(e, n) ? drawnHeight(ground, GROUND_STRIDE, e, n) : Math.min(drawnHeight(backdrop, 1, e, n) - BACKDROP_SINK_M, drawnHeight(ground, GROUND_STRIDE, e, n)) - 1.5);
     let pitched = 0;
     let projecting = 0;
     manifest.buildings.forEach((b, i) => {
       const plan = planBuilding(b, i);
       if (plan.kind !== 'flat') pitched += 1;
       expect(plan.roofTop).toBeLessThanOrEqual(b.top);
-      const { buildings, undersides } = buildingsGeometry(frame, [b], { groundAt: lowGround });
-      for (const geom of [buildings, undersides]) {
+      for (const name of ['buildings', 'building-undersides']) {
+        const geom = mesh(scenes.full, name).geometry;
         const p = geom.getAttribute('position');
-        for (let k = 0; k < p.count; k += 1) {
+        const { start, count } = geom.groups[i]!;
+        if (name === 'buildings') expect(count).toBeGreaterThan(0);
+        for (let k = start; k < start + count; k += 1) {
           const y = p.getY(k);
           expect(y).toBeLessThanOrEqual(b.top + 1e-3);
           const [e, n] = toEN(p.getX(k), p.getZ(k));
@@ -74,7 +75,6 @@ describe('architecture', () => {
             expect(y).toBeGreaterThanOrEqual(plan.floor + MIN_PROJECTION_HEIGHT_M - 0.01);
           }
         }
-        geom.dispose();
       }
     });
     // Varied roofs: a real share of hipped and gabled roofs among the flat concrete ones.
@@ -162,22 +162,26 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
     expect(Math.max(...plants.map((p) => p.top - p.ground))).toBeGreaterThan(8);
   });
 
-  it('keeps junctions, the start and every building clear', () => {
+  it('keeps junctions, the start and every building clear', { timeout: 30_000 }, () => {
     const inSample = plants.filter((p) => p.inSample);
     expect(inSample.length).toBeGreaterThan(quality === 'full' ? 900 : 400);
     for (const p of inSample) {
       for (const j of manifest.junctions) expect(Math.hypot(p.e - j.e, p.n - j.n)).toBeGreaterThanOrEqual(JUNCTION_CLEARANCE_M);
       expect(Math.hypot(p.e - manifest.start.e, p.n - manifest.start.n)).toBeGreaterThanOrEqual(START_CLEARANCE_M);
-      for (const b of manifest.buildings) {
-        expect(pointInRing(p.e, p.n, b.ring)).toBe(false);
-        expect(distanceToRing(p.e, p.n, b.ring)).toBeGreaterThanOrEqual(p.kind === 'shrub' ? p.radius : 1.2);
-      }
     }
     // Backdrop plants never stand on the sample or its stitched edge strip.
     for (const p of plants.filter((pl) => !pl.inSample)) {
       const dx = Math.max(bounds.minE - p.e, 0, p.e - bounds.maxE);
       const dy = Math.max(bounds.minN - p.n, 0, p.n - bounds.maxN);
-      expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(12);
+      expect(Math.max(dx, dy)).toBeGreaterThanOrEqual(backdrop.step + 2);
+    }
+    for (const p of plants) {
+      for (const building of manifest.buildings) {
+        if (pointInRing(p.e, p.n, building.ring) ||
+          distanceToRing(p.e, p.n, building.ring) < p.reach + MAX_PROJECTION_M) {
+          throw new Error(`${p.kind} at ${p.e}, ${p.n} intersects ${building.id}`);
+        }
+      }
     }
   });
 
@@ -277,13 +281,23 @@ describe('landscape continuity', () => {
     for (const name of ['roads', 'road-edges', 'lane-lines']) {
       const p = mesh(view, name).geometry.getAttribute('position');
       expect(p.count).toBeGreaterThan(0);
-      for (let i = 0; i < p.count; i += 1) {
-        const [e, n] = toEN(p.getX(i), p.getZ(i));
-        expect(inside(e, n), `${name} vertex outside the sample at ${e}, ${n}`).toBe(true);
-        const lift = p.getY(i) - drawnHeight(ground, GROUND_STRIDE, e, n);
-        expect(lift).toBeGreaterThanOrEqual(0.049);
-        expect(lift).toBeLessThanOrEqual(0.131);
+      const expected = name === 'roads' ? 0.1 : name === 'road-edges' ? 0.05 : 0.13;
+      let min = Infinity;
+      let max = -Infinity;
+      for (let i = 0; i < p.count; i += 3) {
+        // Include the centroid and edge midpoints. Checking only vertices
+        // misses pavement bridging a slope or cutting through a ridge.
+        for (const [a, b, c] of [[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,0,1],[0,1,1],[1,1,1]] as const) {
+          const sample = (axis: number) => (a * p.getComponent(i, axis) +
+            b * p.getComponent(i + 1, axis) + c * p.getComponent(i + 2, axis)) / (a + b + c);
+          const [e, n] = toEN(sample(0), sample(2));
+          if (!inside(e, n)) throw new Error(`${name} outside the sample at ${e}, ${n}`);
+          const lift = sample(1) - drawnHeight(ground, GROUND_STRIDE, e, n);
+          min = Math.min(min, lift);
+          max = Math.max(max, lift);
+        }
       }
+      expect([min, max], name).toEqual([expect.closeTo(expected, 3), expect.closeTo(expected, 3)]);
     }
   });
 });

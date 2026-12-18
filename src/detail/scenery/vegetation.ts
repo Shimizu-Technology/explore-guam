@@ -14,6 +14,7 @@ import {
 } from 'three';
 import type { DetailBuilding, DetailManifest, EN } from '../types';
 import { epsg8693ToLocal, type LocalOrigin } from '../../graphics/threeRenderer';
+import { MAX_PROJECTION_M } from './architecture';
 import { hash, seeded } from './random';
 
 /**
@@ -63,6 +64,7 @@ export interface PlacementOptions {
   readonly backdropAt: (e: number, n: number) => number;
   /** Half size of the backdrop square around the sample centre. */
   readonly backdropHalf: number;
+  readonly stitchWidth: number;
 }
 
 function segDist(e: number, n: number, a: EN, b: EN): number {
@@ -104,21 +106,17 @@ interface Footprint {
   readonly maxN: number;
 }
 
-/** Distance to the nearest footprint (0 inside one) and that building's height above its floor. */
-function nearestBuilding(fps: readonly Footprint[], e: number, n: number, within: number): { d: number; height: number } {
+/** Distance to the nearest footprint (0 inside one). */
+function nearestBuilding(fps: readonly Footprint[], e: number, n: number, within: number): number {
   let d = Infinity;
-  let height = 0;
   for (const f of fps) {
     if (e < f.minE - within || e > f.maxE + within || n < f.minN - within || n > f.maxN + within) continue;
     const ring = f.b.ring;
     let dd = inRing(e, n, ring) ? 0 : Infinity;
     if (dd > 0) for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) dd = Math.min(dd, segDist(e, n, ring[j]!, ring[i]!));
-    if (dd < d) {
-      d = dd;
-      height = f.b.storeys * 3.2 + 0.4;
-    }
+    d = Math.min(d, dd);
   }
-  return { d, height };
+  return d;
 }
 
 /** Rays beyond each road end that touches the sample edge. */
@@ -196,8 +194,8 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
       const tint = rand();
       if (pe < b.minE + 1 || pe > b.maxE - 1 || pn < b.minN + 1 || pn > b.maxN - 1) continue;
       const near = nearestBuilding(fps, pe, pn, 12);
-      if (near.d === 0) continue;
-      const yard = near.d < 7;
+      if (near === 0) continue;
+      const yard = near < 7;
       // Open lawns and denser groves instead of an even orchard.
       if (!yard && rand() > 0.25 + 0.85 * smoothstep(0.25, 0.7, patch(pe + 4000, pn))) continue;
       let kind: PlantKind | 'none';
@@ -209,11 +207,8 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
       if (roadEdgeDistance(manifest, pe, pn) < plant.reach + ROAD_CANOPY_GAP_M - 1) continue;
       if (keepOut.some(([je, jn]) => Math.hypot(pe - je, pn - jn) < JUNCTION_CLEARANCE_M + plant.reach)) continue;
       if (Math.hypot(pe - start[0], pn - start[1]) < START_CLEARANCE_M + plant.reach) continue;
-      // Clear of walls and, unless the crown rises above it, of the roof.
-      // A palm's drooping fronds hang about 2 m below its top.
-      const crownClearsRoof = kind === 'palm' && plant.top - plant.ground - 2.2 > near.height + 0.5;
-      const needed = kind === 'shrub' ? plant.radius + 0.3 : crownClearsRoof ? 1.2 : Math.max(1.2, plant.radius + 0.4);
-      if (near.d < needed) continue;
+      // Reserve the crown (including palm lean) and overhanging architecture.
+      if (near < plant.reach + MAX_PROJECTION_M) continue;
       if (pe - plant.reach < b.minE || pe + plant.reach > b.maxE || pn - plant.reach < b.minN || pn + plant.reach > b.maxN) continue;
       plants.push(plant);
     }
@@ -236,7 +231,7 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
       const dy = Math.max(b.minN - pn, 0, pn - b.maxN);
       const d = Math.hypot(dx, dy);
       // Stay off the stitched strip (10 m) so every trunk stands on the plain backdrop.
-      if (d < 12) continue;
+      if (Math.max(dx, dy) < opts.stitchWidth + 2) continue;
       if (Math.abs(pe - cE) > half - 12 || Math.abs(pn - cN) > half - 12) continue;
       // Patchy woodland: dense groves, open fields, thinning with distance.
       const grove = smoothstep(0.3, 0.72, patch(pe, pn));
@@ -248,6 +243,9 @@ export function placeVegetation(manifest: DetailManifest, opts: PlacementOptions
       const plant = makePlant(kind, pe, pn, opts.backdropAt(pe, pn), sizeRoll, yaw, tint, false);
       // Nothing from the backdrop leans over the sample edge.
       if (d < plant.reach + 1) continue;
+      // Edge footprints extend beyond the tile, even past the stitched strip.
+      const clearance = plant.reach + MAX_PROJECTION_M;
+      if (nearestBuilding(fps, pe, pn, clearance) < clearance) continue;
       plants.push(plant);
     }
   }

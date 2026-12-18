@@ -19,8 +19,11 @@ import {
   type Pose,
 } from './walkHelpers';
 
-// Street view needs WebGL 2. Headless Chromium provides it through SwiftShader (software).
-test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader'] } });
+// Opt in to a local Metal run. CI and default captures use SwiftShader.
+const hardware = process.env.GUAM_METAL === '1';
+test.use({ launchOptions: { args: hardware
+  ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
+  : ['--enable-unsafe-swiftshader'] } });
 
 interface Road { id: string; label: string; path: [number, number][] }
 const manifest = JSON.parse(fs.readFileSync(path.resolve('public/data/barrigada-detail.json'), 'utf-8')) as {
@@ -46,6 +49,12 @@ async function face(page: Page, testInfo: TestInfo, target: readonly [number, nu
     const bearing = (Math.atan2(target[0] - p.e, target[1] - p.n) * 180) / Math.PI;
     const delta = ((bearing - p.heading + 540) % 360) - 180;
     if (Math.abs(delta) < 3) break;
+    if (Math.abs(delta) > 100) {
+      const previous = p.heading;
+      await activate(page.locator('.pad-btn[data-move="turn-around"]'), testInfo, false);
+      await expect.poll(async () => (p = await pose(page)).heading !== previous).toBe(true);
+      continue;
+    }
     // Dragging right turns left; keep each drag inside the canvas.
     const dx = Math.round(Math.max(-150, Math.min(150, -delta / DRAG_DEG_PER_PX)));
     if (isTouch(testInfo)) {
@@ -72,8 +81,9 @@ async function face(page: Page, testInfo: TestInfo, target: readonly [number, nu
 async function walkTo(page: Page, testInfo: TestInfo, target: readonly [number, number], tolerance = 3): Promise<Pose> {
   const dist = (p: Pose) => Math.hypot(target[0] - p.e, target[1] - p.n);
   for (let leg = 0; leg < 40; leg += 1) {
+    const current = await pose(page);
+    if (dist(current) <= tolerance) return current;
     const before = await face(page, testInfo, target);
-    if (dist(before) <= tolerance) return before;
     const legEnd = Math.min(30, dist(before) - tolerance + 0.5);
     let closest = dist(before);
     const after = await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => {
@@ -111,6 +121,7 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
     await page.goto('/');
     await enterStreetView(page, testInfo);
     const street = await waitReady(page);
+    if (hardware) await expect(street).toHaveAttribute('data-gpu-mode', 'hardware');
     await capture(page, testInfo, 'street-start');
 
     // Frame times over the whole traversal, recorded in the page.
@@ -134,17 +145,29 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
       await page.keyboard.down('ShiftLeft');
     }
 
-    // Downhill to Route 16, a few metres onto it and back through the junction.
+    // Frame the turn from N Sabana before entering the intersection.
     const sabana = road('road-10');
     const r16 = junction('route-16');
-    await walkPath(page, testInfo, [sabana[2]!, sabana[1]!, [r16.e, r16.n]]);
-    await expectAtJunction(page, 'route-16');
-    const westExit: [number, number] = [264000, 1492156.4];
-    const onRoute16: [number, number] = [r16.e + (westExit[0] - r16.e) * 0.3, r16.n + (westExit[1] - r16.n) * 0.3];
-    await walkTo(page, testInfo, onRoute16);
-    await walkTo(page, testInfo, [r16.e, r16.n]);
-    await face(page, testInfo, [264000, 1492215]);
+    await walkPath(page, testInfo, [sabana[2]!, sabana[1]!, [264030, 1492204.6]]);
+    await face(page, testInfo, [r16.e, r16.n]);
     await capture(page, testInfo, 'junction-route16-ground');
+    await walkTo(page, testInfo, [r16.e, r16.n]);
+    await expectAtJunction(page, 'route-16');
+
+    // Follow the actual road to its west and north limits, using the other
+    // carriageway for the return through the split. Stop just inside the fence.
+    const west = road('road-03');
+    const north = road('road-06');
+    await walkTo(page, testInfo, west[0]!);
+    expect((await settled(page)).e).toBeLessThan(264004);
+    await walkPath(page, testInfo, west.slice(1));
+    await walkPath(page, testInfo, road('road-04').slice(1));
+    await walkPath(page, testInfo, north.slice(1));
+    expect((await settled(page)).n).toBeGreaterThan(1492496);
+    await walkPath(page, testInfo, north.slice(0, -1).reverse());
+    await walkPath(page, testInfo, road('road-05').slice(1));
+    await walkPath(page, testInfo, [west[2]!, west[1]!]);
+    await expectAtJunction(page, 'route-16');
 
     // Uphill along N Sabana to Carinoso, a short way down Carinoso and back.
     await walkPath(page, testInfo, sabana.slice(1, 11));
@@ -180,7 +203,7 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
     const record = {
       project: testInfo.project.name,
       viewport: page.viewportSize(),
-      traversal: 'Start → Route 16 junction → Route 16 and back → Carinoso and back → Lirio and back, running',
+      traversal: 'Start → Route 16 → west exit → first carriageway → north exit → second carriageway → N Sabana → Carinoso and back → Lirio and back, running',
       traversalMs: walkMs,
       gpu: await street.getAttribute('data-gpu'),
       gpuMode: await street.getAttribute('data-gpu-mode'),
@@ -192,16 +215,32 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
     if (CAPTURE_EVIDENCE) fs.writeFileSync(path.join(EVIDENCE_DIR, `p1-05-traversal-${testInfo.project.name}.json`), `${JSON.stringify(record, null, 2)}\n`);
     expect(walkMs).toBeGreaterThan(30_000);
 
-    // Landscape resize keeps the scene drawn at the new size and the controls usable.
-    const portrait = page.viewportSize()!;
-    await page.setViewportSize({ width: portrait.height, height: portrait.width });
-    await expect.poll(async () => page.getByTestId('street-canvas').evaluate((c: HTMLCanvasElement) => c.width >= c.height)).toBe(true);
-    await expect(street).toHaveAttribute('data-rendered', 'true');
+    // A canvas can be resized and still be blank. Observe a real draw at the
+    // requested backing size, in either orientation, before inspecting the UI.
+    const original = page.viewportSize()!;
+    const rotated = { width: original.height, height: original.width };
+    const canvas = page.getByTestId('street-canvas');
+    await canvas.evaluate((el: HTMLCanvasElement, target) => {
+      const gl = el.getContext('webgl2')!;
+      const draw = gl.drawArrays;
+      gl.drawArrays = function (...args) {
+        draw.apply(gl, args);
+        if (gl.drawingBufferWidth === target.width && gl.drawingBufferHeight === target.height
+          && gl.getParameter(gl.FRAMEBUFFER_BINDING) === null) {
+          el.dataset.rotatedFrame = 'true';
+          gl.drawArrays = draw;
+        }
+      };
+    }, rotated);
+    await page.setViewportSize(rotated);
+    await expect(canvas).toHaveAttribute('data-rotated-frame', 'true');
+    await expect(canvas).toHaveJSProperty('width', rotated.width);
+    await expect(canvas).toHaveJSProperty('height', rotated.height);
     const before = await pose(page);
     await activate(page.locator('.pad-btn[data-move="turn-around"]'), testInfo, false);
     await expect.poll(async () => Math.abs((((await pose(page)).heading - before.heading + 540) % 360) - 180)).toBeCloseTo(180, 0);
     await capture(page, testInfo, 'landscape');
-    await page.setViewportSize(portrait);
+    await page.setViewportSize(original);
 
     expect(blocked).toEqual([]);
     expect(errors).toEqual([]);
@@ -210,7 +249,7 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
   test('records detail bytes, time to enter at 10 Mbps with 100 ms latency on a cold cache, and turning frame times', async ({ page, browserName }, testInfo) => {
     test.setTimeout(120_000);
     test.skip(browserName !== 'chromium', 'Network throttling uses the Chromium DevTools protocol');
-    await enforceLocalOnly(page);
+    const blocked = await enforceLocalOnly(page);
     await page.goto('/');
     await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
     const cdp = await page.context().newCDPSession(page);
@@ -270,6 +309,7 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
     };
     console.log('p1.05 performance', JSON.stringify(record));
     if (CAPTURE_EVIDENCE) fs.writeFileSync(path.join(EVIDENCE_DIR, `p1-05-performance-${testInfo.project.name}.json`), `${JSON.stringify(record, null, 2)}\n`);
+    expect(blocked).toEqual([]);
     expect(enterMs).toBeLessThan(8_000);
   });
 });

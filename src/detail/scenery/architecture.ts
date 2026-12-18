@@ -221,6 +221,13 @@ export function insetRing(ring: readonly EN[], d: number): EN[] | null {
 class Builder {
   readonly pos: number[] = [];
   readonly col: number[] = [];
+  // One range per footprint, including empty soffit ranges. A single material
+  // keeps the batch in one draw call while retaining building boundaries.
+  readonly ends: number[] = [];
+
+  finishBuilding(): void {
+    this.ends.push(this.pos.length / 3);
+  }
 
   /** Triangle wound so its face normal points along `facing` (local x, y, z). */
   tri(a: V3, b: V3, c: V3, color: Color, facing: V3): void {
@@ -247,6 +254,11 @@ class Builder {
     const geom = new BufferGeometry();
     geom.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
     geom.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+    let start = 0;
+    for (const end of this.ends) {
+      geom.addGroup(start, end - start, 0);
+      start = end;
+    }
     geom.computeVertexNormals();
     return geom;
   }
@@ -304,6 +316,8 @@ export function buildingsGeometry(frame: LocalOrigin, buildings: readonly Detail
 
     if (plan.kind === 'flat') flatRoof(out, L, b, bi, plan, roof, wall, opts);
     else for (const r of plan.rects) pitchedRoof(out, under, L, r, plan, roof, wall);
+    out.finishBuilding();
+    under.finishBuilding();
   });
   return { buildings: out.geometry(), undersides: under.geometry() };
 }
