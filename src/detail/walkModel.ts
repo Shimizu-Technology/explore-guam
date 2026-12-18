@@ -66,12 +66,17 @@ export function pointInRing(e: number, n: number, ring: readonly EN[]): boolean 
   return inside;
 }
 
-export function distanceToSegment(e: number, n: number, a: EN, b: EN): number {
+export function closestPointOnSegment(e: number, n: number, a: EN, b: EN): EN {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const l2 = dx * dx + dy * dy;
   const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((e - a[0]) * dx + (n - a[1]) * dy) / l2));
-  return Math.hypot(e - a[0] - t * dx, n - a[1] - t * dy);
+  return [a[0] + t * dx, a[1] + t * dy];
+}
+
+export function distanceToSegment(e: number, n: number, a: EN, b: EN): number {
+  const [ce, cn] = closestPointOnSegment(e, n, a, b);
+  return Math.hypot(e - ce, n - cn);
 }
 
 export function distanceToPath(e: number, n: number, path: readonly EN[]): number {
@@ -128,10 +133,16 @@ export class WalkModel {
     this.pose = this.start;
   }
 
-  /** Places the walker (tests and future flight landing). Invalid spots are refused. */
-  teleport(e: number, n: number, heading = this.pose.heading): boolean {
+  /** Places the walker (tests and flight landing). Invalid spots are refused. */
+  teleport(e: number, n: number, heading = this.pose.heading, pitch = this.pose.pitch): boolean {
     if (!this.isFree(e, n) || !this.insideWalkable(e, n)) return false;
-    this.pose = { ...this.pose, e, n, heading: wrapHeading(heading) };
+    this.pose = {
+      ...this.pose,
+      e,
+      n,
+      heading: wrapHeading(heading),
+      pitch: Math.max(-PITCH_LIMIT_DEG, Math.min(PITCH_LIMIT_DEG, pitch)),
+    };
     return true;
   }
 

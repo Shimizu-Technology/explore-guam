@@ -1,22 +1,48 @@
 import { PerspectiveCamera } from 'three';
 import { createSharedWebGLRenderer, epsg8693ToLocal } from '../graphics/threeRenderer';
 import { rendererName } from '../graphics/webgl2';
+import {
+  FLIGHT_CLIMB_MPS,
+  FLIGHT_SPEED_MPS,
+  FlightModel,
+  idleFlightInput,
+  type FlightInput,
+  type FlightLimit,
+  type LandingTarget,
+} from './flightModel';
+import { iconFly, iconWalk } from './icons';
 import { buildStreetScene } from './streetScene';
 import type { DetailDataset } from './types';
-import { idleInput, WALK_SPEED_MPS, WalkModel, type Edge, type WalkInput } from './walkModel';
+import {
+  idleInput,
+  WALK_SPEED_MPS,
+  WalkModel,
+  wrapHeading,
+  type Edge,
+} from './walkModel';
+
+export type DetailMode = 'walk' | 'fly';
 
 export interface StreetHud {
   readonly software: boolean;
   readonly layer: HTMLElement;
+  readonly modeBadge: HTMLElement;
+  readonly walkBtn: HTMLButtonElement;
+  readonly flyBtn: HTMLButtonElement;
   readonly location: HTMLElement;
   readonly compass: HTMLElement;
   readonly limit: HTMLElement;
+  readonly notice: HTMLElement;
+  readonly noticeText: HTMLElement;
   readonly pad: HTMLElement;
+  readonly altitude: HTMLElement;
   readonly onContextLost: () => void;
 }
 
 export interface StreetViewHandle {
   reset(): void;
+  setMode(mode: DetailMode): void;
+  dismissNotice(): void;
   setPaused(paused: boolean): void;
   dispose(): void;
 }
@@ -25,13 +51,33 @@ export interface StreetViewModule {
   createStreetView(viewport: HTMLElement, dataset: DetailDataset, hud: StreetHud): StreetViewHandle;
 }
 
+interface CameraPose {
+  readonly e: number;
+  readonly n: number;
+  readonly alt: number;
+  readonly heading: number;
+  readonly pitch: number;
+}
+
+interface ModeTransition {
+  readonly kind: 'to-fly' | 'to-walk';
+  readonly from: CameraPose;
+  readonly to: CameraPose;
+  readonly startedAt: number;
+  readonly durationMs: number;
+  readonly landing?: LandingTarget;
+}
+
 const EDGE_LABEL: Record<Edge, string> = { north: 'north', south: 'south', east: 'east', west: 'west' };
 const DRAG_DEG_PER_PX = 0.22;
 const MAX_DT = 0.25;
 const PAD_TAP_STEP_M = 2;
+const PAD_TAP_FLY_M = 6;
+const PAD_TAP_ALT_M = 4;
 const PAD_TAP_TURN_DEG = 15;
 const LIMIT_HOLD_MS = 1600;
 const JUNCTION_RADIUS_M = 12;
+const MODE_TRANSITION_MS = 450;
 
 function capture(el: Element, pointerId: number): void {
   try {
@@ -46,9 +92,59 @@ function compassWord(heading: number): string {
   return words[Math.round(heading / 45) % 8]!;
 }
 
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function lerpHeading(from: number, to: number, t: number): number {
+  let diff = ((to - from + 540) % 360) - 180;
+  if (diff < -180) diff += 360;
+  return wrapHeading(from + diff * t);
+}
+
+function isEdge(limit: FlightLimit): limit is Edge {
+  return limit === 'north' || limit === 'south' || limit === 'east' || limit === 'west';
+}
+
+function formatLimitMessage(limits: readonly FlightLimit[], ceiling: number): string {
+  const edges = limits.filter(isEdge);
+  const hasCeiling = limits.includes('ceiling');
+  if (edges.length && hasCeiling) {
+    return `Edge of the Barrigada Heights sample (${edges.map((e) => EDGE_LABEL[e]).join(' and ')}) and flight ceiling reached. Move back or descend.`;
+  }
+  if (edges.length) {
+    return `Edge of the Barrigada Heights sample (${edges.map((e) => EDGE_LABEL[e]).join(' and ')}). Turn back to keep exploring.`;
+  }
+  if (hasCeiling) {
+    return `Flight ceiling reached (${Math.round(ceiling)} m elevation). Descend to keep exploring.`;
+  }
+  if (limits.includes('roof')) {
+    return 'Minimum safe height above rooftops. Climb or move over a street to descend.';
+  }
+  if (limits.includes('ground')) {
+    return 'Minimum safe height above ground and plantings. Switch to Walk to land on a street.';
+  }
+  return '';
+}
+
+function formatLandingNotice(landing: LandingTarget): string {
+  const dist = Math.max(1, Math.round(landing.distance));
+  if (landing.reason === 'building') {
+    return `Moved ${dist} m from a rooftop to ${landing.roadLabel}, keeping your heading.`;
+  }
+  if (landing.reason === 'edge') {
+    return `Moved ${dist} m inside the sample edge to ${landing.roadLabel}, keeping your heading.`;
+  }
+  if (landing.reason === 'fallback') {
+    return `Returned to ${landing.roadLabel} to land safely, keeping your heading.`;
+  }
+  return `Moved ${dist} m to the nearest safe street (${landing.roadLabel}), keeping your heading.`;
+}
+
 /**
- * Walking view: one WebGL 2 renderer, keyboard, pointer and touch input, and the
- * HUD bindings. Movement stops on release, blur, hidden tabs and pointer cancel.
+ * Walking and flight view: one WebGL 2 renderer, keyboard, pointer and touch input,
+ * mode transitions, and the HUD bindings. Movement stops on release, blur, hidden
+ * tabs and pointer cancel.
  */
 export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, hud: StreetHud): StreetViewHandle {
   const handle = createSharedWebGLRenderer(viewport, {
@@ -71,6 +167,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     throw error;
   }
   const walk = new WalkModel(dataset);
+  const flight = new FlightModel(dataset);
   const { origin } = dataset.manifest;
   const frame = { originE: origin.e, originN: origin.n };
   const camera = new PerspectiveCamera(62, 1, 0.1, 3000);
@@ -78,15 +175,17 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const keys = new Set<string>();
-  const padInput = idleInput();
+  const padInput = idleFlightInput();
   const padHeld = new Map<number, { move: string; btn: HTMLElement; sampled: boolean }>();
+  let mode: DetailMode = 'walk';
+  let transition: ModeTransition | null = null;
   let padRun = false;
   let paused = false;
   let dirty = true;
   let raf = 0;
   let last = performance.now();
   let lastLimitAt = 0;
-  let lastLimitEdges = '';
+  let lastLimitKey = '';
   let disposed = false;
   let dragging: { id: number; x: number; y: number } | null = null;
   let lastAttrs = '';
@@ -105,26 +204,79 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   resizeObserver.observe(viewport);
   resize();
 
-  const syncCamera = () => {
-    const pose = walk.getPose();
-    const [x, y, z] = epsg8693ToLocal(pose.e, pose.n, walk.eyeHeight(), frame);
+  const currentCameraPose = (now: number): CameraPose => {
+    if (transition) {
+      const rawT = transition.durationMs > 0 ? Math.min(1, Math.max(0, (now - transition.startedAt) / transition.durationMs)) : 1;
+      const k = 1 - Math.pow(1 - rawT, 3);
+      return {
+        e: lerp(transition.from.e, transition.to.e, k),
+        n: lerp(transition.from.n, transition.to.n, k),
+        alt: lerp(transition.from.alt, transition.to.alt, k),
+        heading: lerpHeading(transition.from.heading, transition.to.heading, k),
+        pitch: lerp(transition.from.pitch, transition.to.pitch, k),
+      };
+    }
+    if (mode === 'fly') {
+      return flight.getPose();
+    }
+    const p = walk.getPose();
+    return { e: p.e, n: p.n, alt: walk.eyeHeight(), heading: p.heading, pitch: p.pitch };
+  };
+
+  const syncModeUi = () => {
+    hud.layer.dataset.mode = mode;
+    hud.layer.dataset.transition = transition?.kind ?? '';
+    hud.layer.dataset.ceiling = flight.ceiling.toFixed(1);
+    hud.walkBtn.setAttribute('aria-pressed', String(mode === 'walk'));
+    hud.flyBtn.setAttribute('aria-pressed', String(mode === 'fly'));
+    hud.altitude.hidden = mode !== 'fly';
+    hud.modeBadge.innerHTML = mode === 'fly' ? `${iconFly()}<span>Flying</span>` : `${iconWalk()}<span>Walking</span>`;
+    const fwdBtn = hud.pad.querySelector<HTMLButtonElement>('[data-move="forward"]');
+    const backBtn = hud.pad.querySelector<HTMLButtonElement>('[data-move="back"]');
+    const runBtn = hud.pad.querySelector<HTMLButtonElement>('[data-move="run"]');
+    if (fwdBtn) fwdBtn.setAttribute('aria-label', mode === 'fly' ? 'Fly forward' : 'Walk forward');
+    if (backBtn) backBtn.setAttribute('aria-label', mode === 'fly' ? 'Fly back' : 'Walk back');
+    if (runBtn) runBtn.setAttribute('aria-label', mode === 'fly' ? 'Fast flight' : 'Run');
+  };
+
+  const dismissNotice = () => {
+    hud.notice.hidden = true;
+    hud.noticeText.textContent = '';
+    hud.layer.dataset.repositioned = 'false';
+  };
+
+  const applyLanding = (landing: LandingTarget) => {
+    const ok = walk.teleport(landing.e, landing.n, landing.heading, landing.pitch);
+    if (!ok) walk.reset();
+    if (landing.repositioned) {
+      hud.noticeText.textContent = formatLandingNotice(landing);
+      hud.notice.hidden = false;
+      hud.layer.dataset.repositioned = 'true';
+    } else {
+      dismissNotice();
+    }
+  };
+
+  const syncCamera = (now: number) => {
+    const pose = currentCameraPose(now);
+    const [x, y, z] = epsg8693ToLocal(pose.e, pose.n, pose.alt, frame);
     camera.position.set(x, y, z);
     camera.rotation.set((pose.pitch * Math.PI) / 180, (-pose.heading * Math.PI) / 180, 0);
     street.sky.position.set(x, 0, z);
   };
 
-  const showLimit = (edges: readonly Edge[], now: number) => {
-    if (edges.length) {
+  const showLimit = (limits: readonly FlightLimit[], now: number) => {
+    if (limits.length) {
       lastLimitAt = now;
-      const key = edges.join(',');
-      if (key !== lastLimitEdges) {
-        lastLimitEdges = key;
-        hud.limit.textContent = `Edge of the Barrigada Heights sample (${edges.map((e) => EDGE_LABEL[e]).join(' and ')}). Turn back to keep exploring.`;
+      const key = limits.join(',');
+      if (key !== lastLimitKey) {
+        lastLimitKey = key;
+        hud.limit.textContent = formatLimitMessage(limits, flight.ceiling);
         hud.limit.classList.add('street-limit--on');
         hud.layer.dataset.limit = key;
       }
-    } else if (lastLimitEdges && now - lastLimitAt > LIMIT_HOLD_MS) {
-      lastLimitEdges = '';
+    } else if (lastLimitKey && now - lastLimitAt > LIMIT_HOLD_MS) {
+      lastLimitKey = '';
       hud.limit.classList.remove('street-limit--on');
       hud.limit.textContent = '';
       hud.layer.dataset.limit = '';
@@ -133,49 +285,119 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
 
   const needle = hud.compass.querySelector<SVGGElement>('.street-compass-needle');
   let wasMoving = false;
-  const syncHud = (moving: boolean) => {
-    const pose = walk.getPose();
-    const road = walk.nearestRoad();
+  const syncHud = (moving: boolean, now: number) => {
+    const pose = currentCameraPose(now);
+    const ground = walk.groundAt(pose.e, pose.n);
+    const agl = pose.alt - ground;
+    const road = mode === 'fly' ? flight.nearestRoad() : walk.nearestRoad();
     const junction = dataset.manifest.junctions.find((j) => Math.hypot(j.e - pose.e, j.n - pose.n) < JUNCTION_RADIUS_M);
-    const label = junction ? junction.label : road ? road.label : 'Between streets';
+    const baseLabel = junction ? junction.label : road ? road.label : 'Between streets';
+    const label = mode === 'fly'
+      ? `Over ${baseLabel === 'Between streets' ? 'Barrigada Heights' : baseLabel} · ${Math.max(0, Math.round(agl))} m up`
+      : baseLabel;
     if (hud.location.textContent !== label) hud.location.textContent = label;
     needle?.setAttribute('transform', `rotate(${(-pose.heading).toFixed(1)} 20 20)`);
     const facing = `Facing ${compassWord(pose.heading)}, ${Math.round(pose.heading)} degrees from north`;
     if (hud.compass.getAttribute('aria-label') !== facing) hud.compass.setAttribute('aria-label', facing);
-    const ground = walk.groundAt(pose.e, pose.n);
-    const attrs = [pose.e.toFixed(2), pose.n.toFixed(2), pose.heading.toFixed(1), pose.pitch.toFixed(1), ground.toFixed(2), moving ? '1' : '0', road?.id ?? ''].join('|');
+    const transKey = transition?.kind ?? '';
+    const attrs = [
+      mode,
+      transKey,
+      pose.e.toFixed(2),
+      pose.n.toFixed(2),
+      pose.alt.toFixed(2),
+      pose.heading.toFixed(1),
+      pose.pitch.toFixed(1),
+      ground.toFixed(2),
+      moving ? '1' : '0',
+      road?.id ?? '',
+    ].join('|');
     if (attrs !== lastAttrs) {
       lastAttrs = attrs;
       const d = hud.layer.dataset;
+      d.mode = mode;
+      d.transition = transKey;
       d.e = pose.e.toFixed(2);
       d.n = pose.n.toFixed(2);
       d.heading = pose.heading.toFixed(1);
       d.pitch = pose.pitch.toFixed(1);
       d.ground = ground.toFixed(2);
-      d.eye = walk.eyeHeight().toFixed(2);
+      d.eye = pose.alt.toFixed(2);
+      d.altitude = pose.alt.toFixed(2);
+      d.agl = agl.toFixed(2);
+      d.ceiling = flight.ceiling.toFixed(1);
       d.moving = moving ? 'true' : 'false';
       d.road = road?.id ?? '';
-      d.roadLabel = label;
+      d.roadLabel = baseLabel;
     }
   };
 
-  const readInput = (): WalkInput => {
+  const readInput = (): FlightInput => {
     const k = (...names: string[]) => names.some((n) => keys.has(n));
+    if (mode === 'fly') {
+      return {
+        forward: (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0) + padInput.forward,
+        strafe: (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0),
+        turn: (k('ArrowRight', 'KeyE') ? 1 : 0) - (k('ArrowLeft', 'KeyQ') ? 1 : 0) + padInput.turn,
+        look: (k('KeyR') ? 1 : 0) - (k('KeyF') ? 1 : 0),
+        ascend: (k('Space', 'PageUp') ? 1 : 0) - (k('KeyC', 'PageDown') ? 1 : 0) + padInput.ascend,
+        run: k('ShiftLeft', 'ShiftRight') || padRun,
+      };
+    }
     return {
+      ...idleInput(),
       forward: (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0) + padInput.forward,
       strafe: (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0),
       turn: (k('ArrowRight', 'KeyE') ? 1 : 0) - (k('ArrowLeft', 'KeyQ') ? 1 : 0) + padInput.turn,
       look: (k('KeyR', 'PageUp') ? 1 : 0) - (k('KeyF', 'PageDown') ? 1 : 0),
       run: k('ShiftLeft', 'ShiftRight') || padRun,
+      ascend: 0,
     };
   };
 
   const stopAll = () => {
     keys.clear();
-    Object.assign(padInput, idleInput());
+    Object.assign(padInput, idleFlightInput());
     dragging = null;
     for (const { btn } of padHeld.values()) btn.classList.remove('pad-btn--held');
     padHeld.clear();
+    dirty = true;
+  };
+
+  const setMode = (next: DetailMode) => {
+    if (disposed || paused || next === mode) return;
+    stopAll();
+    showLimit([], Infinity);
+    const now = performance.now();
+    const from = currentCameraPose(now);
+    if (next === 'fly') {
+      dismissNotice();
+      const target = flight.takeoffFrom(
+        { e: from.e, n: from.n, heading: from.heading, pitch: from.pitch },
+        from.alt,
+      );
+      mode = 'fly';
+      transition = reducedMotion
+        ? null
+        : { kind: 'to-fly', from, to: target, startedAt: now, durationMs: MODE_TRANSITION_MS };
+    } else {
+      const landing = flight.planLanding(walk, from);
+      mode = 'walk';
+      if (reducedMotion) {
+        transition = null;
+        applyLanding(landing);
+      } else {
+        transition = {
+          kind: 'to-walk',
+          from,
+          to: { e: landing.e, n: landing.n, alt: landing.eye, heading: landing.heading, pitch: landing.pitch },
+          startedAt: now,
+          durationMs: MODE_TRANSITION_MS,
+          landing,
+        };
+      }
+    }
+    syncModeUi();
     dirty = true;
   };
 
@@ -186,34 +408,67 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     last = now;
     let moving = false;
     if (!paused) {
-      for (const held of padHeld.values()) held.sampled = true;
-      const input = readInput();
-      if (input.forward || input.strafe || input.turn || input.look) {
-        const result = walk.step(input, dt);
-        moving = result.moved > 0 || !!input.turn || !!input.look;
-        showLimit(result.limits, now);
+      if (transition) {
+        moving = true;
         dirty = true;
+        if (now - transition.startedAt >= transition.durationMs) {
+          const finished = transition;
+          transition = null;
+          if (finished.kind === 'to-walk' && finished.landing) {
+            applyLanding(finished.landing);
+          }
+          hud.layer.dataset.transition = '';
+          moving = false;
+        }
       } else {
-        showLimit([], now);
+        for (const held of padHeld.values()) held.sampled = true;
+        const input = readInput();
+        if (mode === 'fly') {
+          if (input.forward || input.strafe || input.turn || input.look || input.ascend) {
+            const result = flight.step(input, dt);
+            moving = result.moved > 0 || !!input.turn || !!input.look;
+            showLimit(result.limits, now);
+            dirty = true;
+          } else {
+            showLimit([], now);
+          }
+        } else if (input.forward || input.strafe || input.turn || input.look) {
+          const result = walk.step(input, dt);
+          moving = result.moved > 0 || !!input.turn || !!input.look;
+          showLimit(result.limits, now);
+          dirty = true;
+        } else {
+          showLimit([], now);
+        }
       }
     }
     // Include the final stopped state, then skip street lookups while idle.
-    if (dirty || moving !== wasMoving) syncHud(moving);
+    if (dirty || moving !== wasMoving) syncHud(moving, now);
     wasMoving = moving;
     if (!dirty) return;
     dirty = false;
-    syncCamera();
+    syncCamera(now);
     renderer.render(street.scene, camera);
   };
 
   // Keyboard: active while the street view is shown and Sources is closed.
-  const MOVEMENT_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'ShiftLeft', 'ShiftRight']);
+  const MOVEMENT_KEYS = new Set([
+    'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyF', 'KeyC',
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown',
+    'ShiftLeft', 'ShiftRight', 'Space',
+  ]);
   const onKeyDown = (event: KeyboardEvent) => {
     if (paused || event.metaKey || event.ctrlKey || event.altKey) return;
     if (!MOVEMENT_KEYS.has(event.code)) return;
     const target = event.target as HTMLElement | null;
     if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-    if (event.code.startsWith('Arrow') || event.code.startsWith('Page')) event.preventDefault();
+    if (event.code === 'Space') {
+      // Never hijack Space from focused buttons; climb only in Fly mode.
+      if (mode !== 'fly' || target?.tagName === 'BUTTON') return;
+      event.preventDefault();
+    } else if (event.code.startsWith('Arrow') || event.code.startsWith('Page')) {
+      event.preventDefault();
+    }
     keys.add(event.code);
   };
   const onKeyUp = (event: KeyboardEvent) => {
@@ -231,26 +486,28 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     viewport.focus({ preventScroll: true });
   };
   const onPointerMove = (event: PointerEvent) => {
-    if (!dragging || dragging.id !== event.pointerId) return;
+    if (!dragging || dragging.id !== event.pointerId || transition) return;
     const dx = event.clientX - dragging.x;
     const dy = event.clientY - dragging.y;
     dragging.x = event.clientX;
     dragging.y = event.clientY;
     // Drag the scene: moving right turns left, like holding the view.
-    walk.look(-dx * DRAG_DEG_PER_PX, dy * DRAG_DEG_PER_PX);
+    if (mode === 'fly') flight.look(-dx * DRAG_DEG_PER_PX, dy * DRAG_DEG_PER_PX);
+    else walk.look(-dx * DRAG_DEG_PER_PX, dy * DRAG_DEG_PER_PX);
     dirty = true;
   };
   const onPointerEnd = (event: PointerEvent) => {
     if (dragging?.id === event.pointerId) dragging = null;
   };
 
-  // On-screen pad: hold to move, a click or Enter takes one step.
-  // Each held pad button remembers its pointer, so a second finger dragging to look
-  // can lift without stopping the walk.
+  // On-screen pad & altitude controls: hold to move, a click or Enter takes one step.
+  // Each held button remembers its pointer, so a second finger dragging to look
+  // can lift without stopping movement.
   const applyPad = () => {
     const moves = new Set([...padHeld.values()].map((h) => h.move));
     padInput.forward = (moves.has('forward') ? 1 : 0) - (moves.has('back') ? 1 : 0);
     padInput.turn = (moves.has('turn-right') ? 1 : 0) - (moves.has('turn-left') ? 1 : 0);
+    padInput.ascend = (moves.has('ascend') ? 1 : 0) - (moves.has('descend') ? 1 : 0);
   };
   const releasePointer = (event: PointerEvent) => {
     const held = padHeld.get(event.pointerId);
@@ -262,7 +519,24 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     applyPad();
   };
   const stepOnce = (move: string) => {
-    if (move === 'forward' || move === 'back') {
+    if (transition) return;
+    if (mode === 'fly') {
+      if (move === 'forward' || move === 'back') {
+        const step = flight.step(
+          { ...idleFlightInput(), forward: move === 'forward' ? 1 : -1 },
+          PAD_TAP_FLY_M / FLIGHT_SPEED_MPS,
+        );
+        showLimit(step.limits, performance.now());
+      } else if (move === 'ascend' || move === 'descend') {
+        const step = flight.step(
+          { ...idleFlightInput(), ascend: move === 'ascend' ? 1 : -1 },
+          PAD_TAP_ALT_M / FLIGHT_CLIMB_MPS,
+        );
+        showLimit(step.limits, performance.now());
+      } else if (move === 'turn-left' || move === 'turn-right') {
+        flight.look(move === 'turn-left' ? -PAD_TAP_TURN_DEG : PAD_TAP_TURN_DEG, 0);
+      }
+    } else if (move === 'forward' || move === 'back') {
       const step = walk.step({ ...idleInput(), forward: move === 'forward' ? 1 : -1 }, PAD_TAP_STEP_M / WALK_SPEED_MPS);
       showLimit(step.limits, performance.now());
     } else if (move === 'turn-left' || move === 'turn-right') {
@@ -270,11 +544,15 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     }
     dirty = true;
   };
-  const padButtons = [...hud.pad.querySelectorAll<HTMLButtonElement>('.pad-btn')];
+  const controlButtons = [
+    ...hud.pad.querySelectorAll<HTMLButtonElement>('.pad-btn'),
+    ...hud.altitude.querySelectorAll<HTMLButtonElement>('.alt-btn'),
+  ];
   const padCleanups: (() => void)[] = [];
-  for (const btn of padButtons) {
+  for (const btn of controlButtons) {
     const move = btn.dataset.move!;
-    const holdable = move === 'forward' || move === 'back' || move === 'turn-left' || move === 'turn-right';
+    const holdable = move === 'forward' || move === 'back' || move === 'turn-left' || move === 'turn-right'
+      || move === 'ascend' || move === 'descend';
     const down = (event: PointerEvent) => {
       if (paused || !holdable || event.button !== 0) return;
       event.preventDefault();
@@ -290,8 +568,11 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
         if (event.detail === 0) stepOnce(move);
         return;
       }
-      if (move === 'turn-around') walk.look(180, 0);
-      else if (move === 'run') {
+      if (move === 'turn-around') {
+        if (transition) return;
+        if (mode === 'fly') flight.look(180, 0);
+        else walk.look(180, 0);
+      } else if (move === 'run') {
         padRun = !padRun;
         btn.setAttribute('aria-pressed', String(padRun));
       }
@@ -322,8 +603,11 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   canvas.addEventListener('lostpointercapture', onPointerEnd);
   if (!reducedMotion) canvas.classList.add('street-canvas--fade');
 
-  syncHud(false);
-  syncCamera();
+  dismissNotice();
+  syncModeUi();
+  const initialNow = performance.now();
+  syncHud(false, initialNow);
+  syncCamera(initialNow);
   renderer.render(street.scene, camera);
   hud.layer.dataset.rendered = 'true';
   raf = requestAnimationFrame(frameLoop);
@@ -331,12 +615,18 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   return {
     reset() {
       stopAll();
+      transition = null;
+      mode = 'walk';
       padRun = false;
       hud.pad.querySelector('[data-move="run"]')?.setAttribute('aria-pressed', 'false');
       walk.reset();
+      dismissNotice();
       showLimit([], Infinity);
+      syncModeUi();
       dirty = true;
     },
+    setMode,
+    dismissNotice,
     setPaused(next: boolean) {
       paused = next;
       if (next) stopAll();
@@ -345,6 +635,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       if (disposed) return;
       disposed = true;
       cancelAnimationFrame(raf);
+      transition = null;
       stopAll();
       resizeObserver.disconnect();
       document.removeEventListener('keydown', onKeyDown);
@@ -357,10 +648,20 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       padRun = false;
       street.dispose();
       handle.dispose();
+      dismissNotice();
       hud.limit.classList.remove('street-limit--on');
       hud.limit.textContent = '';
+      hud.altitude.hidden = true;
+      hud.walkBtn.setAttribute('aria-pressed', 'true');
+      hud.flyBtn.setAttribute('aria-pressed', 'false');
+      hud.modeBadge.innerHTML = `${iconWalk()}<span>Walking</span>`;
       const d = hud.layer.dataset;
-      for (const key of ['gpu', 'gpuMode', 'e', 'n', 'heading', 'pitch', 'ground', 'eye', 'moving', 'road', 'roadLabel', 'limit', 'rendered']) delete d[key];
+      for (const key of [
+        'gpu', 'gpuMode', 'mode', 'transition', 'e', 'n', 'heading', 'pitch',
+        'ground', 'eye', 'altitude', 'agl', 'ceiling', 'moving', 'road', 'roadLabel',
+        'limit', 'repositioned', 'rendered',
+      ]) delete d[key];
+      d.mode = 'walk';
     },
   };
 }
