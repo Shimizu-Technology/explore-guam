@@ -299,6 +299,30 @@ describe('Street data validation and bad data', () => {
     ]) {
       expect(validateDetailManifest({ ...good, buildings: [{ ...measuredBldg, roof: badRoof }] })).toMatch(/roof/i);
     }
+    const canopy = good.canopy!;
+    expect(canopy).toBeDefined();
+    expect(canopy.corridorHalfWidth).toBe(30);
+    expect(canopy.corridorCaps).toBe('flat');
+    expect(canopy.gaps).toHaveLength(20);
+    expect(canopy.clipping.rawGroups).toBe(46);
+    expect(canopy.clipping.renderedGroups).toBe(41);
+    expect(canopy.clipping.keptCells).toBe(3268);
+    expect(canopy.clipping.rawCells).toBe(
+      canopy.clipping.keptCells + canopy.clipping.buildingClipped + canopy.clipping.roadClipped + canopy.clipping.junctionClipped,
+    );
+    for (const badCanopy of [
+      null,
+      { ...canopy, corridorHalfWidth: 25 },
+      { ...canopy, corridorCaps: 'round' },
+      { ...canopy, route: [[264300, 1492000]] },
+      { ...canopy, e0: 263900 },
+      { ...canopy, heights: [0, 1] },
+      { ...canopy, heights: [200, canopy.cols * canopy.rows] },
+      { ...canopy, gaps: [{ side: 'north', from: 0, to: 10 }] },
+      { ...canopy, clipping: { ...canopy.clipping, keptCells: canopy.clipping.keptCells + 1 } },
+    ]) {
+      expect(validateDetailManifest({ ...good, canopy: badCanopy })).toMatch(/canopy/i);
+    }
     const { detail, backdrop } = good.ground;
     for (const patch of [{ cols: 150 }, { rows: 151 }, { cols: 176, rows: 151 }, { minN: backdrop.minN + 1 }, { step: 20 }]) {
       const grid = { ...backdrop, ...patch };

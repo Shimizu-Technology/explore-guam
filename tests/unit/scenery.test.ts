@@ -1,10 +1,12 @@
 import { BufferGeometry, DirectionalLight, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3 } from 'three';
 import { afterAll, describe, expect, it } from 'vitest';
-import { FLIGHT_GROUND_CLEARANCE_M } from '../../src/detail/flightModel';
+import { FLIGHT_GROUND_CLEARANCE_M, FlightModel } from '../../src/detail/flightModel';
 import { buildStreetScene, MAX_PLANT_HEIGHT_M, type StreetScene } from '../../src/detail/streetScene';
 import { MAX_PROJECTION_M, MIN_PROJECTION_HEIGHT_M, planBuilding } from '../../src/detail/scenery/architecture';
+import { decodeCanopyHeights, distanceToFlatCorridor } from '../../src/detail/scenery/canopy';
 import { drawnHeight, GROUND_STRIDE } from '../../src/detail/scenery/landscape';
 import {
+  CORRIDOR_PLANT_GAP_M,
   JUNCTION_CLEARANCE_M,
   PLANT_GEOMETRY_TOPS,
   ROAD_CANOPY_GAP_M,
@@ -360,6 +362,122 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
       for (const road of manifest.roads) expect(distanceToPath(p.e, p.n, road.path) - road.width / 2).toBeGreaterThan(p.reach + 1);
     }
   });
+
+  it('keeps procedural and backdrop planting crowns outside the flat-ended 30 m Lirio corridor and mapped gaps', () => {
+    const canopy = manifest.canopy!;
+    expect(canopy).toBeDefined();
+    for (const p of plants) {
+      const dist = distanceToFlatCorridor(p.e, p.n, canopy.route, canopy.corridorHalfWidth);
+      expect(dist, `${p.kind} (${p.inSample ? 'sample' : 'backdrop'}) at ${p.e}, ${p.n} reaches into corridor`).toBeGreaterThanOrEqual(
+        p.reach + CORRIDOR_PLANT_GAP_M - 1e-6,
+      );
+    }
+  });
+
+  it('renders measured corridor canopy with cast shadows, clear roads/buildings/junctions, grounded trunks, and >= 1 m flight clearance', { timeout: 60_000 }, () => {
+    const canopy = manifest.canopy!;
+    const decoded = decodeCanopyHeights(canopy);
+    const group = view.scene.getObjectByName('measured-canopy-group');
+    expect(group).toBeDefined();
+    const canopyMesh = group!.getObjectByName('measured-canopy') as Mesh;
+    const trunkMesh = group!.getObjectByName('measured-canopy-trunks') as InstancedMesh;
+    expect(canopyMesh).toBeInstanceOf(Mesh);
+    expect(trunkMesh).toBeInstanceOf(InstancedMesh);
+    expect(canopyMesh.castShadow).toBe(true);
+    expect(trunkMesh.castShadow).toBe(true);
+
+    // Every trunk is grounded below terrain and rises into the crown.
+    expect(view.canopyTrunks.length).toBeGreaterThanOrEqual(canopy.clipping.renderedGroups);
+    expect(trunkMesh.count).toBe(view.canopyTrunks.length);
+    for (let i = 0; i < trunkMesh.count; i += 1) {
+      const tr = view.canopyTrunks[i]!;
+      const verts = instanceVertices(trunkMesh, i);
+      const bottom = Math.min(...verts.map((v) => v.y));
+      const top = Math.max(...verts.map((v) => v.y));
+      expect(bottom).toBeLessThan(tr.ground);
+      expect(top).toBeGreaterThan(tr.ground + 0.5);
+    }
+
+    // Check every rendered canopy vertex and triangle against occupied cells, roads, buildings, junctions and FlightModel.
+    const pos = canopyMesh.geometry.getAttribute('position');
+    expect(pos.count).toBeGreaterThan(0);
+    const flight = new FlightModel(data);
+    let minFlightGap = Infinity;
+    let minRoadGap = Infinity;
+    const touchedCells = new Set<number>();
+
+    for (let k = 0; k < pos.count; k += 3) {
+      let maxY = -Infinity;
+      let sumE = 0;
+      let sumN = 0;
+      for (let v = 0; v < 3; v += 1) {
+        const vx = pos.getX(k + v);
+        const vy = pos.getY(k + v);
+        const vz = pos.getZ(k + v);
+        const [e, n] = toEN(vx, vz);
+        sumE += e;
+        sumN += n;
+        if (vy > maxY) maxY = vy;
+        const rGap = roadEdgeDistance(manifest, e, n);
+        if (rGap < minRoadGap) minRoadGap = rGap;
+        for (const j of manifest.junctions) {
+          expect(Math.hypot(e - j.e, n - j.n)).toBeGreaterThanOrEqual(5.95);
+        }
+      }
+      const ce = sumE / 3;
+      const cn = sumN / 3;
+      const col = Math.floor((ce - decoded.e0) / decoded.cell);
+      const row = Math.floor((cn - decoded.n0) / decoded.cell);
+      expect(col >= 0 && col < decoded.cols && row >= 0 && row < decoded.rows).toBe(true);
+      // Float32 vertex rounding on a shared diagonal corner can land ~1e-5 m across a cell boundary;
+      // verify every triangle centroid is inside (or within 2 cm of) an occupied measured cell.
+      let nearOccupied = false;
+      for (let dr = -1; dr <= 1 && !nearOccupied; dr += 1) {
+        for (let dc = -1; dc <= 1 && !nearOccupied; dc += 1) {
+          const nc = col + dc;
+          const nr = row + dr;
+          if (nc < 0 || nc >= decoded.cols || nr < 0 || nr >= decoded.rows) continue;
+          if (decoded.heights[nr * decoded.cols + nc]! <= 0) continue;
+          const x0 = decoded.e0 + nc * decoded.cell;
+          const y0 = decoded.n0 + nr * decoded.cell;
+          const dx = ce < x0 ? x0 - ce : ce > x0 + decoded.cell ? ce - (x0 + decoded.cell) : 0;
+          const dy = cn < y0 ? y0 - cn : cn > y0 + decoded.cell ? cn - (y0 + decoded.cell) : 0;
+          if (Math.hypot(dx, dy) <= 0.02) {
+            nearOccupied = true;
+            touchedCells.add(nr * decoded.cols + nc);
+          }
+        }
+      }
+      expect(nearOccupied, `triangle rendered in empty/gap cell (${col}, ${row})`).toBe(true);
+
+      // Every triangle stays >= 1 m below FlightModel.minAltitudeAt across its 3 corners and centroid.
+      for (let v = 0; v < 3; v += 1) {
+        const [e, n] = toEN(pos.getX(k + v), pos.getZ(k + v));
+        const floor = flight.minAltitudeAt(e, n).minAlt;
+        minFlightGap = Math.min(minFlightGap, floor - maxY);
+      }
+      minFlightGap = Math.min(minFlightGap, flight.minAltitudeAt(ce, cn).minAlt - maxY);
+    }
+
+    expect(touchedCells.size).toBe(canopy.clipping.keptCells);
+    expect(minRoadGap).toBeGreaterThanOrEqual(0.2);
+    expect(minFlightGap).toBeGreaterThanOrEqual(1.0);
+  });
+});
+
+it('simplifies measured canopy geometry in lite mode while matching full extents and cell coverage', () => {
+  const fullCanopy = (scenes.full.scene.getObjectByName('measured-canopy') as Mesh).geometry;
+  const liteCanopy = (scenes.lite.scene.getObjectByName('measured-canopy') as Mesh).geometry;
+  expect(liteCanopy.getAttribute('position').count).toBeLessThan(fullCanopy.getAttribute('position').count * 0.75);
+  fullCanopy.computeBoundingBox();
+  liteCanopy.computeBoundingBox();
+  const fb = fullCanopy.boundingBox!;
+  const lb = liteCanopy.boundingBox!;
+  expect(Math.abs(fb.min.x - lb.min.x)).toBeLessThan(0.35);
+  expect(Math.abs(fb.max.x - lb.max.x)).toBeLessThan(0.35);
+  expect(Math.abs(fb.min.z - lb.min.z)).toBeLessThan(0.35);
+  expect(Math.abs(fb.max.z - lb.max.z)).toBeLessThan(0.35);
+  expect(Math.abs(fb.max.y - lb.max.y)).toBeLessThan(0.35);
 });
 
 it('keeps the plant geometry tops within the documented bounds', () => {
