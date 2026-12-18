@@ -171,7 +171,7 @@ export function mountIslandOverview(
       <button type="button" class="camera-btn" data-testid="cam-zoom-out" aria-label="Zoom out">
         ${iconMinus()}
       </button>
-      <button type="button" class="camera-btn" data-testid="cam-recenter" aria-label="Recenter island view">
+      <button type="button" class="camera-btn" data-testid="cam-recenter" aria-label="Recenter without rotating" title="Restore zoom and keep this angle">
         ${iconRecenter()}
       </button>
     </div>
@@ -243,6 +243,7 @@ export function mountIslandOverview(
       pilotBtn.classList.toggle('island-pilot-marker--left', px + pilotBtn.offsetWidth - 18 > w);
       pilotBtn.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
     } else {
+      if (document.activeElement === pilotBtn) selectNeighborhoodBtn.focus({ preventScroll: true });
       pilotBtn.hidden = true;
     }
 
@@ -297,9 +298,9 @@ export function mountIslandOverview(
     if (disposed) return;
     const dt = Math.max(0, (now - lastTime) / 1000);
     lastTime = now;
-    const moved = rig.update(dt, reducedMotion);
+    rig.update(dt, reducedMotion);
     renderFrame();
-    if (moved && !disposed) rafId = window.requestAnimationFrame(tick);
+    if (rig.isMoving() && !disposed) rafId = window.requestAnimationFrame(tick);
   }
 
   function applySelectionVisuals(targetId: string | null): void {
@@ -341,21 +342,17 @@ export function mountIslandOverview(
     rig.zoomByFactor(ZOOM_OUT_FACTOR, reducedMotion);
     requestRender();
   });
-  hudEl.querySelector<HTMLButtonElement>('[data-testid="cam-recenter"]')!.addEventListener('click', () => {
-    if (selectedTargetId === mapDataset.pilotTarget.id) {
-      rig.recenter(
-        {
-          easting: mapDataset.pilotTarget.center[0],
-          northing: mapDataset.pilotTarget.center[1],
-          elevationMeters: sceneBundle.pilotElevationMeters,
-        },
-        reducedMotion,
-      );
-    } else {
-      rig.recenter(undefined, reducedMotion);
-    }
+  function recenter(): void {
+    if (disposed) return;
+    const point = selectedTargetId === mapDataset.pilotTarget.id ? {
+      easting: mapDataset.pilotTarget.center[0],
+      northing: mapDataset.pilotTarget.center[1],
+      elevationMeters: sceneBundle.pilotElevationMeters,
+    } : undefined;
+    rig.recenter(point, reducedMotion);
     requestRender();
-  });
+  }
+  hudEl.querySelector<HTMLButtonElement>('[data-testid="cam-recenter"]')!.addEventListener('click', recenter);
 
   // Pointer drag (orbit) & two-pointer pinch (zoom)
   const activePointers = new Map<number, { x: number; y: number }>();
@@ -416,6 +413,7 @@ export function mountIslandOverview(
   };
 
   const handleWheel = (event: WheelEvent) => {
+    if (!event.deltaY) return;
     event.preventDefault();
     const factor = event.deltaY > 0 ? 1.12 : 0.89;
     rig.zoomByFactor(factor, reducedMotion);
@@ -485,10 +483,15 @@ export function mountIslandOverview(
   window.addEventListener('blur', clearPointers);
   document.addEventListener('keydown', handleKeyDown);
 
+  let lastWidth = width;
+  let lastHeight = height;
   const resizeObserver = new ResizeObserver(() => {
     if (disposed) return;
     const w = Math.max(viewportEl.clientWidth, 1);
     const h = Math.max(viewportEl.clientHeight, 1);
+    if (w === lastWidth && h === lastHeight) return;
+    lastWidth = w;
+    lastHeight = h;
     clearPointers();
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -524,7 +527,7 @@ export function mountIslandOverview(
           reducedMotion,
         );
       } else {
-        rig.resetToFullIsland(reducedMotion);
+        rig.closeNeighborhood(reducedMotion);
       }
       if (reducedMotion) {
         renderFrame();
@@ -544,26 +547,7 @@ export function mountIslandOverview(
         requestRender();
       }
     },
-    recenter(): void {
-      if (disposed) return;
-      if (selectedTargetId === mapDataset.pilotTarget.id) {
-        rig.recenter(
-          {
-            easting: mapDataset.pilotTarget.center[0],
-            northing: mapDataset.pilotTarget.center[1],
-            elevationMeters: sceneBundle.pilotElevationMeters,
-          },
-          reducedMotion,
-        );
-      } else {
-        rig.recenter(undefined, reducedMotion);
-      }
-      if (reducedMotion) {
-        renderFrame();
-      } else {
-        requestRender();
-      }
-    },
+    recenter,
     rotateBy(deltaRad: number): void {
       if (disposed) return;
       rig.rotateBy(deltaRad, reducedMotion);

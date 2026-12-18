@@ -88,7 +88,7 @@ describe('Local EPSG:8693 3D coordinate frame & IslandCameraRig', () => {
     expect(framed.targetZ).toBeCloseTo(origin.originN - 1492250, 1);
     expect(framed.distance).toBeLessThan(home.distance);
 
-    // Recenter keeps current azimuth/polar/distance but shifts focus back to island center
+    // Recenter keeps current azimuth/polar but shifts focus back to island center
     rig.recenter(undefined, true);
     const recentered = rig.getPose();
     expect(recentered.azimuth).toBeCloseTo(framed.azimuth, 5);
@@ -98,6 +98,22 @@ describe('Local EPSG:8693 3D coordinate frame & IslandCameraRig', () => {
     // Reset restores original north-up orientation and full-island distance
     rig.resetToFullIsland(true);
     expect(rig.getPose()).toEqual(home);
+  });
+
+  it('finishes delayed motion and keeps a full-island return framed after resize', () => {
+    const rig = new IslandCameraRig(mapDataset.bounds, origin, 1280 / 800);
+    rig.rotateBy(0.6);
+    expect(rig.isMoving()).toBe(true);
+    rig.update(0.016, false);
+    expect(rig.getPose().azimuth).toBeLessThan(0.6);
+    rig.update(0.25, false);
+    expect(rig.isMoving()).toBe(false);
+    expect(rig.getPose().azimuth).toBeCloseTo(0.6);
+    rig.frameNeighborhood(264250, 1492250, 133.5, true);
+    rig.setAspect(390 / 844);
+    rig.closeNeighborhood(true);
+    expect(rig.getPose().distance).toBe(rig.computeHomePose().distance);
+    expect(rig.getPose().azimuth).toBeCloseTo(0.6);
   });
 
   it('handles terrain load failure, retry, and WebGL context loss in MapSessionController', async () => {

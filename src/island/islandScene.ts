@@ -104,6 +104,9 @@ function buildTerrainMesh(terrain: GuamTerrainDataset): THREE.Mesh {
       const b = a + 1;
       const d = (r + 1) * cols + c;
       const e = d + 1;
+      // No survey data here. Leave open water to the continuous seabed below.
+      if (heights[a] === nodataInt16 && heights[b] === nodataInt16 &&
+          heights[d] === nodataInt16 && heights[e] === nodataInt16) continue;
       // Counter-clockwise winding viewed from +Y (above)
       indices[ptr++] = a;
       indices[ptr++] = d;
@@ -116,7 +119,7 @@ function buildTerrainMesh(terrain: GuamTerrainDataset): THREE.Mesh {
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  geometry.setIndex(new THREE.BufferAttribute(indices.subarray(0, ptr), 1));
   geometry.computeVertexNormals();
 
   const normals = geometry.getAttribute('normal') as THREE.BufferAttribute;
@@ -130,11 +133,7 @@ function buildTerrainMesh(terrain: GuamTerrainDataset): THREE.Mesh {
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-  const material = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.88,
-    metalness: 0.02,
-  });
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'guam-terrain';
@@ -165,18 +164,16 @@ function buildOceanMesh(): THREE.Mesh {
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-  const material = new THREE.MeshStandardMaterial({
+  // The ocean covers nearly every pixel. Its depth tint is baked into the vertices.
+  const material = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
     opacity: 0.72,
-    roughness: 0.24,
-    metalness: 0.14,
   });
 
   const ocean = new THREE.Mesh(geometry, material);
   ocean.name = 'pacific-ocean';
   ocean.position.y = 0.05;
-  ocean.receiveShadow = true;
   return ocean;
 }
 
@@ -194,9 +191,17 @@ function buildCoastlineGroup(
 
   for (const island of mapDataset.islands) {
     const pts: THREE.Vector3[] = [];
-    for (const [e, n] of island.ring) {
-      const [x, , z] = epsg8693ToLocal(e, n, 0, terrain.meta.origin);
-      pts.push(new THREE.Vector3(x, 3.2, z));
+    // Follow cliffs between the generalized Census vertices as well as at each endpoint.
+    for (let i = 0; i < island.ring.length; i++) {
+      const [e0, n0] = island.ring[i]!;
+      const [e1, n1] = island.ring[(i + 1) % island.ring.length]!;
+      const steps = Math.ceil(Math.hypot(e1 - e0, n1 - n0) / (terrain.meta.stepMeters / 4));
+      for (let k = 0; k < steps; k++) {
+        const e = e0 + (e1 - e0) * k / steps;
+        const n = n0 + (n1 - n0) * k / steps;
+        const elevation = Math.max(0, sampleTerrainElevation(terrain, e, n) ?? 0);
+        pts.push(new THREE.Vector3(...epsg8693ToLocal(e, n, elevation + 3.2, terrain.meta.origin)));
+      }
     }
     if (pts.length >= 3) {
       const geom = new THREE.BufferGeometry().setFromPoints(pts);
@@ -351,14 +356,10 @@ export function createIslandScene(
   // Continuous abyssal seabed matching DEEP_OCEAN_COLOR so the terrain grid has zero visible seam in the ocean
   const seabedGeom = new THREE.PlaneGeometry(340000, 340000);
   seabedGeom.rotateX(-Math.PI / 2);
-  const seabedMat = new THREE.MeshStandardMaterial({
-    color: DEEP_OCEAN_COLOR,
-    roughness: 0.95,
-    metalness: 0.0,
-  });
+  const seabedMat = new THREE.MeshBasicMaterial({ color: DEEP_OCEAN_COLOR });
   const seabedMesh = new THREE.Mesh(seabedGeom, seabedMat);
   seabedMesh.name = 'pacific-seabed';
-  seabedMesh.position.y = -36.5;
+  seabedMesh.position.y = -55;
   scene.add(seabedMesh);
 
   const oceanMesh = buildOceanMesh();

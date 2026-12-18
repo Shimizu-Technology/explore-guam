@@ -146,7 +146,12 @@ export function mountExploreGuamApp(
   let lastRenderedResetVersion = 0;
   let lastRenderedSelectedId: string | null = null;
 
+  let selectionTrigger: HTMLElement | null = null;
+
   function activatePilotTarget(dataset: NonNullable<MapSessionState['dataset']>): void {
+    if (!controller.getState().selectedTargetId) {
+      selectionTrigger = stageEl.querySelector<HTMLElement>('button:focus');
+    }
     controller.selectTarget(dataset.pilotTarget.id);
     panelsEl.querySelector<HTMLButtonElement>('[data-testid="close-target-btn"]')?.focus();
   }
@@ -415,6 +420,12 @@ export function mountExploreGuamApp(
 
   function clearSelectionAndRefocus(): void {
     controller.clearSelection();
+    const trigger = selectionTrigger;
+    selectionTrigger = null;
+    if (trigger?.isConnected && !trigger.hidden) {
+      trigger.focus();
+      return;
+    }
     const marker = stageEl.querySelector<HTMLElement>('[data-testid="target-barrigada-heights"]');
     if (marker && !marker.hidden) {
       marker.focus();
@@ -536,6 +547,8 @@ export function mountExploreGuamApp(
     stageEl.classList.toggle('atlas-stage--fallback',
       state.loadStatus === 'ready' && state.graphicsStatus === 'fallback');
     renderStage(state);
+    // Starting terrain or falling back can synchronously render a newer session.
+    if (state !== controller.getState()) return;
     renderPanels(state);
     syncModal(state);
     liveStatusEl.textContent = state.statusMessage;

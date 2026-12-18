@@ -92,6 +92,7 @@ export function createIslandCameraLimits(
 
 export class IslandCameraRig {
   private current: IslandCameraPose;
+  private beforeSelection: IslandCameraPose | null = null;
   private goal: IslandCameraPose;
   private readonly limits: IslandCameraLimits;
   private readonly islandBounds: Epsg8693Bounds;
@@ -148,8 +149,12 @@ export class IslandCameraRig {
   }
 
   setAspect(aspect: number, refitIfHome = false): void {
-    const atHomeDistance = this.goal.distance === this.computeHomePose().distance;
+    const previousFit = this.computeHomePose().distance;
+    const atHomeDistance = this.goal.distance === previousFit;
     this.aspect = Math.max(aspect, 0.35);
+    if (this.beforeSelection?.distance === previousFit) {
+      this.beforeSelection = { ...this.beforeSelection, distance: this.computeHomePose().distance };
+    }
     if (refitIfHome && atHomeDistance) {
       const home = this.computeHomePose();
       this.goal = { ...this.goal, distance: home.distance };
@@ -187,11 +192,22 @@ export class IslandCameraRig {
     }
   }
 
+  closeNeighborhood(immediate = false): void {
+    this.goal = this.beforeSelection ?? this.computeHomePose();
+    this.beforeSelection = null;
+    if (immediate) this.current = this.goal;
+  }
+
   resetToFullIsland(immediate = false): void {
+    this.beforeSelection = null;
     this.goal = this.computeHomePose();
     if (immediate) {
       this.current = { ...this.goal };
     }
+  }
+
+  private neighborhoodDistance(): number {
+    return this.aspect < 0.75 ? 16500 : 12500;
   }
 
   /**
@@ -208,6 +224,7 @@ export class IslandCameraRig {
     const [tx, ty, tz] = epsg8693ToLocal(easting, northing, elev, this.origin);
     this.goal = this.clampPose({
       ...this.goal,
+      distance: point ? this.neighborhoodDistance() : this.computeHomePose().distance,
       targetX: tx,
       targetY: ty,
       targetZ: tz,
@@ -227,11 +244,11 @@ export class IslandCameraRig {
     immediate = false,
   ): void {
     const [tx, ty, tz] = epsg8693ToLocal(easting, northing, elevationMeters, this.origin);
-    const frameDistance = this.aspect < 0.75 ? 16500 : 12500;
+    this.beforeSelection ??= this.goal;
     this.goal = this.clampPose({
       azimuth: -0.32, // gentle southwest-to-northeast vantage showing Tumon & Hagåtña coast
       polar: 0.72,
-      distance: frameDistance,
+      distance: this.neighborhoodDistance(),
       targetX: tx,
       targetY: ty,
       targetZ: tz,
@@ -246,13 +263,14 @@ export class IslandCameraRig {
    * Returns true if the camera pose changed meaningfully this tick.
    */
   update(deltaSeconds: number, reducedMotion: boolean): boolean {
-    if (reducedMotion) {
+    // A late frame should finish the move instead of replaying a backlog of easing steps.
+    if (reducedMotion || deltaSeconds >= 0.12) {
       const changed = !this.posesEqual(this.current, this.goal);
       this.current = { ...this.goal };
       return changed;
     }
 
-    const alpha = 1 - Math.exp(-Math.min(deltaSeconds, 0.1) * 10);
+    const alpha = 1 - Math.exp(-deltaSeconds * 12);
     const dAz = shortestAngleDelta(this.current.azimuth, this.goal.azimuth);
     const dPo = this.goal.polar - this.current.polar;
     const dDist = this.goal.distance - this.current.distance;
@@ -299,8 +317,8 @@ export class IslandCameraRig {
     return this.current;
   }
 
-  getGoalPose(): IslandCameraPose {
-    return this.goal;
+  isMoving(): boolean {
+    return !this.posesEqual(this.current, this.goal);
   }
 
   private posesEqual(a: IslandCameraPose, b: IslandCameraPose): boolean {

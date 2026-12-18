@@ -42,7 +42,7 @@ async function readCameraState(page: Page) {
 }
 
 test.describe('Explore Guam p1.02 3D island overview journeys', () => {
-  test('renders 3D WebGL 2 Guam relief with bounded orbit/zoom controls, keyboard/pointer/touch parity, and Reset view', async ({
+  test('renders Guam relief with a labeled pilot and accessible controls', async ({
     page,
   }, testInfo) => {
     const blockedUrls = await enforceLocalOnlyNetwork(page);
@@ -102,9 +102,23 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
       await page.screenshot({ path: path.join(EVIDENCE_DIR, `p1-02-island-3d-${suffix}.png`) });
     }
 
-    // Test keyboard controls on desktop, touch drag + pinch + visible buttons on mobile
+    expect(blockedUrls).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('orbits by drag, keyboard or touch and resets the camera after an interruption', async ({ page }, testInfo) => {
+    await page.goto('/');
+    const viewport = page.getByTestId('island-3d-viewport');
+    const canvas = page.getByTestId('island-3d-canvas');
+    await expect(viewport).toBeVisible();
+    const initialPose = await readCameraState(page);
     if (testInfo.project.name === 'desktop-chrome') {
-      await viewport.focus();
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('reset-view-btn')).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('sources-btn')).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(viewport).toBeFocused();
       await page.keyboard.press('ArrowRight');
       await expect.poll(async () => (await readCameraState(page)).azimuth).toBeGreaterThan(initialPose.azimuth + 0.05);
 
@@ -121,11 +135,10 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
       const cy = box.y + box.height * 0.5;
       await page.mouse.move(cx, cy);
       await page.mouse.down();
-      await page.mouse.move(cx - 80, cy - 30, { steps: 6 });
+      await page.mouse.move(cx - 80, cy - 30, { steps: 2 });
       await page.mouse.up();
       await expect.poll(async () => (await readCameraState(page)).azimuth).not.toBeCloseTo(afterZoomIn.azimuth, 2);
       const afterDrag = await readCameraState(page);
-
 
       // Mouse wheel zooms out
       await page.mouse.move(cx, cy);
@@ -174,7 +187,16 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
     expect(Math.abs(afterReset.azimuth)).toBeLessThan(0.05);
     expect(Math.abs(afterReset.distance - initialPose.distance)).toBeLessThan(1500);
 
-    // Select Barrigada Heights via the always-available neighborhood selector
+    expect(afterReset.polar).toBeCloseTo(initialPose.polar, 2);
+  });
+
+  test('opens the area and sources, then fits Guam again on reload', async ({ page }, testInfo) => {
+    const blockedUrls = await enforceLocalOnlyNetwork(page);
+    const consoleErrors: string[] = [];
+    page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+    await page.goto('/');
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
+    const home = await readCameraState(page);
     const selectNeighborhoodBtn = page.getByTestId('select-barrigada-btn');
     if (testInfo.project.name === 'mobile-touch') {
       await selectNeighborhoodBtn.tap();
@@ -225,9 +247,89 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
     await page.reload();
     await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
     await expect(page.getByTestId('target-detail-card')).toBeHidden();
+    expect(await readCameraState(page)).toEqual(home);
 
     expect(blockedUrls).toEqual([]);
     expect(consoleErrors).toEqual([]);
+  });
+
+  test('retains retry and a truthful announcement if the renderer fails after a successful probe', async ({ page }) => {
+    await page.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext;
+      let failOnce = true;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, options?: WebGLContextAttributes) {
+        if (kind === 'webgl2' && options?.powerPreference === 'high-performance' && failOnce) {
+          failOnce = false;
+          return null;
+        }
+        return Reflect.apply(real, this, [kind, options]);
+      } as typeof real;
+    });
+    await page.goto('/');
+    await expect(page.getByTestId('guam-atlas-svg')).toBeVisible();
+    await expect(page.getByTestId('webgl-fallback-card')).toContainText('couldn’t start WebGL 2');
+    await expect(page.getByTestId('live-status')).toContainText('static Guam atlas');
+    await page.getByTestId('retry-graphics-btn').click();
+    await expect(page.getByTestId('island-3d-canvas')).toBeVisible();
+    await expect(page.getByTestId('webgl-fallback-card')).toBeHidden();
+  });
+
+  test('keeps keyboard access when the marker leaves the screen and restores the previous orbit', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    const pin = page.getByTestId('target-barrigada-heights');
+    const selector = page.getByTestId('select-barrigada-btn');
+    await expect(pin).toBeVisible();
+    const home = await readCameraState(page);
+    for (let tab = 0; tab < 4; tab++) await page.keyboard.press('Tab');
+    await expect(pin).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('-');
+    await expect.poll(async () => (await readCameraState(page)).distance).toBeGreaterThan(home.distance);
+    // A held key repeats within frames. Keep the pin focused until it leaves the viewport.
+    await page.keyboard.press('+');
+    await page.evaluate(() => {
+      for (let i = 0; i < 19; i++) {
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: '+', repeat: true, bubbles: true }));
+      }
+    });
+    await expect(pin).toBeHidden();
+    await expect(selector).toBeFocused();
+    await expect.poll(async () => (await readCameraState(page)).distance).toBe(5200);
+    const previous = await readCameraState(page);
+    expect(previous.azimuth).toBeLessThan(home.azimuth);
+    expect(previous.polar).toBeLessThan(home.polar);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('target-detail-card')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(selector).toBeFocused();
+    expect(await readCameraState(page)).toEqual(previous);
+    await selector.click();
+    await page.getByTestId('close-target-btn').click();
+    expect(await readCameraState(page)).toEqual(previous);
+    await page.getByTestId('cam-recenter').click();
+    await expect.poll(async () => (await readCameraState(page)).distance).toBe(home.distance);
+    expect((await readCameraState(page)).azimuth).toBe(previous.azimuth);
+    await expect(pin).toBeVisible();
+  });
+
+  test('tilt and zoom controls reverse direction, horizontal wheel preserves zoom', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    const canvas = page.getByTestId('island-3d-canvas');
+    await expect(canvas).toBeVisible();
+    const home = await readCameraState(page);
+    await canvas.dispatchEvent('wheel', { deltaX: 80, deltaY: 0 });
+    await page.getByTestId('cam-tilt-down').click();
+    await expect.poll(async () => (await readCameraState(page)).polar).toBeGreaterThan(home.polar);
+    expect((await readCameraState(page)).distance).toBe(home.distance);
+    await page.getByTestId('cam-tilt-up').click();
+    await expect.poll(async () => (await readCameraState(page)).polar).toBe(home.polar);
+    await page.getByTestId('cam-zoom-out').click();
+    await expect.poll(async () => (await readCameraState(page)).distance).toBeGreaterThan(home.distance);
+    await page.getByTestId('cam-zoom-in').click();
+    await expect.poll(async () => (await readCameraState(page)).distance).toBeLessThan(home.distance * 1.01);
   });
 
   test('recovers from missing 3D terrain via retry and supports deterministic WebGL context loss fallback', async ({
@@ -332,11 +434,16 @@ test.describe('Explore Guam p1.02 3D island overview journeys', () => {
     expect(immediatelyAfter.distance).toBeLessThan(before.distance - 10000);
     await checkScale();
 
+    const testViewport = page.viewportSize()!;
     // Resize to landscape and back; controls remain mounted and responsive
     await page.setViewportSize({ width: 844, height: 390 });
     await expect(page.getByTestId('island-3d-canvas')).toBeVisible();
     await page.getByTestId('reset-view-btn').click();
     const afterReset = await readCameraState(page);
-    expect(Math.abs(afterReset.azimuth)).toBeLessThan(0.05);
+    expect(afterReset.azimuth).toBe(before.azimuth);
+    expect(afterReset.polar).toBe(before.polar);
+    expect(afterReset.markerVisible).toBe(true);
+    await page.setViewportSize(testViewport);
+    await expect.poll(() => readCameraState(page)).toEqual(before);
   });
 });

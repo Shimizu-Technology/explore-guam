@@ -54,7 +54,7 @@ describe('NOAA 2020 Guam 3D terrain dataset (EPSG:8693, GUVD04)', () => {
       expect(Math.abs(sampled! - sample.gridElevationMeters!)).toBeLessThan(0.2);
 
       // 150 m overview grid stays faithful to the 1 m NOAA source within ridge-smoothing tolerance
-      const tolerance = sample.id === 'mount-lamlam-gnis' ? 40 : 18;
+      const tolerance = sample.id === 'mount-lamlam-gnis' ? 18 : 14;
       expect(
         Math.abs(sampled! - sample.sourceElevationMeters!),
         `${sample.name}: grid=${sampled} vs source=${sample.sourceElevationMeters}`,
