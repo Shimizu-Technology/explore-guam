@@ -46,6 +46,14 @@ export function describeGraphics(): { renderer: string; software: boolean } {
   }
 }
 
+function capture(el: Element, pointerId: number): void {
+  try {
+    el.setPointerCapture(pointerId);
+  } catch {
+    // Synthetic or already-released pointers cannot be captured; input still works.
+  }
+}
+
 function compassWord(heading: number): string {
   const words = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
   return words[Math.round(heading / 45) % 8]!;
@@ -211,16 +219,19 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   const onKeyUp = (event: KeyboardEvent) => {
     keys.delete(event.code);
   };
-  const onBlur = () => stopAll();
+  const onBlur = () => {
+    stopAll();
+    stopPad();
+  };
   const onVisibility = () => {
-    if (document.hidden) stopAll();
+    if (document.hidden) onBlur();
   };
 
   // Pointer and touch drag on the view to look around (no pointer lock).
   const onPointerDown = (event: PointerEvent) => {
     if (paused || event.button > 0) return;
     dragging = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    canvas.setPointerCapture?.(event.pointerId);
+    capture(canvas, event.pointerId);
     viewport.focus({ preventScroll: true });
   };
   const onPointerMove = (event: PointerEvent) => {
@@ -238,10 +249,20 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   };
 
   // On-screen pad: hold to move, a click or Enter takes one step.
-  const padHeld = new Set<string>();
+  // Each held pad button remembers its pointer, so a second finger dragging to look
+  // can lift without stopping the walk.
+  const padHeld = new Map<number, { move: string; btn: HTMLElement }>();
   const applyPad = () => {
-    padInput.forward = (padHeld.has('forward') ? 1 : 0) - (padHeld.has('back') ? 1 : 0);
-    padInput.turn = (padHeld.has('turn-right') ? 1 : 0) - (padHeld.has('turn-left') ? 1 : 0);
+    const moves = new Set([...padHeld.values()].map((h) => h.move));
+    padInput.forward = (moves.has('forward') ? 1 : 0) - (moves.has('back') ? 1 : 0);
+    padInput.turn = (moves.has('turn-right') ? 1 : 0) - (moves.has('turn-left') ? 1 : 0);
+  };
+  const releasePointer = (event: PointerEvent) => {
+    const held = padHeld.get(event.pointerId);
+    if (!held) return;
+    padHeld.delete(event.pointerId);
+    if (![...padHeld.values()].some((h) => h.btn === held.btn)) held.btn.classList.remove('pad-btn--held');
+    applyPad();
   };
   let suppressClick = false;
   const padButtons = [...hud.pad.querySelectorAll<HTMLButtonElement>('.pad-btn')];
@@ -252,17 +273,11 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     const down = (event: PointerEvent) => {
       if (paused || !holdable) return;
       event.preventDefault();
-      btn.setPointerCapture?.(event.pointerId);
-      padHeld.add(move);
+      capture(btn, event.pointerId);
+      padHeld.set(event.pointerId, { move, btn });
       btn.classList.add('pad-btn--held');
       applyPad();
       suppressClick = true;
-    };
-    const up = () => {
-      if (!padHeld.has(move)) return;
-      padHeld.delete(move);
-      btn.classList.remove('pad-btn--held');
-      applyPad();
     };
     const click = () => {
       if (paused) return;
@@ -283,16 +298,10 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     };
     const context = (event: Event) => event.preventDefault();
     btn.addEventListener('pointerdown', down);
-    btn.addEventListener('pointerup', up);
-    btn.addEventListener('pointercancel', up);
-    btn.addEventListener('lostpointercapture', up);
     btn.addEventListener('click', click);
     btn.addEventListener('contextmenu', context);
     padCleanups.push(() => {
       btn.removeEventListener('pointerdown', down);
-      btn.removeEventListener('pointerup', up);
-      btn.removeEventListener('pointercancel', up);
-      btn.removeEventListener('lostpointercapture', up);
       btn.removeEventListener('click', click);
       btn.removeEventListener('contextmenu', context);
       btn.classList.remove('pad-btn--held');
@@ -301,6 +310,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   }
   const stopPad = () => {
     padHeld.clear();
+    for (const btn of padButtons) btn.classList.remove('pad-btn--held');
     applyPad();
   };
 
@@ -311,6 +321,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
 
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('keyup', onKeyUp);
+  document.addEventListener('pointerup', releasePointer, true);
+  document.addEventListener('pointercancel', releasePointer, true);
   window.addEventListener('blur', onBlur);
   document.addEventListener('visibilitychange', onVisibility);
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -351,6 +363,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       resizeObserver.disconnect();
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('pointerup', releasePointer, true);
+      document.removeEventListener('pointercancel', releasePointer, true);
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.removeEventListener('webglcontextlost', onContextLost);
