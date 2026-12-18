@@ -9,7 +9,7 @@ Files are read only on deliberate user selection in an active, loaded 3D street 
 - **Data-only JSON**: UTF-8 JSON object (`<= 256 KiB`), no binary headers, no NUL bytes, no scripts, no URLs/data URIs, no external texture or resource references, no prototype-pollution keys.
 - **Closed allowlist**: Every object at every level rejects unknown or extra fields.
 - **Exact manifest binding**: `manifestSha256` must match the exact lowercase hex SHA-256 of the raw `barrigada-detail.json` bytes loaded by the active street view.
-- **Unique canonical outline binding**: `footprint` must match exactly one building's canonical `ring` in the active manifest (exact vertex order, no positional ID matching), and that building must have a measured corridor roof (`roof.status === "measured"`). Estimated roofs and non-corridor buildings are rejected.
+- **Unique outline binding** uses an opaque reference computed from the manifest digest and the ordered outline. The viewer requires one matching measured roof. It rejects missing and duplicate matches. Anyone with the file and map can identify the building, so keep the file private.
 - **Strict solid containment**: Every vertex, edge, and interior face of every part must lie inside or on the matched building's canonical footprint (including across concave notches), at or above `building.base`, and at or below both `building.top` and the measured roof surface. Parts must not intrude into roads, plantings, canopy trunks, or the active camera/walker position.
 - **Unchanged navigation solids**: Street walking collisions and overhead flight clearances remain governed solely by the loaded street manifest.
 
@@ -22,19 +22,14 @@ All fields are required; no extra fields are permitted.
   "format": "explore-guam.local-exterior.v1",
   "schemaVersion": 1,
   "manifestSha256": "<64-char lowercase hex SHA-256 of barrigada-detail.json>",
-  "footprint": [
-    [264010.0, 1492010.0],
-    [264020.0, 1492010.0],
-    [264020.0, 1492018.0],
-    [264010.0, 1492018.0]
-  ],
+  "outlineRef": "<64-char lowercase hex outline reference>",
   "parts": [
     {
       "kind": "box",
-      "center": [264015.0, 1492014.0],
+      "center": [5, 4],
       "size": [8.0, 6.0],
-      "base": 140.0,
-      "top": 144.0,
+      "base": 0,
+      "top": 4,
       "yawDeg": 0,
       "material": "stucco-warm"
     }
@@ -47,19 +42,19 @@ All fields are required; no extra fields are permitted.
 | `format` | string | Must equal `"explore-guam.local-exterior.v1"`. |
 | `schemaVersion` | integer | Must equal `1`. |
 | `manifestSha256` | string | 64-character lowercase hex digest of the raw `barrigada-detail.json` bytes. |
-| `footprint` | `[number, number][]` | 3–64 EPSG:8693 `[easting, northing]` pairs matching a unique measured corridor building's canonical `ring` in exact vertex order. |
+| `outlineRef` | string | Lowercase hex SHA-256 of the UTF-8 bytes of JavaScript `JSON.stringify([manifestSha256, ring])`, using the exact ordered ring from the active manifest. |
 | `parts` | `Part[]` | 1–256 declarative parts. Combined geometry must not exceed 4,096 triangles or 12,288 vertices. |
 
 ## Part Primitives
 
-All coordinates use EPSG:8693 easting/northing metres and GUVD04 vertical metres.
+Use metre offsets only. The first vertex of the matched outline is the horizontal origin. The building base is the vertical origin. The axes point east, north and up. Leave map coordinates, outlines, positional IDs, names and labels out of the file.
 
 ### 1. `box`
 
 Axis-aligned or horizontally rotated rectangular solid.
 
 - `kind`: `"box"`
-- `center`: `[easting, northing]`
+- `center`: `[eastOffset, northOffset]`
 - `size`: `[widthE, depthN]` (each `0.02`–`60` m)
 - `base`: finite elevation in metres
 - `top`: finite elevation in metres (`top - base` in `0.02`–`40` m)
@@ -71,7 +66,7 @@ Axis-aligned or horizontally rotated rectangular solid.
 Vertical extrusion of a simple 2D polygon.
 
 - `kind`: `"prism"`
-- `ring`: 3–32 `[easting, northing]` pairs, simple non-self-intersecting polygon with area `>= 0.01 m²` and edge lengths `>= 0.01 m`
+- `ring`: 3–32 `[eastOffset, northOffset]` pairs, simple non-self-intersecting polygon with area `>= 0.01 m²` and edge lengths `>= 0.01 m`
 - `base`: finite elevation in metres
 - `top`: finite elevation in metres (`top - base` in `0.02`–`40` m)
 - `material`: palette key
@@ -81,7 +76,7 @@ Vertical extrusion of a simple 2D polygon.
 Bounded explicit triangle mesh for sloped roofs, gables, or trim.
 
 - `kind`: `"faces"`
-- `vertices`: 3–512 `[easting, northing, elevation]` triples
+- `vertices`: 3–512 `[eastOffset, northOffset, height]` triples
 - `triangles`: 1–512 `[i0, i1, i2]` integer vertex index triples (distinct indices, 3D triangle area `>= 1e-4 m²`)
 - `material`: palette key
 

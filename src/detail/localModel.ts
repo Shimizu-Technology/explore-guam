@@ -1,8 +1,8 @@
 import { BufferAttribute, BufferGeometry, Color, ShapeUtils, Vector2 } from 'three';
 import { epsg8693ToLocal, type LocalOrigin } from '../graphics/threeRenderer';
-import { decodeLabels, smoothLabels } from './roofGrid';
-import type { DetailBuilding, DetailDataset, EN, MeasuredRoof } from './types';
-import { distanceToPath, distanceToSegment, pointInRing, WALKER_RADIUS_M } from './walkModel';
+import { roofContains } from './localRoof';
+import type { DetailDataset, EN } from './types';
+import { distanceToSegment, pointInRing, WALKER_RADIUS_M } from './walkModel';
 
 export const LOCAL_MODEL_FORMAT = 'explore-guam.local-exterior.v1' as const;
 export const LOCAL_MODEL_SCHEMA_VERSION = 1 as const;
@@ -11,7 +11,6 @@ export const MAX_LOCAL_MODEL_BYTES = 256 * 1024;
 export const MAX_LOCAL_MODEL_PARTS = 256;
 export const MAX_LOCAL_MODEL_TRIANGLES = 4096;
 export const MAX_LOCAL_MODEL_VERTICES = 12288;
-const MAX_FOOTPRINT_VERTICES = 64;
 const MAX_PRISM_VERTICES = 32;
 const MAX_FACE_VERTICES = 512;
 const MAX_FACE_TRIANGLES = 512;
@@ -20,11 +19,7 @@ const MAX_DIMENSION_M = 60;
 const MAX_HEIGHT_SPAN_M = 40;
 const MIN_RING_AREA_SQM = 0.01;
 const MIN_TRIANGLE_AREA_SQM = 1e-4;
-const RING_TOLERANCE_M = 1e-3;
-const FOOTPRINT_MATCH_EPS_M = 1e-6;
-const BASE_TOLERANCE_M = 0.05;
-const TOP_TOLERANCE_M = 0.02;
-const ROOF_SURFACE_TOLERANCE_M = 0.05;
+const RING_TOLERANCE_M = 1e-7;
 
 /** Closed allowlist of neutral architectural surface finishes (no textures or external links). */
 export const LOCAL_MODEL_PALETTE = {
@@ -153,7 +148,7 @@ interface ParsedFacesPart {
 
 type ParsedPart = ParsedBoxPart | ParsedPrismPart | ParsedFacesPart;
 
-const TOP_LEVEL_KEYS = new Set(['format', 'schemaVersion', 'manifestSha256', 'footprint', 'parts']);
+const TOP_LEVEL_KEYS = new Set(['format', 'schemaVersion', 'manifestSha256', 'outlineRef', 'parts']);
 const BOX_KEYS = new Set(['kind', 'center', 'size', 'base', 'top', 'material', 'yawDeg']);
 const PRISM_KEYS = new Set(['kind', 'ring', 'base', 'top', 'material']);
 const FACES_KEYS = new Set(['kind', 'vertices', 'triangles', 'material']);
@@ -302,10 +297,24 @@ function segmentsProperlyIntersect(a: EN, b: EN, c: EN, d: EN): boolean {
 /** True when the entire closed segment (a, b) stays inside or on `ring`, even for concave rings. */
 function segmentInsideOrOnRing(a: EN, b: EN, ring: readonly EN[]): boolean {
   if (!pointInsideOrOnRing(a[0], a[1], ring) || !pointInsideOrOnRing(b[0], b[1], ring)) return false;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq === 0) return true;
+  const cuts = [0, 1];
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    if (segmentsProperlyIntersect(a, b, ring[j]!, ring[i]!)) return false;
+    const v = ring[i]!;
+    if (segmentsProperlyIntersect(a, b, ring[j]!, v)) return false;
+    // An edge can leave through a vertex and re-enter through another without
+    // a proper crossing. Check every interval between those contacts.
+    if (distanceToSegment(v[0], v[1], a, b) <= RING_TOLERANCE_M) {
+      const t = ((v[0] - a[0]) * dx + (v[1] - a[1]) * dy) / lengthSq;
+      if (t > 0 && t < 1) cuts.push(t);
+    }
   }
-  for (const t of [0.25, 0.5, 0.75]) {
+  cuts.sort((x, y) => x - y);
+  for (let i = 1; i < cuts.length; i++) {
+    const t = (cuts[i - 1]! + cuts[i]!) / 2;
     const pe = a[0] + (b[0] - a[0]) * t;
     const pn = a[1] + (b[1] - a[1]) * t;
     if (!pointInsideOrOnRing(pe, pn, ring)) return false;
@@ -322,7 +331,11 @@ function ringSelfIntersects(ring: readonly EN[]): boolean {
       if (i === 0 && j === n - 1) continue;
       const c = ring[j]!;
       const d = ring[(j + 1) % n]!;
-      if (segmentsProperlyIntersect(a, b, c, d)) return true;
+      if (segmentsProperlyIntersect(a, b, c, d) ||
+          distanceToSegment(a[0], a[1], c, d) <= RING_TOLERANCE_M ||
+          distanceToSegment(b[0], b[1], c, d) <= RING_TOLERANCE_M ||
+          distanceToSegment(c[0], c[1], a, b) <= RING_TOLERANCE_M ||
+          distanceToSegment(d[0], d[1], a, b) <= RING_TOLERANCE_M) return true;
     }
   }
   return false;
@@ -341,51 +354,6 @@ function polygonInsideOrOnRing(partRing: readonly EN[], buildingRing: readonly E
     }
   }
   return true;
-}
-
-function exactRingMatch(candidate: readonly EN[], target: readonly EN[]): boolean {
-  if (candidate.length !== target.length) return false;
-  for (let i = 0; i < candidate.length; i += 1) {
-    if (
-      Math.abs(candidate[i]![0] - target[i]![0]) > FOOTPRINT_MATCH_EPS_M ||
-      Math.abs(candidate[i]![1] - target[i]![1]) > FOOTPRINT_MATCH_EPS_M
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function evaluateMeasuredRoofAt(
-  building: DetailBuilding,
-  measured: MeasuredRoof,
-  labels: Uint8Array,
-  e: number,
-  n: number,
-): number {
-  const [ox, oy] = measured.origin;
-  const { e0, n0, cell, cols, rows } = measured.grid;
-  const fx = (e - e0) / cell;
-  const fy = (n - n0) / cell;
-  const c0 = Math.max(0, Math.min(cols - 1, Math.floor(fx)));
-  const r0 = Math.max(0, Math.min(rows - 1, Math.floor(fy)));
-  const evalCell = (col: number, row: number): number => {
-    const k = labels[row * cols + col]!;
-    const [a, b, c] = measured.facets[k]!;
-    return Math.min(building.top, a * (e - ox) + b * (n - oy) + c);
-  };
-  let maxZ = evalCell(c0, r0);
-  // If a point sits right on a grid line between two facets, allow up to the higher adjacent facet.
-  const eps = 1e-4;
-  if (Math.abs(fx - Math.round(fx)) < eps) {
-    const altCol = Math.max(0, Math.min(cols - 1, Math.round(fx) - (c0 === Math.round(fx) ? 1 : 0)));
-    maxZ = Math.max(maxZ, evalCell(altCol, r0));
-  }
-  if (Math.abs(fy - Math.round(fy)) < eps) {
-    const altRow = Math.max(0, Math.min(rows - 1, Math.round(fy) - (r0 === Math.round(fy) ? 1 : 0)));
-    maxZ = Math.max(maxZ, evalCell(c0, altRow));
-  }
-  return maxZ;
 }
 
 function boxCorners(center: EN, size: readonly [number, number], yawDeg: number): EN[] {
@@ -417,60 +385,36 @@ function triangleArea3D(a: V3, b: V3, c: V3): number {
   return 0.5 * Math.hypot(nx, ny, nz);
 }
 
-function checkPointObstacles(
-  e: number,
-  n: number,
-  zMin: number,
-  zMax: number,
-  ctx: LocalModelValidationContext,
-): LocalModelErrorCode | null {
-  for (const road of ctx.dataset.manifest.roads) {
-    if (distanceToPath(e, n, road.path) < road.width / 2) {
-      return 'road-intrusion';
-    }
-  }
-  if (ctx.plants) {
-    for (const plant of ctx.plants) {
-      if (plant.inSample === false) continue;
-      if (zMax <= plant.ground || zMin >= plant.top) continue;
-      const coreRadius = Math.min(plant.radius * 0.5, 0.5);
-      if (Math.hypot(e - plant.e, n - plant.n) < coreRadius) {
-        return 'planting-intrusion';
-      }
-    }
-  }
-  if (ctx.canopyTrunks) {
-    for (const trunk of ctx.canopyTrunks) {
-      if (zMax <= trunk.ground || zMin >= trunk.top) continue;
-      if (Math.hypot(e - trunk.e, n - trunk.n) < trunk.radius) {
-        return 'planting-intrusion';
-      }
-    }
-  }
-  if (ctx.cameraPose) {
-    const cam = ctx.cameraPose;
-    if (cam.alt >= zMin - 0.5 && cam.alt <= zMax + 0.5) {
-      if (Math.hypot(e - cam.e, n - cam.n) < WALKER_RADIUS_M) {
-        return 'camera-intrusion';
-      }
-    }
-  }
-  return null;
-}
-
 function checkPolygonObstacles(
   ring: readonly EN[],
   base: number,
   top: number,
   ctx: LocalModelValidationContext,
 ): LocalModelErrorCode | null {
-  for (let i = 0; i < ring.length; i += 1) {
-    const a = ring[i]!;
-    const b = ring[(i + 1) % ring.length]!;
-    const errA = checkPointObstacles(a[0], a[1], base, top, ctx);
-    if (errA) return errA;
-    const errMid = checkPointObstacles((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, base, top, ctx);
-    if (errMid) return errMid;
+  const xs = ring.map(p => p[0]);
+  const ys = ring.map(p => p[1]);
+  const minE = Math.min(...xs), maxE = Math.max(...xs);
+  const minN = Math.min(...ys), maxN = Math.max(...ys);
+  const nearby = ({ e, n, radius }: LocalModelTrunkObstacle) =>
+    e >= minE - radius && e <= maxE + radius && n >= minN - radius && n <= maxN + radius;
+  // A road segment can cross the middle of a face without approaching any vertex.
+  for (const road of ctx.dataset.manifest.roads) {
+    const radius = road.width / 2;
+    for (let j = 1; j < road.path.length; j++) {
+      const c = road.path[j - 1]!;
+      const d = road.path[j]!;
+      if (Math.max(c[0], d[0]) < minE - radius || Math.min(c[0], d[0]) > maxE + radius ||
+          Math.max(c[1], d[1]) < minN - radius || Math.min(c[1], d[1]) > maxN + radius) continue;
+      if (pointInRing(c[0], c[1], ring) || distToRing(c[0], c[1], ring) < radius ||
+          distToRing(d[0], d[1], ring) < radius) return 'road-intrusion';
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i]!;
+        const b = ring[(i + 1) % ring.length]!;
+        if (segmentsProperlyIntersect(a, b, c, d) || distanceToSegment(a[0], a[1], c, d) < radius) {
+          return 'road-intrusion';
+        }
+      }
+    }
   }
   if (ctx.cameraPose) {
     const cam = ctx.cameraPose;
@@ -482,15 +426,15 @@ function checkPolygonObstacles(
   }
   if (ctx.plants) {
     for (const plant of ctx.plants) {
-      if (plant.inSample === false) continue;
+      if (plant.inSample === false || !nearby(plant)) continue;
       if (top <= plant.ground || base >= plant.top) continue;
-      if (pointInRing(plant.e, plant.n, ring)) return 'planting-intrusion';
+      if (pointInsideOrOnRing(plant.e, plant.n, ring, plant.radius)) return 'planting-intrusion';
     }
   }
   if (ctx.canopyTrunks) {
     for (const trunk of ctx.canopyTrunks) {
-      if (top <= trunk.ground || base >= trunk.top) continue;
-      if (pointInRing(trunk.e, trunk.n, ring)) return 'planting-intrusion';
+      if (!nearby(trunk) || top <= trunk.ground || base >= trunk.top) continue;
+      if (pointInsideOrOnRing(trunk.e, trunk.n, ring, trunk.radius)) return 'planting-intrusion';
     }
   }
   return null;
@@ -638,21 +582,14 @@ export function parseAndBuildLocalModel(
     return fail('stale-manifest');
   }
 
-  if (
-    !Array.isArray(parsed.footprint) ||
-    parsed.footprint.length < 3 ||
-    parsed.footprint.length > MAX_FOOTPRINT_VERTICES ||
-    !parsed.footprint.every(isEN)
-  ) {
+  if (typeof parsed.outlineRef !== 'string' || !SHA256_HEX_RE.test(parsed.outlineRef)) {
     return fail('invalid-schema');
   }
-  const footprint = parsed.footprint as readonly EN[];
-
-  // Unique canonical outline binding (exact vertex order, no positional ID matching).
+  // Count matches in the live manifest so duplicated outlines cannot be hidden by a map.
   const matchedIndices: number[] = [];
   const { buildings } = ctx.dataset.manifest;
   for (let i = 0; i < buildings.length; i += 1) {
-    if (exactRingMatch(footprint, buildings[i]!.ring)) {
+    if (ctx.dataset.outlineRefs?.get(JSON.stringify(buildings[i]!.ring)) === parsed.outlineRef) {
       matchedIndices.push(i);
     }
   }
@@ -664,12 +601,10 @@ export function parseAndBuildLocalModel(
   if (building.roof?.status !== 'measured') {
     return fail('unmeasured-building');
   }
-  const measuredRoof = building.roof;
-  const roofLabels = smoothLabels(
-    decodeLabels(measuredRoof.grid.labels, measuredRoof.grid.cols, measuredRoof.grid.rows),
-    measuredRoof.grid.cols,
-    measuredRoof.grid.rows,
-  );
+  // Convert offsets into scene coordinates only after resolving one measured solid.
+  const [east, north] = building.ring[0]!;
+  const toPlan = ([x, y]: EN): EN => [east + x, north + y];
+  const fitsRoof = roofContains(building.roof);
 
   if (!Array.isArray(parsed.parts) || parsed.parts.length < 1) {
     return fail('invalid-schema');
@@ -702,37 +637,18 @@ export function parseAndBuildLocalModel(
       if (w < MIN_DIMENSION_M || w > MAX_DIMENSION_M || d < MIN_DIMENSION_M || d > MAX_DIMENSION_M) {
         return fail('invalid-geometry');
       }
-      const h = rawPart.top - rawPart.base;
+      const base = building.base + rawPart.base;
+      const top = building.base + rawPart.top;
+      const h = top - base;
       if (h < MIN_DIMENSION_M || h > MAX_HEIGHT_SPAN_M) return fail('invalid-geometry');
 
-      const corners = boxCorners(rawPart.center, rawPart.size, yawDeg);
+      const corners = boxCorners(toPlan(rawPart.center), rawPart.size, yawDeg);
       if (!polygonInsideOrOnRing(corners, building.ring)) return fail('out-of-solid');
-      if (rawPart.base < building.base - BASE_TOLERANCE_M) return fail('out-of-solid');
-      if (rawPart.top > building.top + TOP_TOLERANCE_M) return fail('roof-overrun');
+      if (base < building.base) return fail('out-of-solid');
+      if (top > building.top) return fail('roof-overrun');
 
-      for (let i = 0; i < corners.length; i += 1) {
-        const a = corners[i]!;
-        const b = corners[(i + 1) % corners.length]!;
-        if (rawPart.top > evaluateMeasuredRoofAt(building, measuredRoof, roofLabels, a[0], a[1]) + ROOF_SURFACE_TOLERANCE_M) {
-          return fail('roof-overrun');
-        }
-        if (
-          rawPart.top >
-          evaluateMeasuredRoofAt(building, measuredRoof, roofLabels, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2) +
-            ROOF_SURFACE_TOLERANCE_M
-        ) {
-          return fail('roof-overrun');
-        }
-      }
-      if (
-        rawPart.top >
-        evaluateMeasuredRoofAt(building, measuredRoof, roofLabels, rawPart.center[0], rawPart.center[1]) +
-          ROOF_SURFACE_TOLERANCE_M
-      ) {
-        return fail('roof-overrun');
-      }
-
-      const obstacleErr = checkPolygonObstacles(corners, rawPart.base, rawPart.top, ctx);
+      if (!fitsRoof(corners.map(([e, n]) => [e, n, top]))) return fail('roof-overrun');
+      const obstacleErr = checkPolygonObstacles(corners, base, top, ctx);
       if (obstacleErr) return fail(obstacleErr);
 
       totalTriangles += 12;
@@ -740,7 +656,7 @@ export function parseAndBuildLocalModel(
       if (totalTriangles > MAX_LOCAL_MODEL_TRIANGLES || totalVertices > MAX_LOCAL_MODEL_VERTICES) {
         return fail('excessive-complexity');
       }
-      parsedParts.push({ kind: 'box', ring: corners, base: rawPart.base, top: rawPart.top, material });
+      parsedParts.push({ kind: 'box', ring: corners, base, top, material });
     } else if (rawPart.kind === 'prism') {
       if (!hasOnlyAllowedKeys(rawPart, PRISM_KEYS)) return fail('invalid-schema');
       if (
@@ -753,9 +669,11 @@ export function parseAndBuildLocalModel(
       ) {
         return fail('invalid-geometry');
       }
-      const h = rawPart.top - rawPart.base;
+      const base = building.base + rawPart.base;
+      const top = building.base + rawPart.top;
+      const h = top - base;
       if (h < MIN_DIMENSION_M || h > MAX_HEIGHT_SPAN_M) return fail('invalid-geometry');
-      const ring = rawPart.ring as readonly EN[];
+      const ring = rawPart.ring.map(toPlan);
       for (let i = 0; i < ring.length; i += 1) {
         const a = ring[i]!;
         const b = ring[(i + 1) % ring.length]!;
@@ -771,25 +689,11 @@ export function parseAndBuildLocalModel(
       if (tris.length === 0) return fail('invalid-geometry');
 
       if (!polygonInsideOrOnRing(ring, building.ring)) return fail('out-of-solid');
-      if (rawPart.base < building.base - BASE_TOLERANCE_M) return fail('out-of-solid');
-      if (rawPart.top > building.top + TOP_TOLERANCE_M) return fail('roof-overrun');
+      if (base < building.base) return fail('out-of-solid');
+      if (top > building.top) return fail('roof-overrun');
 
-      for (let i = 0; i < ring.length; i += 1) {
-        const a = ring[i]!;
-        const b = ring[(i + 1) % ring.length]!;
-        if (rawPart.top > evaluateMeasuredRoofAt(building, measuredRoof, roofLabels, a[0], a[1]) + ROOF_SURFACE_TOLERANCE_M) {
-          return fail('roof-overrun');
-        }
-        if (
-          rawPart.top >
-          evaluateMeasuredRoofAt(building, measuredRoof, roofLabels, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2) +
-            ROOF_SURFACE_TOLERANCE_M
-        ) {
-          return fail('roof-overrun');
-        }
-      }
-
-      const obstacleErr = checkPolygonObstacles(ring, rawPart.base, rawPart.top, ctx);
+      if (!fitsRoof(ring.map(([e, n]) => [e, n, top]))) return fail('roof-overrun');
+      const obstacleErr = checkPolygonObstacles(ring, base, top, ctx);
       if (obstacleErr) return fail(obstacleErr);
 
       const partTris = ring.length * 2 + tris.length * 2;
@@ -798,7 +702,7 @@ export function parseAndBuildLocalModel(
       if (totalTriangles > MAX_LOCAL_MODEL_TRIANGLES || totalVertices > MAX_LOCAL_MODEL_VERTICES) {
         return fail('excessive-complexity');
       }
-      parsedParts.push({ kind: 'prism', ring, base: rawPart.base, top: rawPart.top, material });
+      parsedParts.push({ kind: 'prism', ring, base, top, material });
     } else if (rawPart.kind === 'faces') {
       if (!hasOnlyAllowedKeys(rawPart, FACES_KEYS)) return fail('invalid-schema');
       if (
@@ -812,16 +716,13 @@ export function parseAndBuildLocalModel(
       ) {
         return fail('invalid-geometry');
       }
-      const vertices = rawPart.vertices as readonly V3[];
+      const vertices = rawPart.vertices.map(([x, y, z]): V3 => [east + x, north + y, building.base + z]);
       const triangles: (readonly [number, number, number])[] = [];
 
       for (const v of vertices) {
         if (!pointInsideOrOnRing(v[0], v[1], building.ring)) return fail('out-of-solid');
-        if (v[2] < building.base - BASE_TOLERANCE_M) return fail('out-of-solid');
-        if (v[2] > building.top + TOP_TOLERANCE_M) return fail('roof-overrun');
-        if (v[2] > evaluateMeasuredRoofAt(building, measuredRoof, roofLabels, v[0], v[1]) + ROOF_SURFACE_TOLERANCE_M) {
-          return fail('roof-overrun');
-        }
+        if (v[2] < building.base) return fail('out-of-solid');
+        if (v[2] > building.top) return fail('roof-overrun');
       }
 
       for (const rawTri of rawPart.triangles as unknown[]) {
@@ -839,37 +740,13 @@ export function parseAndBuildLocalModel(
         const v2 = vertices[i2]!;
         if (triangleArea3D(v0, v1, v2) < MIN_TRIANGLE_AREA_SQM) return fail('invalid-geometry');
 
-        const edges: readonly (readonly [V3, V3])[] = [
-          [v0, v1],
-          [v1, v2],
-          [v2, v0],
-        ];
-        for (const [a, b] of edges) {
-          if (!segmentInsideOrOnRing([a[0], a[1]], [b[0], b[1]], building.ring)) {
-            return fail('out-of-solid');
-          }
-          const me = (a[0] + b[0]) / 2;
-          const mn = (a[1] + b[1]) / 2;
-          const mz = (a[2] + b[2]) / 2;
-          if (mz > evaluateMeasuredRoofAt(building, measuredRoof, roofLabels, me, mn) + ROOF_SURFACE_TOLERANCE_M) {
-            return fail('roof-overrun');
-          }
-        }
-        const ce = (v0[0] + v1[0] + v2[0]) / 3;
-        const cn = (v0[1] + v1[1] + v2[1]) / 3;
-        const cz = (v0[2] + v1[2] + v2[2]) / 3;
-        if (!pointInsideOrOnRing(ce, cn, building.ring)) return fail('out-of-solid');
-        if (cz > evaluateMeasuredRoofAt(building, measuredRoof, roofLabels, ce, cn) + ROOF_SURFACE_TOLERANCE_M) {
-          return fail('roof-overrun');
-        }
-
+        const triangle = [v0, v1, v2];
+        const plan: EN[] = triangle.map(([e, n]) => [e, n]);
+        if (!polygonInsideOrOnRing(plan, building.ring)) return fail('out-of-solid');
+        if (!fitsRoof(triangle)) return fail('roof-overrun');
         const zMin = Math.min(v0[2], v1[2], v2[2]);
         const zMax = Math.max(v0[2], v1[2], v2[2]);
-        const triErr =
-          checkPointObstacles(v0[0], v0[1], zMin, zMax, ctx) ??
-          checkPointObstacles(v1[0], v1[1], zMin, zMax, ctx) ??
-          checkPointObstacles(v2[0], v2[1], zMin, zMax, ctx) ??
-          checkPointObstacles(ce, cn, zMin, zMax, ctx);
+        const triErr = checkPolygonObstacles(plan, zMin, zMax, ctx);
         if (triErr) return fail(triErr);
 
         triangles.push([i0, i1, i2]);

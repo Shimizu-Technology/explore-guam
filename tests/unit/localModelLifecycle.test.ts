@@ -209,6 +209,16 @@ describe('Local exterior model UI visibility and race lifecycle', () => {
     window.dispatchEvent(psEvent);
     expect(fake.handle.hasLocalModel()).toBe(false);
 
+    // Losing graphics while a file is being read must never apply it to the next scene.
+    const pending = createDeferredFile('pending.json');
+    dispatchFileSelection(input, pending.file);
+    expect(statusEl.textContent).toContain('Checking');
+    fake.triggerContextLost();
+    pending.resolve(new ArrayBuffer(16));
+    await flushMicrotasks();
+    expect(fake.handle.applyLocalModel).toHaveBeenCalledTimes(2);
+    expect(fake.handle.hasLocalModel()).toBe(false);
+
     unmount();
   });
 });

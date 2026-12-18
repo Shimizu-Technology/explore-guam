@@ -1,6 +1,9 @@
+import { fixtureRefs, localCentre, outlineRef } from '../localFixture';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { computeSha256Hex, outlineReferences } from '../../src/detail/detailData';
+import { roofContains } from '../../src/detail/localRoof';
 import {
   LOCAL_MODEL_FORMAT,
   LOCAL_MODEL_SCHEMA_VERSION,
@@ -15,7 +18,7 @@ import { loadShippedDetail, manifestPath } from './detailFixture';
 const shipped = loadShippedDetail();
 const rawManifestBytes = fs.readFileSync(manifestPath);
 const shippedDigest = crypto.createHash('sha256').update(rawManifestBytes).digest('hex');
-const datasetWithDigest: DetailDataset = { ...shipped, manifestSha256: shippedDigest };
+const datasetWithDigest: DetailDataset = { ...shipped, manifestSha256: shippedDigest, outlineRefs: fixtureRefs(shippedDigest, shipped.manifest.buildings) };
 
 function encodeJson(obj: unknown): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(obj));
@@ -35,14 +38,14 @@ function ringCentroid(ring: readonly EN[]): EN {
 }
 
 function makeValidPayload(building: DetailBuilding, manifestSha256 = shippedDigest) {
-  const [ce, cn] = ringCentroid(building.ring);
-  const base = building.base + 0.2;
-  const top = Math.min(building.top - 0.5, base + 2.0);
+  const [ce, cn] = localCentre(building.ring);
+  const base = 0.2;
+  const top = Math.min(building.top - building.base - 0.5, base + 2.0);
   return {
     format: LOCAL_MODEL_FORMAT,
     schemaVersion: LOCAL_MODEL_SCHEMA_VERSION,
     manifestSha256,
-    footprint: building.ring.map(([e, n]) => [e, n]),
+    outlineRef: outlineRef(manifestSha256, building.ring),
     parts: [
       {
         kind: 'box',
@@ -61,15 +64,15 @@ describe('Local exterior model parser and validator', () => {
   const { index: measuredIdx, building: measuredBldg } = pickMeasuredBuilding();
 
   it('accepts a valid synthetic box, prism, and faces model bound to a measured corridor roof', () => {
-    const [ce, cn] = ringCentroid(measuredBldg.ring);
-    const base = measuredBldg.base + 0.2;
-    const mid = Math.min(measuredBldg.top - 1.0, base + 1.5);
-    const peak = Math.min(measuredBldg.top - 0.4, mid + 0.5);
+    const [ce, cn] = localCentre(measuredBldg.ring);
+    const base = 0.2;
+    const mid = Math.min(measuredBldg.top - measuredBldg.base - 1.0, base + 1.5);
+    const peak = Math.min(measuredBldg.top - measuredBldg.base - 0.4, mid + 0.5);
     const payload = {
       format: LOCAL_MODEL_FORMAT,
       schemaVersion: LOCAL_MODEL_SCHEMA_VERSION,
       manifestSha256: shippedDigest,
-      footprint: measuredBldg.ring,
+      outlineRef: outlineRef(shippedDigest, measuredBldg.ring),
       parts: [
         {
           kind: 'box',
@@ -115,6 +118,37 @@ describe('Local exterior model parser and validator', () => {
     expect(res.model.geometry.getAttribute('color').count).toBe(res.model.triangleCount * 3);
     expect(res.model.geometry.getAttribute('normal').count).toBe(res.model.triangleCount * 3);
     res.model.geometry.dispose();
+  });
+
+  it('binds the opaque reference to raw manifest bytes and rejects coordinate-based files', async () => {
+    const payload = makeValidPayload(measuredBldg);
+    const refs = await outlineReferences(shipped.manifest, shippedDigest);
+    expect(refs.get(JSON.stringify(measuredBldg.ring))).toBe(payload.outlineRef);
+    const legacy = { ...payload, footprint: measuredBldg.ring };
+    expect(parseAndBuildLocalModel(encodeJson(legacy), { dataset: datasetWithDigest })).toMatchObject({
+      ok: false, code: 'invalid-schema',
+    });
+    const moved = { ...payload, parts: [{ ...payload.parts[0], center: ringCentroid(measuredBldg.ring) }] };
+    expect(parseAndBuildLocalModel(encodeJson(moved), { dataset: datasetWithDigest })).toMatchObject({
+      ok: false, code: 'out-of-solid',
+    });
+    const manifest = { ...shipped.manifest, buildings: [...shipped.manifest.buildings].reverse() };
+    const digest = await computeSha256Hex(encodeJson(manifest));
+    const dataset = { ...shipped, manifest, manifestSha256: digest, outlineRefs: await outlineReferences(manifest, digest) };
+    expect(parseAndBuildLocalModel(encodeJson(payload), { dataset })).toMatchObject({ ok: false, code: 'stale-manifest' });
+    expect(parseAndBuildLocalModel(encodeJson({ ...payload, manifestSha256: digest }), { dataset }))
+      .toMatchObject({ ok: false, code: 'no-footprint-match' });
+  });
+
+  it('checks enclosed low roof steps and vertical faces between input vertices', () => {
+    // A 3 × 3 low patch inside a 10 × 10 roof, away from the centre and edge midpoints.
+    const fits = roofContains({
+      status: 'measured', origin: [0, 0], pitched: false, facets: [[0, 0, 5], [0, 0, 3]],
+      grid: { e0: 0, n0: 0, cell: 1, cols: 10, rows: 10, labels: [0, 11, 1, 3, 0, 7, 1, 3, 0, 7, 1, 3, 0, 66] },
+    });
+    expect(fits([[0, 0, 4], [9, 0, 4], [0, 9, 4]])).toBe(false);
+    expect(fits([[0, 2, 4], [9, 2, 4], [0, 2, 0]])).toBe(false);
+    expect(fits([[0, 0, 3], [9, 0, 3], [0, 9, 3]])).toBe(true);
   });
 
   it('checks file size before reading and rejects empty and oversized files', () => {
@@ -208,14 +242,14 @@ describe('Local exterior model parser and validator', () => {
 
     // Reordered (rotated) footprint vertices
     const rotatedRing = [...measuredBldg.ring.slice(1), measuredBldg.ring[0]!];
-    const rotated = parseAndBuildLocalModel(encodeJson({ ...valid, footprint: rotatedRing }), {
+    const rotated = parseAndBuildLocalModel(encodeJson({ ...valid, outlineRef: outlineRef(shippedDigest, rotatedRing) }), {
       dataset: datasetWithDigest,
     });
     expect(rotated.ok).toBe(false);
     if (!rotated.ok) expect(rotated.code).toBe('no-footprint-match');
 
     // Reversed footprint vertices
-    const reversed = parseAndBuildLocalModel(encodeJson({ ...valid, footprint: [...measuredBldg.ring].reverse() }), {
+    const reversed = parseAndBuildLocalModel(encodeJson({ ...valid, outlineRef: outlineRef(shippedDigest, [...measuredBldg.ring].reverse()) }), {
       dataset: datasetWithDigest,
     });
     expect(reversed.ok).toBe(false);
@@ -223,7 +257,7 @@ describe('Local exterior model parser and validator', () => {
 
     // Shifted / changed footprint
     const shiftedRing = measuredBldg.ring.map(([e, n]) => [e + 0.2, n]);
-    const shifted = parseAndBuildLocalModel(encodeJson({ ...valid, footprint: shiftedRing }), {
+    const shifted = parseAndBuildLocalModel(encodeJson({ ...valid, outlineRef: outlineRef(shippedDigest, shiftedRing) }), {
       dataset: datasetWithDigest,
     });
     expect(shifted.ok).toBe(false);
@@ -260,7 +294,7 @@ describe('Local exterior model parser and validator', () => {
 
   it('rejects bad materials, bad dimensions, nonfinite values, invalid faces, and excessive complexity', () => {
     const valid = makeValidPayload(measuredBldg);
-    const [ce, cn] = ringCentroid(measuredBldg.ring);
+    const [ce, cn] = localCentre(measuredBldg.ring);
 
     const badMat = parseAndBuildLocalModel(
       encodeJson({ ...valid, parts: [{ ...valid.parts[0]!, material: 'neon-pink' }] }),
@@ -283,9 +317,9 @@ describe('Local exterior model parser and validator', () => {
           {
             kind: 'faces',
             vertices: [
-              [ce - 0.3, cn - 0.3, measuredBldg.base + 1],
-              [ce + 0.3, cn - 0.3, measuredBldg.base + 1],
-              [ce, cn + 0.3, measuredBldg.base + 2],
+              [ce - 0.3, cn - 0.3, 1],
+              [ce + 0.3, cn - 0.3, 1],
+              [ce, cn + 0.3, 2],
             ],
             triangles: [[0, 1, 9]],
             material: 'concrete',
@@ -305,9 +339,9 @@ describe('Local exterior model parser and validator', () => {
           {
             kind: 'faces',
             vertices: [
-              [ce, cn, measuredBldg.base + 1],
-              [ce + 0.2, cn, measuredBldg.base + 1],
-              [ce + 0.4, cn, measuredBldg.base + 1],
+              [ce, cn, 1],
+              [ce + 0.2, cn, 1],
+              [ce + 0.4, cn, 1],
             ],
             triangles: [[0, 1, 2]],
             material: 'concrete',
@@ -360,6 +394,7 @@ describe('Local exterior model parser and validator', () => {
     };
     const synthDataset: DetailDataset = {
       ...datasetWithDigest,
+      outlineRefs: fixtureRefs(shippedDigest, [concaveBuilding]),
       manifest: {
         ...datasetWithDigest.manifest,
         buildings: [concaveBuilding],
@@ -372,14 +407,14 @@ describe('Local exterior model parser and validator', () => {
         format: LOCAL_MODEL_FORMAT,
         schemaVersion: 1,
         manifestSha256: shippedDigest,
-        footprint: concaveRing,
+        outlineRef: outlineRef(shippedDigest, concaveRing),
         parts: [
           {
             kind: 'box',
-            center: [264103, 1492103],
+            center: [3, 3],
             size: [4, 4],
-            base: 140.5,
-            top: 144.8,
+            base: 0.5,
+            top: 4.8,
             material: 'stucco-warm',
           },
         ],
@@ -395,17 +430,17 @@ describe('Local exterior model parser and validator', () => {
         format: LOCAL_MODEL_FORMAT,
         schemaVersion: 1,
         manifestSha256: shippedDigest,
-        footprint: concaveRing,
+        outlineRef: outlineRef(shippedDigest, concaveRing),
         parts: [
           {
             kind: 'prism',
             ring: [
-              [264102, 1492102],
-              [264111, 1492105],
-              [264105, 1492111],
+              [2, 2],
+              [11, 5],
+              [5, 11],
             ],
-            base: 140.5,
-            top: 144.5,
+            base: 0.5,
+            top: 4.5,
             material: 'stucco-warm',
           },
         ],
@@ -421,14 +456,14 @@ describe('Local exterior model parser and validator', () => {
         format: LOCAL_MODEL_FORMAT,
         schemaVersion: 1,
         manifestSha256: shippedDigest,
-        footprint: concaveRing,
+        outlineRef: outlineRef(shippedDigest, concaveRing),
         parts: [
           {
             kind: 'box',
-            center: [264103, 1492103],
+            center: [3, 3],
             size: [2, 2],
-            base: 139.0,
-            top: 144.0,
+            base: -1,
+            top: 4.0,
             material: 'plinth',
           },
         ],
@@ -444,14 +479,14 @@ describe('Local exterior model parser and validator', () => {
         format: LOCAL_MODEL_FORMAT,
         schemaVersion: 1,
         manifestSha256: shippedDigest,
-        footprint: concaveRing,
+        outlineRef: outlineRef(shippedDigest, concaveRing),
         parts: [
           {
             kind: 'box',
-            center: [264102, 1492103],
+            center: [2, 3],
             size: [2, 2],
-            base: 141.0,
-            top: 146.5,
+            base: 1,
+            top: 6.5,
             material: 'roof-flat',
           },
         ],
@@ -465,8 +500,8 @@ describe('Local exterior model parser and validator', () => {
   it('rejects road, planting, and camera intrusion', () => {
     const valid = makeValidPayload(measuredBldg);
     const [ce, cn] = ringCentroid(measuredBldg.ring);
-    const base = valid.parts[0]!.base;
-    const top = valid.parts[0]!.top;
+    const base = measuredBldg.base + valid.parts[0]!.base;
+    const top = measuredBldg.base + valid.parts[0]!.top;
 
     // Camera intrusion
     const camRes = parseAndBuildLocalModel(encodeJson(valid), {

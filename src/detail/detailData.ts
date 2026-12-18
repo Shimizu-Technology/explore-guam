@@ -372,6 +372,17 @@ export async function computeSha256Hex(bytes: ArrayBuffer | Uint8Array): Promise
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** The file contains no map coordinates. A reference is a binding, not encryption. */
+export async function outlineReferences(manifest: DetailManifest, digest: string): Promise<ReadonlyMap<string, string>> {
+  const encoder = new TextEncoder();
+  const refs = await Promise.all(manifest.buildings.map(async ({ ring }) => {
+    const key = JSON.stringify(ring);
+    const ref = await computeSha256Hex(encoder.encode(JSON.stringify([digest, ring])));
+    return [key, ref] as const;
+  }));
+  return new Map(refs);
+}
+
 /** Loads the local street data. Never contacts anything but this origin. */
 export const fetchDetailDataset: DetailLoaderFn = async (signal, onProgress) => {
   let loaded = 0;
@@ -413,6 +424,7 @@ export const fetchDetailDataset: DetailLoaderFn = async (signal, onProgress) => 
     backdrop,
     bytes: manifestBytes.byteLength + buffer.byteLength,
     manifestSha256,
+    outlineRefs: await outlineReferences(manifest, manifestSha256),
   };
 };
 

@@ -1,3 +1,4 @@
+import { fixtureRefs, localCentre, outlineRef } from '../localFixture';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { DirectionalLight, Mesh } from 'three';
@@ -12,30 +13,23 @@ import {
   LOCAL_MODEL_MESH_NAME,
 } from '../../src/detail/localModelScene';
 import { buildStreetScene } from '../../src/detail/streetScene';
-import type { DetailBuilding, DetailDataset, EN } from '../../src/detail/types';
+import type { DetailBuilding, DetailDataset } from '../../src/detail/types';
 import { loadShippedDetail, manifestPath } from './detailFixture';
 
 const shipped = loadShippedDetail();
 const shippedDigest = crypto.createHash('sha256').update(fs.readFileSync(manifestPath)).digest('hex');
-const dataset: DetailDataset = { ...shipped, manifestSha256: shippedDigest };
-
-function centroid(ring: readonly EN[]): EN {
-  return [
-    ring.reduce((s, p) => s + p[0], 0) / ring.length,
-    ring.reduce((s, p) => s + p[1], 0) / ring.length,
-  ];
-}
+const dataset: DetailDataset = { ...shipped, manifestSha256: shippedDigest, outlineRefs: fixtureRefs(shippedDigest, shipped.manifest.buildings) };
 
 function buildSyntheticModelFor(building: DetailBuilding) {
-  const [ce, cn] = centroid(building.ring);
-  const base = building.base + 0.2;
-  const top = Math.min(building.top - 0.5, base + 2.0);
+  const [ce, cn] = localCentre(building.ring);
+  const base = 0.2;
+  const top = Math.min(building.top - building.base - 0.5, base + 2.0);
   const bytes = new TextEncoder().encode(
     JSON.stringify({
       format: LOCAL_MODEL_FORMAT,
       schemaVersion: LOCAL_MODEL_SCHEMA_VERSION,
       manifestSha256: shippedDigest,
-      footprint: building.ring,
+      outlineRef: outlineRef(shippedDigest, building.ring),
       parts: [
         {
           kind: 'box',

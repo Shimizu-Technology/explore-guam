@@ -1,9 +1,10 @@
+import { localCentre, outlineRef } from '../localFixture';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { LOCAL_MODEL_FORMAT, LOCAL_MODEL_SCHEMA_VERSION, MAX_LOCAL_MODEL_BYTES } from '../../src/detail/localModel';
-import type { DetailBuilding, DetailManifest, EN } from '../../src/detail/types';
+import type { DetailBuilding, DetailManifest } from '../../src/detail/types';
 import {
   activate,
   CAPTURE_EVIDENCE,
@@ -18,31 +19,32 @@ import {
   waitReady,
 } from './walkHelpers';
 
+test.use({
+  launchOptions: {
+    args: process.env.GUAM_METAL === '1'
+      ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
+      : ['--enable-unsafe-swiftshader'],
+  },
+});
+
 const manifestPath = path.resolve(process.cwd(), 'public/data/barrigada-detail.json');
 const rawManifestBytes = fs.readFileSync(manifestPath);
 const manifestSha256 = crypto.createHash('sha256').update(rawManifestBytes).digest('hex');
 const manifest = JSON.parse(rawManifestBytes.toString('utf-8')) as DetailManifest;
 
-function centroid(ring: readonly EN[]): EN {
-  return [
-    ring.reduce((s, p) => s + p[0], 0) / ring.length,
-    ring.reduce((s, p) => s + p[1], 0) / ring.length,
-  ];
-}
-
 const measuredBuilding = manifest.buildings.find((b) => b.roof?.status === 'measured')!;
 const estimateBuilding = manifest.buildings.find((b) => b.roof?.status === 'estimate')!;
 
 function makeSyntheticModelJson(building: DetailBuilding = measuredBuilding, digest = manifestSha256) {
-  const [ce, cn] = centroid(building.ring);
-  const base = building.base + 0.25;
-  const wallTop = Math.min(building.top - 0.8, base + 2.0);
-  const roofTop = Math.min(building.top - 0.35, wallTop + 0.45);
+  const [ce, cn] = localCentre(building.ring);
+  const base = 0.25;
+  const wallTop = Math.min(building.top - building.base - 0.8, base + 2.0);
+  const roofTop = Math.min(building.top - building.base - 0.35, wallTop + 0.45);
   return {
     format: LOCAL_MODEL_FORMAT,
     schemaVersion: LOCAL_MODEL_SCHEMA_VERSION,
     manifestSha256: digest,
-    footprint: building.ring,
+    outlineRef: outlineRef(digest, building.ring),
     parts: [
       {
         kind: 'box',
@@ -139,7 +141,8 @@ test.describe('p1.13 local exterior model comparison', () => {
 
     // Choose valid synthetic model (filename must never appear in UI)
     const validBuf = Buffer.from(JSON.stringify(makeSyntheticModelJson()), 'utf-8');
-    await page.getByTestId('local-model-input').setInputFiles({
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), activate(chooseBtn, testInfo)]);
+    await chooser.setFiles({
       name: 'private-fixture-name-never-shown.json',
       mimeType: 'application/json',
       buffer: validBuf,
@@ -245,7 +248,7 @@ test.describe('p1.13 local exterior model comparison', () => {
         buffer: Buffer.from(
           JSON.stringify({
             ...makeSyntheticModelJson(),
-            footprint: [...measuredBuilding.ring.slice(1), measuredBuilding.ring[0]!],
+            outlineRef: outlineRef(manifestSha256, [...measuredBuilding.ring.slice(1), measuredBuilding.ring[0]!]),
           }),
           'utf-8',
         ),
@@ -262,10 +265,10 @@ test.describe('p1.13 local exterior model comparison', () => {
             parts: [
               {
                 kind: 'box',
-                center: centroid(measuredBuilding.ring),
+                center: localCentre(measuredBuilding.ring),
                 size: [1, 1],
-                base: measuredBuilding.base + 0.5,
-                top: measuredBuilding.top + 3.0,
+                base: 0.5,
+                top: measuredBuilding.top - measuredBuilding.base + 3.0,
                 material: 'roof-flat',
               },
             ],
@@ -312,7 +315,7 @@ test.describe('p1.13 local exterior model comparison', () => {
 
       // Two-tab isolation: second tab in same context must show ordinary scenery only and empty storage
       const page2 = await context.newPage();
-      await enforceLocalOnly(page2);
+      const blockedSecond = await enforceLocalOnly(page2);
       await page2.goto('/');
       const street2 = await enterWalkLirio(page2, testInfo);
       await expect(street2).toHaveAttribute('data-local-model', 'none');
@@ -321,6 +324,7 @@ test.describe('p1.13 local exterior model comparison', () => {
         session: window.sessionStorage.length,
       }));
       expect(storageCounts).toEqual({ local: 0, session: 0 });
+      expect(blockedSecond).toEqual([]);
       await page2.close();
 
       // Back -> Island, then Forward -> Street restores ordinary scenery only
@@ -353,9 +357,16 @@ test.describe('p1.13 local exterior model comparison', () => {
       await waitReady(page1);
       await expect(street1).toHaveAttribute('data-local-model', 'none');
 
-      // Reload starts on island
+      // Reload from an active model. Re-entering must restore only the ordinary street.
+      await activate(page1.getByTestId('street-sources-btn'), testInfo);
+      await page1.getByTestId('local-model-input').setInputFiles({
+        name: 'before-reload.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(makeSyntheticModelJson()), 'utf-8'),
+      });
+      await expect(street1).toHaveAttribute('data-local-model', 'active');
       await page1.reload();
-      await expect(page1.getByTestId('island-3d-viewport')).toBeVisible();
+      await expect(await enterWalkLirio(page1, testInfo)).toHaveAttribute('data-local-model', 'none');
 
       expect(blocked).toEqual([]);
       expect(errors).toEqual([]);

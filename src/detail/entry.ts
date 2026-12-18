@@ -536,7 +536,13 @@ export function mountStreetViewHost(
 
   const onLocalChooseClick = () => {
     if (!isLocalModelAvailable() || !localInput) return;
-    clearLocalInput();
+    invalidateLocalModelReads();
+    if (localModelStatus === 'checking') {
+      const active = view?.hasLocalModel();
+      localModelStatus = active ? 'active' : 'inactive';
+      localModelMessage = active ? 'Local exterior model active in this tab.' : 'No local model loaded.';
+      syncLocalModelUi();
+    }
     localInput.click();
   };
 
@@ -563,44 +569,22 @@ export function mountStreetViewHost(
     localModelMessage = 'Checking local model…';
     syncLocalModelUi();
 
-    void file.arrayBuffer().then(
-      (rawBytes) => {
-        if (
-          readGen !== localModelReadGen ||
-          targetImportGen !== importGeneration ||
-          view !== targetView ||
-          !view ||
-          !isLocalModelAvailable() ||
-          !controller.getState().sourcesOpen
-        ) {
-          return;
-        }
-        const result = targetView.applyLocalModel(rawBytes);
-        if (result.ok) {
-          localModelStatus = 'active';
-          localModelMessage = 'Local exterior model active in this tab.';
-        } else {
-          localModelStatus = 'error';
-          localModelMessage = result.message;
-        }
-        syncLocalModelUi();
-      },
-      () => {
-        if (
-          readGen !== localModelReadGen ||
-          targetImportGen !== importGeneration ||
-          view !== targetView ||
-          !view ||
-          !isLocalModelAvailable() ||
-          !controller.getState().sourcesOpen
-        ) {
-          return;
-        }
-        localModelStatus = 'error';
-        localModelMessage = 'We couldn’t read that file. Try choosing it again.';
-        syncLocalModelUi();
-      },
-    );
+    const stillCurrent = () =>
+      readGen === localModelReadGen && targetImportGen === importGeneration &&
+      view === targetView && isLocalModelAvailable() && controller.getState().sourcesOpen;
+
+    void file.arrayBuffer().then((rawBytes) => {
+      if (!stillCurrent()) return;
+      const result = targetView.applyLocalModel(rawBytes);
+      localModelStatus = result.ok ? 'active' : 'error';
+      localModelMessage = result.ok ? 'Local exterior model active in this tab.' : result.message;
+      syncLocalModelUi();
+    }).catch(() => {
+      if (!stillCurrent()) return;
+      localModelStatus = 'error';
+      localModelMessage = 'We couldn’t read that file. Try choosing it again.';
+      syncLocalModelUi();
+    });
   };
 
   const onLocalRemoveClick = () => {
