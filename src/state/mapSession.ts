@@ -6,16 +6,6 @@ export type ActiveViewId = 'island' | 'detail';
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type GraphicsStatus = 'checking' | 'webgl2' | 'fallback';
 
-/**
- * Extension point for future Three.js 3D island overview and Barrigada Heights walk modules.
- * Only one view module is active at a time.
- */
-export interface MapViewModule {
-  readonly id: ActiveViewId;
-  mount(container: HTMLElement, dataset: GuamMapDataset): void | Promise<void>;
-  unmount(): void;
-}
-
 export interface MapSessionState {
   readonly activeView: ActiveViewId;
   readonly loadStatus: LoadStatus;
@@ -27,7 +17,6 @@ export interface MapSessionState {
   readonly graphicsRetryCount: number;
   readonly sourcesOpen: boolean;
   readonly statusMessage: string;
-  readonly viewRevision: number;
 }
 
 export type MapLoaderFn = (signal: AbortSignal) => Promise<GuamMapDataset>;
@@ -59,9 +48,7 @@ export class MapSessionController {
   private readonly listeners = new Set<(state: MapSessionState) => void>();
   private readonly loadMapFn: MapLoaderFn;
   private readonly probeWebGL2Fn: WebGL2ProbeFn;
-  private readonly viewModules = new Map<ActiveViewId, MapViewModule>();
   private activeAbortController: AbortController | null = null;
-  private requestToken = 0;
 
   constructor(options: MapSessionOptions = {}) {
     this.loadMapFn = options.loadMap ?? fetchLocalGuamMap;
@@ -77,7 +64,6 @@ export class MapSessionController {
       graphicsRetryCount: 0,
       sourcesOpen: false,
       statusMessage: 'Loading Guam atlas…',
-      viewRevision: 0,
     };
   }
 
@@ -90,14 +76,6 @@ export class MapSessionController {
     return () => {
       this.listeners.delete(listener);
     };
-  }
-
-  registerViewModule(module: MapViewModule): void {
-    this.viewModules.set(module.id, module);
-  }
-
-  getRegisteredViewModule(id: ActiveViewId): MapViewModule | undefined {
-    return this.viewModules.get(id);
   }
 
   private setState(patch: Partial<MapSessionState>): void {
@@ -120,22 +98,22 @@ export class MapSessionController {
    * Any previous in-flight request is aborted, and late arrivals are ignored.
    */
   async loadIslandMap(): Promise<void> {
-    this.cancelInFlightLoad();
-
-    const token = ++this.requestToken;
+    this.activeAbortController?.abort();
     const controller = new AbortController();
     this.activeAbortController = controller;
 
     this.setState({
       activeView: 'island',
       loadStatus: 'loading',
+      selectedTargetId: null,
+      dataset: null,
       loadError: null,
       statusMessage: 'Loading Guam shoreline and coordinates…',
     });
 
     try {
       const dataset = await this.loadMapFn(controller.signal);
-      if (token !== this.requestToken || controller.signal.aborted) {
+      if (controller.signal.aborted) {
         return;
       }
       this.activeAbortController = null;
@@ -147,7 +125,7 @@ export class MapSessionController {
         statusMessage: 'Guam atlas ready.',
       });
     } catch (error) {
-      if (token !== this.requestToken || controller.signal.aborted) {
+      if (controller.signal.aborted) {
         return;
       }
       this.activeAbortController = null;
@@ -168,11 +146,14 @@ export class MapSessionController {
    * Cancels any active load request so late arrivals are ignored.
    */
   cancelInFlightLoad(): void {
-    if (this.activeAbortController) {
-      this.activeAbortController.abort();
-      this.activeAbortController = null;
-    }
-    this.requestToken += 1;
+    if (!this.activeAbortController) return;
+    this.activeAbortController.abort();
+    this.activeAbortController = null;
+    this.setState({
+      loadStatus: 'error',
+      loadError: 'Map loading cancelled.',
+      statusMessage: 'Map loading cancelled. Retry when ready.',
+    });
   }
 
   async retryLoad(): Promise<void> {
@@ -215,6 +196,7 @@ export class MapSessionController {
       return;
     }
     this.setState({
+      activeView: 'detail',
       selectedTargetId: targetId,
       statusMessage: `${this.state.dataset.pilotTarget.name} selected (500 m sample in EPSG:8693).`,
     });
@@ -225,22 +207,14 @@ export class MapSessionController {
       return;
     }
     this.setState({
+      activeView: 'island',
       selectedTargetId: null,
       statusMessage: 'Returned to full Guam overview.',
     });
   }
 
   resetView(): void {
-    // The island request is already loading the reset destination.
-    if (this.state.loadStatus === 'loading' && this.state.activeView === 'island') {
-      return;
-    }
-    this.setState({
-      activeView: 'island',
-      selectedTargetId: null,
-      viewRevision: this.state.viewRevision + 1,
-      statusMessage: 'Island view reset to default Guam framing.',
-    });
+    this.clearSelection();
   }
 
   openSources(): void {
@@ -262,10 +236,7 @@ export class MapSessionController {
   }
 
   dispose(): void {
-    this.cancelInFlightLoad();
-    for (const module of this.viewModules.values()) {
-      module.unmount();
-    }
     this.listeners.clear();
+    this.cancelInFlightLoad();
   }
 }

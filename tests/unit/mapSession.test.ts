@@ -35,7 +35,6 @@ describe('MapSessionController shared selection & lifecycle', () => {
     controller.resetView();
     expect(controller.getState().activeView).toBe('island');
     expect(controller.getState().selectedTargetId).toBeNull();
-    expect(controller.getState().viewRevision).toBe(1);
   });
 
   it('finishes loading the island if reset is pressed before the data arrives', async () => {
@@ -131,21 +130,36 @@ describe('MapSessionController shared selection & lifecycle', () => {
     expect(probe).toHaveBeenCalledTimes(3);
   });
 
-  it('registers future view modules and cleans them up on dispose', () => {
-    const unmount = vi.fn();
-    const controller = new MapSessionController({
-      loadMap: async () => sampleDataset,
-      probeWebGL2: () => ({ available: true, reason: 'ok' }),
-    });
+  it('cancels a standalone load, ignores its late success and lets the visitor retry', async () => {
+    const pending = createDeferred<GuamMapDataset>();
+    const loadMap = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(sampleDataset);
+    const controller = new MapSessionController({ loadMap });
+    const first = controller.loadIslandMap();
+    controller.cancelInFlightLoad();
+    expect(loadMap.mock.calls[0]?.[0].aborted).toBe(true);
+    expect(controller.getState()).toMatchObject({ loadStatus: 'error', dataset: null });
+    pending.resolve(sampleDataset);
+    await first;
+    expect(controller.getState().loadError).toMatch(/cancel/i);
+    await controller.retryLoad();
+    expect(controller.getState()).toMatchObject({ loadStatus: 'ready', activeView: 'island' });
+  });
 
-    controller.registerViewModule({
-      id: 'detail',
-      mount: () => {},
-      unmount,
-    });
-
-    expect(controller.getRegisteredViewModule('detail')?.id).toBe('detail');
-    controller.dispose();
-    expect(unmount).toHaveBeenCalledTimes(1);
+  it('shows exactly one view during selection, close, reset and reload', async () => {
+    const controller = new MapSessionController({ loadMap: async () => sampleDataset });
+    await controller.loadIslandMap();
+    const choose = () => controller.selectTarget(sampleDataset.pilotTarget.id);
+    for (const leave of [
+      () => controller.clearSelection(),
+      () => controller.resetView(),
+      () => controller.loadIslandMap(),
+    ]) {
+      choose();
+      expect(controller.getState()).toMatchObject({
+        activeView: 'detail', selectedTargetId: sampleDataset.pilotTarget.id,
+      });
+      await leave();
+      expect(controller.getState()).toMatchObject({ activeView: 'island', selectedTargetId: null });
+    }
   });
 });

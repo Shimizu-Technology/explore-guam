@@ -1,9 +1,14 @@
 import { escapeHtml } from './escapeHtml';
+import type { ActiveViewId } from '../state/mapSession';
 import type { CoordinatePair, GuamMapDataset } from '../data/types';
 import { createAtlasProjection, type AtlasProjection } from '../geo/epsg8693';
 
 const VIEWBOX_WIDTH = 920;
 const VIEWBOX_HEIGHT = 1060;
+const CAPTION_WIDTH = 162;
+const TAP_SIZE = 44;
+const CAPTION_MARGIN = 12;
+const BELOW_PIN_Y = 29;
 
 function ringToSvgPath(ring: readonly CoordinatePair[], projection: AtlasProjection): string {
   if (ring.length === 0) {
@@ -19,7 +24,6 @@ function ringToSvgPath(ring: readonly CoordinatePair[], projection: AtlasProject
 
 export interface RenderedAtlas {
   readonly svgMarkup: string;
-  readonly scaleBarKm: number;
   readonly scaleBarWidthRatio: number;
 }
 
@@ -33,12 +37,16 @@ export interface RenderedAtlas {
  */
 export function renderGuamAtlasSvg(
   dataset: GuamMapDataset,
-  selectedTargetId: string | null,
+  view: ActiveViewId,
 ): RenderedAtlas {
-  const projection = createAtlasProjection(dataset.bounds, VIEWBOX_WIDTH, VIEWBOX_HEIGHT, 0.12);
+  const isSelected = view === 'detail';
+  const [east, north] = dataset.pilotTarget.center;
+  // Keep the adjacent bays in view and reserve room below for the street card.
+  const bounds = isSelected
+    ? { minE: east - 12000, maxE: east + 12000, minN: north - 17500, maxN: north + 9500 }
+    : dataset.bounds;
+  const projection = createAtlasProjection(bounds, VIEWBOX_WIDTH, VIEWBOX_HEIGHT, 0.12);
 
-  const mainIsland = dataset.islands[0];
-  const mainPath = mainIsland ? ringToSvgPath(mainIsland.ring, projection) : '';
   const allIslandPaths = dataset.islands
     .map((island) => ({
       id: island.id,
@@ -74,15 +82,15 @@ export function renderGuamAtlasSvg(
   const tileW = Math.max(tileMaxX - tileMinX, 8);
   const tileH = Math.max(tileMaxY - tileMinY, 8);
 
-  const isSelected = selectedTargetId === target.id;
 
   // Contextual orientation landmarks
   const landmarkMarkup = dataset.landmarks
     .map((lm) => {
       const [lx, ly] = projection.project(lm.epsg8693);
       const isWater = lm.kind === 'water';
-      const offsetX = lm.id === 'apra-harbor' ? -12 : lm.id === 'hagatna' ? -12 : 11;
-      const anchor = lm.id === 'apra-harbor' || lm.id === 'hagatna' ? 'end' : 'start';
+      const onLeft = lm.id === 'apra-harbor' || lm.id === 'hagatna';
+      const offsetX = onLeft ? -12 : 11;
+      const anchor = onLeft ? 'end' : 'start';
       const offsetY = lm.id === 'tumon-bay' ? -8 : 4;
       return `<g class="landmark" data-landmark="${escapeHtml(lm.id)}">
         ${isWater ? '' : `<circle class="landmark-dot" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3.2" />`}
@@ -103,6 +111,7 @@ export function renderGuamAtlasSvg(
     role="group"
     aria-label="True-scale EPSG:8693 island atlas of Guam showing the shoreline, Cocos Island, and the Barrigada Heights pilot target"
     data-testid="guam-atlas-svg"
+    data-view="${view}"
     data-crs="${escapeHtml(dataset.crs)}"
   >
     <defs>
@@ -123,7 +132,7 @@ export function renderGuamAtlasSvg(
     </g>
 
     <!-- Ocean region labels -->
-    <g aria-hidden="true">
+    <g aria-hidden="true" opacity="${isSelected ? 0 : 1}">
       <text class="sea-label" x="84" y="250" transform="rotate(-14 84 250)">PHILIPPINE SEA</text>
       <text class="sea-label" x="620" y="830" transform="rotate(-14 620 830)">PACIFIC OCEAN</text>
     </g>
@@ -151,11 +160,6 @@ export function renderGuamAtlasSvg(
       `,
         )
         .join('\n')}
-      ${
-        mainPath
-          ? `<path class="guam-upland-contour" d="${mainPath}" transform="translate(460 530) scale(0.91) translate(-460 -530)" />`
-          : ''
-      }
     </g>
 
     <!-- Contextual island landmarks -->
@@ -188,8 +192,8 @@ export function renderGuamAtlasSvg(
           <circle class="pilot-beacon-outer" r="8" />
           <circle class="pilot-beacon-core" r="3.5" />
           <g class="pilot-caption">
-            <rect class="pilot-callout-bg" width="162" height="44" rx="12" />
-            <text class="pilot-callout-title" text-anchor="middle" x="81" y="27">${escapeHtml(target.name)}</text>
+            <rect class="pilot-callout-bg" width="${CAPTION_WIDTH}" height="${TAP_SIZE}" rx="12" />
+            <text class="pilot-callout-title" text-anchor="middle" x="${CAPTION_WIDTH / 2}" y="27">${escapeHtml(target.name)}</text>
           </g>
         </g>
       </g>
@@ -198,32 +202,40 @@ export function renderGuamAtlasSvg(
 
   return {
     svgMarkup,
-    scaleBarKm,
     scaleBarWidthRatio,
   };
 }
 
 // Keep the label legible and the touch area constant as the map scales.
 export function sizeAtlasSymbols(svg: SVGSVGElement, scaleBarRatio: number): number {
-  const { width, height } = svg.getBoundingClientRect();
+  const viewport = svg.getBoundingClientRect();
+  const { width, height } = viewport;
   const scale = Math.min(width / VIEWBOX_WIDTH, height / VIEWBOX_HEIGHT);
   if (!scale) return 0;
+  // A zoomed map may cut through a label at the edge of the screen.
+  for (const label of svg.querySelectorAll<SVGGElement>('.landmark')) {
+    const box = label.getBoundingClientRect();
+    const clipped = box.left < viewport.left || box.right > viewport.right ||
+      box.top < viewport.top || box.bottom > viewport.bottom;
+    label.setAttribute('visibility', clipped ? 'hidden' : 'visible');
+  }
   const symbol = svg.querySelector<SVGGElement>('.pilot-symbol')!;
   symbol.setAttribute('transform', `scale(${1 / scale})`);
   const origin = symbol.getScreenCTM();
-  const space = origin ? svg.getBoundingClientRect().right - origin.e : width / 2;
-  const x = Math.min(32, Math.floor(space) - 174);
+  const space = origin ? viewport.right - origin.e : width / 2;
+  const x = Math.min(32, Math.floor(space) - CAPTION_WIDTH - CAPTION_MARGIN);
   const below = x < 18;
   // The gap between the pin and its label is part of the same button.
   const hit = symbol.querySelector('.pilot-target-hit')!;
-  const left = Math.min(-22, x);
+  const left = Math.min(-TAP_SIZE / 2, x);
+  const top = below ? BELOW_PIN_Y : -TAP_SIZE / 2;
   hit.setAttribute('x', String(left));
-  hit.setAttribute('width', String(x + 162 - left));
-  hit.setAttribute('height', below ? '95' : '44');
+  hit.setAttribute('width', String(x + CAPTION_WIDTH - left));
+  hit.setAttribute('height', String(top + TAP_SIZE * 1.5));
   symbol.querySelector('.pilot-caption')!.setAttribute('transform',
-    `translate(${x} ${below ? 29 : -22})`);
+    `translate(${x} ${top})`);
   const leader = symbol.querySelector('.pilot-leader')!;
   leader.setAttribute('x2', String(below ? Math.max(0, x + 28) : x));
-  leader.setAttribute('y2', below ? '29' : '0');
+  leader.setAttribute('y2', String(below ? top : 0));
   return scale * VIEWBOX_WIDTH * scaleBarRatio;
 }

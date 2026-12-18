@@ -1,10 +1,10 @@
 # Explore Guam · Private Local Atlas (`p1.01`)
 
-Private, loopback-only local web build showing an accurate, true-scale EPSG:8693 static atlas of Guam with Barrigada Heights marked. This serves as the opening map increment and permanent fallback for browsers without WebGL 2.
+Private, loopback-only local web build showing an accurate, true-scale EPSG:8693 static atlas of Guam with Barrigada Heights marked. Select Barrigada Heights for a closer map and the names of nearby streets. Reset view or Escape restores the island. This map is also the fallback for browsers without WebGL 2.
 
 - **Local-only:** binds strictly to `127.0.0.1` (no LAN sharing, no remote assets, no outbound runtime network requests, no accounts, payments, telemetry, or location access).
 - **True-scale EPSG:8693 frame:** all shoreline geometry, scale bars, and the Barrigada Heights 500 m sample bounds (`264000–264500 E`, `1492000–1492500 N`) share `NAD83(MA11) / UTM zone 55N` meters.
-- **Modular lifecycle:** `src/state/mapSession.ts` manages single-active-view state, `AbortController` cancellation, stale-response ignoring, retry, and graphics fallback so future Three.js 3D island overview and Barrigada Heights walk modules can attach independently.
+- **Modular lifecycle:** `src/state/mapSession.ts` manages the switch between island and neighborhood framing, `AbortController` cancellation, stale-response ignoring, retry, and graphics fallback so future Three.js 3D island overview and Barrigada Heights walk modules can attach independently.
 
 ## Prerequisites
 

@@ -192,12 +192,6 @@ body {
   stroke-linejoin: round;
 }
 
-.guam-upland-contour {
-  fill: rgba(140, 176, 108, 0.22);
-  stroke: rgba(255, 247, 227, 0.26);
-  stroke-width: 1;
-}
-
 .landmark-dot {
   fill: var(--parchment);
   stroke: var(--land-stroke);
@@ -391,7 +385,7 @@ body {
 }
 
 .control-btn--primary {
-  background: var(--accent-coral);
+  background: var(--accent-coral-hover);
   border-color: var(--accent-coral);
   color: #ffffff;
 }
@@ -524,7 +518,7 @@ body {
   font-size: 0.6875rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--accent-coral);
+  color: var(--accent-coral-hover);
   font-weight: 700;
 }
 
@@ -571,8 +565,16 @@ body {
   color: var(--ocean-deep);
 }
 
+.graphics-help {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
 .fallback-card {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -888,7 +890,7 @@ body {
 
   .atlas-stage--fallback {
     top: 64px;
-    height: calc(100% - 240px);
+    height: max(140px, calc(100% - 320px));
   }
 
   .control-btn {

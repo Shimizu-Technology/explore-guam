@@ -104,13 +104,13 @@ export function mountExploreGuamApp(
   let lastFocusedBeforeModal: HTMLElement | null = null;
   let lastRenderedDatasetRef: MapSessionState['dataset'] = null;
   let lastRenderedLoadStatus: MapSessionState['loadStatus'] | null = null;
-  let lastRenderedSelection: string | null = null;
+  let lastRenderedView: MapSessionState['activeView'] | null = null;
 
   function renderStage(state: MapSessionState): void {
     const needsFullStageRender =
       state.loadStatus !== lastRenderedLoadStatus ||
       state.dataset !== lastRenderedDatasetRef ||
-      state.selectedTargetId !== lastRenderedSelection;
+      state.activeView !== lastRenderedView;
 
     if (!needsFullStageRender) {
       return;
@@ -118,7 +118,7 @@ export function mountExploreGuamApp(
 
     lastRenderedLoadStatus = state.loadStatus;
     lastRenderedDatasetRef = state.dataset;
-    lastRenderedSelection = state.selectedTargetId;
+    lastRenderedView = state.activeView;
 
     if (state.loadStatus === 'idle' || state.loadStatus === 'loading') {
       stageEl.innerHTML = `
@@ -131,9 +131,13 @@ export function mountExploreGuamApp(
             <p class="state-card-text">
               Drawing the coastline and locating Barrigada Heights.
             </p>
+            <button type="button" class="control-btn" data-testid="cancel-load-btn">Cancel</button>
           </div>
         </div>
       `;
+      stageEl.querySelector('[data-testid="cancel-load-btn"]')!.addEventListener('click', () => {
+        controller.cancelInFlightLoad();
+      });
       return;
     }
 
@@ -147,7 +151,7 @@ export function mountExploreGuamApp(
               <span>Map data unavailable</span>
             </h2>
             <p class="state-card-text">
-              The local Guam atlas data could not be loaded (${escapeHtml(detail)}). Check that the local build assets are intact and retry.
+              ${escapeHtml(detail)} Try loading the local map again.
             </p>
             <div class="state-card-actions">
               <button
@@ -184,7 +188,7 @@ export function mountExploreGuamApp(
       return;
     }
 
-    const rendered = renderGuamAtlasSvg(state.dataset, state.selectedTargetId);
+    const rendered = renderGuamAtlasSvg(state.dataset, state.activeView);
     lastScaleBarRatio = rendered.scaleBarWidthRatio;
     stageEl.innerHTML = rendered.svgMarkup;
     syncScaleBarWidth();
@@ -205,12 +209,18 @@ export function mountExploreGuamApp(
     }
   }
 
+  function clearSelectionAndRefocus(): void {
+    controller.clearSelection();
+    stageEl.querySelector<SVGGElement>('[data-testid="target-barrigada-heights"]')?.focus();
+  }
+
   let panelMarkup = '';
   function renderPanels(state: MapSessionState): void {
     const cards: string[] = [];
 
     if (state.loadStatus === 'ready' && state.dataset && state.selectedTargetId) {
       const target = state.dataset.pilotTarget;
+      const [road, start, middle, end] = target.referenceStreets.map(escapeHtml);
       cards.push(`
         <section
           class="floating-card"
@@ -232,7 +242,7 @@ export function mountExploreGuamApp(
             </button>
           </div>
           <p class="floating-card-body">
-            N Sabana Barrigada Drive climbs from Route 16 (Army Drive) past Carinoso toward Lirio Avenue.
+            ${road} climbs from ${start} past ${middle} toward ${end}.
             ${state.graphicsStatus === 'fallback' ? 'Street view requires WebGL 2.' : ''}
           </p>
           <details>
@@ -262,8 +272,9 @@ export function mountExploreGuamApp(
       cards.push(`
         <section class="floating-card fallback-card" data-testid="webgl-fallback-card"
           aria-labelledby="fallback-card-title">
+          <p class="graphics-help">${escapeHtml(state.graphicsReason)} Try enabling hardware acceleration in your browser, then retry.</p>
           <div>
-            <h2 class="floating-card-title" id="fallback-card-title">3D needs WebGL 2</h2>
+            <h2 class="floating-card-title" id="fallback-card-title">3D unavailable</h2>
             <p class="fallback-status-slot" data-testid="fallback-status-slot">${escapeHtml(retrySummary)}</p>
           </div>
           <button type="button" class="control-btn control-btn--primary" data-testid="retry-graphics-btn">
@@ -283,11 +294,7 @@ export function mountExploreGuamApp(
     panelsEl.scrollTop = 0;
 
     const closeTargetBtn = panelsEl.querySelector<HTMLButtonElement>('[data-testid="close-target-btn"]');
-    closeTargetBtn?.addEventListener('click', () => {
-      controller.clearSelection();
-      const targetEl = stageEl.querySelector<HTMLElement>('[data-testid="target-barrigada-heights"]');
-      targetEl?.focus();
-    });
+    closeTargetBtn?.addEventListener('click', clearSelectionAndRefocus);
 
     const retryGraphicsBtn = panelsEl.querySelector<HTMLButtonElement>(
       '[data-testid="retry-graphics-btn"]',
@@ -355,9 +362,7 @@ export function mountExploreGuamApp(
       }
       if (state.selectedTargetId) {
         event.preventDefault();
-        controller.clearSelection();
-        const targetEl = stageEl.querySelector<HTMLElement>('[data-testid="target-barrigada-heights"]');
-        targetEl?.focus();
+        clearSelectionAndRefocus();
       }
       return;
     }

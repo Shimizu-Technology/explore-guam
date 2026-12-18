@@ -178,36 +178,22 @@ export function createAtlasProjection(
   };
 }
 
-export interface ControlPointVerification {
-  readonly id: string;
-  readonly name: string;
-  readonly nearestVertexMeters: number;
-  readonly withinTolerance: boolean;
-}
-
-/**
- * Verifies each geographic control point against the closest shoreline vertex
- * in the EPSG:8693 dataset.
- */
-export function verifyControlPoints(
-  dataset: GuamMapDataset,
-  toleranceMeters = 1200,
-): readonly ControlPointVerification[] {
-  const allVertices: CoordinatePair[] = dataset.islands.flatMap((island) => [...island.ring]);
-  return dataset.controlPoints.map((cp) => {
-    let minDistance = Number.POSITIVE_INFINITY;
-    for (const vertex of allVertices) {
-      const dist = distanceMeters(cp.epsg8693, vertex);
-      if (dist < minDistance) {
-        minDistance = dist;
+// Compare with segments, since a generalized coastline can have long edges.
+export function verifyControlPoints(dataset: GuamMapDataset) {
+  return dataset.controlPoints.map(({ gnisId, epsg8693: point }) => {
+    let distance = Infinity;
+    for (const { ring } of dataset.islands) {
+      for (const [index, start] of ring.entries()) {
+        const end = ring[(index + 1) % ring.length]!;
+        const dx = end[0] - start[0];
+        const dy = end[1] - start[1];
+        const lengthSquared = dx * dx + dy * dy;
+        const dot = (point[0] - start[0]) * dx + (point[1] - start[1]) * dy;
+        const t = lengthSquared ? Math.max(0, Math.min(1, dot / lengthSquared)) : 0;
+        distance = Math.min(distance, distanceMeters(point, [start[0] + t * dx, start[1] + t * dy]));
       }
     }
-    return {
-      id: cp.id,
-      name: cp.name,
-      nearestVertexMeters: Math.round(minDistance),
-      withinTolerance: minDistance <= toleranceMeters,
-    };
+    return { gnisId, distance };
   });
 }
 
@@ -232,7 +218,8 @@ export function isValidGuamMapDataset(value: unknown): value is GuamMapDataset {
       Array.isArray(island.ring) && island.ring.length >= 3 && island.ring.every(isPoint)) &&
     target?.id === 'barrigada-heights' && typeof target.name === 'string' &&
     typeof target.tileId === 'string' && isPoint(target.center) && isBounds(target.bounds) &&
-    Array.isArray(target.referenceStreets) && target.referenceStreets.every(s => typeof s === 'string') &&
+    Array.isArray(target.referenceStreets) && target.referenceStreets.length === 4 &&
+    target.referenceStreets.every(s => typeof s === 'string') &&
     Array.isArray(data.landmarks) && data.landmarks.every(point =>
       typeof point?.id === 'string' && typeof point.name === 'string' && isPoint(point.epsg8693)) &&
     Array.isArray(data.controlPoints) && data.controlPoints.every(point => isPoint(point?.epsg8693))

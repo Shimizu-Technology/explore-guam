@@ -52,13 +52,24 @@ describe('EPSG:8693 true-scale coordinate frame & Guam dataset', () => {
     expect(dims.center).toEqual([264250, 1492250]);
   });
 
-  it('verifies shipped shoreline vertices against independent geographic control points', () => {
-    const results = verifyControlPoints(dataset, 1200);
-    expect(results.length).toBe(4);
-    for (const check of results) {
-      expect(check.withinTolerance, `${check.name} was ${check.nearestVertexMeters}m off`).toBe(
-        true,
-      );
+  it('matches USGS GNIS positions and independently measured distances to Census segments', () => {
+    // Independent PROJ projections and Shapely distances, see DATA_PROVENANCE.
+    const controls = [
+      ['1389988', 268663.6, 1510322.9, 183.33],
+      ['1389952', 278342.9, 1503652.6, 332.77],
+      ['1389924', 241919.1, 1487565.4, 240.55],
+      ['1389627', 245221.0, 1464444.0, 80.85],
+    ] as const;
+    const results = verifyControlPoints(dataset);
+    expect(results).toHaveLength(controls.length);
+    for (const [id, east, north, expected] of controls) {
+      const point = dataset.controlPoints.find(p => p.gnisId === id)!;
+      expect(point.epsg8693).toEqual([east, north]);
+      const projected = latLonToEpsg8693(point.lat, point.lon);
+      expect(Math.hypot(projected[0] - east, projected[1] - north)).toBeLessThan(0.1);
+      const result = results.find(p => p.gnisId === id)!;
+      expect(Math.abs(result.distance - expected)).toBeLessThan(0.1);
+      expect(result.distance).toBeLessThan(350);
     }
   });
 

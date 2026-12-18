@@ -3,12 +3,15 @@
 Extract Guam shoreline polygons from the U.S. Census Bureau 2023 Cartographic
 Boundary File (cb_2023_us_state_500k.zip, 1:500,000, NAD83 / GRS80, Public Domain),
 project vertices into EPSG:8693 (NAD83(MA11) / UTM zone 55N, true-scale meters),
-verify against independent geographic control points, and write public/data/guam-map.json.
+join USGS GNIS positions, and write public/data/guam-map.json.
+The unit suite checks the shoreline against the GNIS references.
 
 Usage:
-  python3 scripts/prepare-guam-data.py /path/to/cb_2023_us_state_500k.zip
+  python3 scripts/prepare-guam-data.py /path/to/cb_2023_us_state_500k.zip DomesticNames_GU_Text.zip
 """
 
+import csv
+import io
 import json
 import math
 import pathlib
@@ -117,8 +120,8 @@ def read_guam_rings(zip_path: pathlib.Path) -> list[list[tuple[float, float]]]:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        print(f"Usage: {sys.argv[0]} /path/to/cb_2023_us_state_500k.zip", file=sys.stderr)
+    if len(sys.argv) != 3:
+        print(f"Usage: {sys.argv[0]} /path/to/cb_2023_us_state_500k.zip DomesticNames_GU_Text.zip", file=sys.stderr)
         sys.exit(1)
 
     zip_path = pathlib.Path(sys.argv[1])
@@ -145,64 +148,38 @@ def main() -> None:
             }
         )
 
-    # Independent geographic control points (projected to EPSG:8693)
-    control_points = [
-        {
-            "id": "ritidian-point",
-            "name": "Ritidian Point (North)",
-            "lat": 13.6544,
-            "lon": 144.8636,
-            "epsg8693": list(latlon_to_epsg8693(13.6544, 144.8636)),
-        },
-        {
-            "id": "pati-point",
-            "name": "Pati Point (East)",
-            "lat": 13.6003,
-            "lon": 144.9567,
-            "epsg8693": list(latlon_to_epsg8693(13.6003, 144.9567)),
-        },
-        {
-            "id": "orote-point",
-            "name": "Orote Point (West)",
-            "lat": 13.4453,
-            "lon": 144.6181,
-            "epsg8693": list(latlon_to_epsg8693(13.4453, 144.6181)),
-        },
-        {
-            "id": "cocos-island",
-            "name": "Cocos Island (South)",
-            "lat": 13.2382,
-            "lon": 144.6520,
-            "epsg8693": list(latlon_to_epsg8693(13.2382, 144.6520)),
-        },
-    ]
+    # Separate USGS names archive, November 2, 2026. Anchor by feature ID
+    # because distinct civil, census and natural features share names.
+    with zipfile.ZipFile(sys.argv[2]) as archive:
+        text = io.StringIO(archive.read("Text/DomesticNames_GU.txt").decode("utf-8-sig"))
+        features = {row["feature_id"]: row for row in csv.DictReader(text, delimiter="|")}
 
-    # Contextual island landmarks for spatial orientation (projected to EPSG:8693)
+    def feature(gnis_id: str, slug: str, kind: str | None = None) -> dict:
+        row = features[gnis_id]
+        lat, lon = float(row["prim_lat_dec"]), float(row["prim_long_dec"])
+        point = {
+            "id": slug,
+            "gnisId": gnis_id,
+            "name": row["feature_name"],
+            "epsg8693": list(latlon_to_epsg8693(lat, lon)),
+        }
+        if kind:
+            point["kind"] = kind
+        else:
+            point.update(lat=lat, lon=lon)
+        return point
+
+    control_points = [
+        feature("1389988", "ritidian-point"),
+        feature("1389952", "pati-point"),
+        feature("1389924", "orote-point"),
+        feature("1389627", "cocos-island"),
+    ]
     landmarks = [
-        {
-            "id": "hagatna",
-            "name": "Hagåtña",
-            "kind": "village",
-            "epsg8693": list(latlon_to_epsg8693(13.4757, 144.7489)),
-        },
-        {
-            "id": "apra-harbor",
-            "name": "Apra Harbor",
-            "kind": "water",
-            "epsg8693": list(latlon_to_epsg8693(13.4460, 144.6580)),
-        },
-        {
-            "id": "mount-lamlam",
-            "name": "Mt. Lamlam · 406 m",
-            "kind": "peak",
-            "epsg8693": list(latlon_to_epsg8693(13.3389, 144.6631)),
-        },
-        {
-            "id": "tumon-bay",
-            "name": "Tumon Bay",
-            "kind": "water",
-            "epsg8693": list(latlon_to_epsg8693(13.5140, 144.7980)),
-        },
+        feature("1389443", "hagatna", "village"),
+        feature("1389489", "apra-harbor", "water"),
+        feature("1389785", "mount-lamlam", "peak"),
+        feature("1390141", "tumon-bay", "water"),
     ]
 
     # Barrigada Heights nominal 500 m NOAA lidar tile bounds (EPSG:8693)

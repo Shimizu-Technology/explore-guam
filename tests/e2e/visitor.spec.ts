@@ -97,6 +97,7 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
       await page.screenshot({ path: path.join(EVIDENCE_DIR, `p1-01-atlas-${suffix}.png`) });
     }
 
+    const fullIsland = await page.getByTestId('guam-shoreline-layer').boundingBox();
     // Activate Barrigada Heights target (tap on mobile, keyboard Enter on desktop)
     if (testInfo.project.name === 'mobile-touch') {
       await target.tap();
@@ -107,9 +108,17 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
 
     const detailCard = page.getByTestId('target-detail-card');
     await expect(detailCard).toBeVisible();
+    await expect(svg).toHaveCount(1);
+    await expect(svg).toHaveAttribute('data-view', 'detail');
+    const zoomed = await page.getByTestId('guam-shoreline-layer').boundingBox();
+    expect(zoomed!.width).toBeGreaterThan(fullIsland!.width);
     await expect(detailCard).toContainText('Barrigada Heights');
     await expect(page.getByTestId('close-target-btn')).toBeFocused();
     await expect(detailCard).toContainText('Lirio Avenue');
+    if (CAPTURE_EVIDENCE) {
+      const suffix = testInfo.project.name === 'mobile-touch' ? 'mobile-390' : 'desktop-1280';
+      await page.screenshot({ path: path.join(EVIDENCE_DIR, `p1-01-selected-${suffix}.png`) });
+    }
     await detailCard.locator('summary').click();
     await expect(detailCard).toContainText('264000–264500 E');
     await expect(detailCard).toContainText('1492000–1492500 N');
@@ -133,6 +142,8 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     expect(afterResetBounds).toEqual(beforeResetBounds);
     await expect(detailCard).toBeHidden();
 
+    await expect(svg).toHaveAttribute('data-view', 'island');
+    expect(await page.getByTestId('guam-shoreline-layer').boundingBox()).toEqual(fullIsland);
     // Open Sources modal, verify notices/provenance/external link safety, close & return focus
     const sourcesBtn = page.getByTestId('sources-btn');
     if (testInfo.project.name === 'mobile-touch') {
@@ -148,6 +159,9 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(dialog).toContainText('Simulated access does not establish');
     await expect(dialog).toContainText('trees, vegetation, surface colors, roofs, and building heights');
     await expect(dialog).toContainText('cb_2023_us_state_500k');
+    await expect(dialog).toContainText('GNIS Domestic Names');
+    await expect(dialog).toContainText('January 1, 2026');
+    await expect(dialog).toContainText('November 10, 2018');
     await expect(dialog).toContainText('Oak Ridge National Laboratory');
     await expect(dialog).toContainText('CC BY 4.0');
 
@@ -206,6 +220,7 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     const fallbackCard = page.getByTestId('webgl-fallback-card');
     await expect(fallbackCard).toBeVisible();
     await expect(fallbackCard).toContainText('WebGL 2');
+    await expect(fallbackCard).toContainText('hardware acceleration');
 
     const shoreline = (await page.getByTestId('guam-shoreline-layer').boundingBox())!;
     const notice = (await fallbackCard.boundingBox())!;
@@ -288,10 +303,27 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     expect(blockedUrls).toEqual([]);
   });
 
+  test('cancelling a delayed map leaves a working retry', async ({ page }) => {
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/data/guam-map.json', async route => {
+      await pending;
+      await route.continue();
+    }, { times: 1 });
+    await page.goto('/');
+    await page.getByTestId('cancel-load-btn').click();
+    await expect(page.getByTestId('loading-state')).toBeHidden();
+    await expect(page.getByTestId('error-state')).toContainText('cancelled');
+    release();
+    await page.getByTestId('retry-load-btn').click();
+    await expect(page.getByTestId('guam-atlas-svg')).toHaveAttribute('data-view', 'island');
+  });
+
   test('respects prefers-reduced-motion without breaking rendering or controls', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await expect(page.getByTestId('guam-atlas-svg')).toBeVisible();
     await expect(page.getByTestId('target-barrigada-heights')).toBeVisible();
+    await expect(page.locator('.pilot-pulse-ring')).toHaveCSS('animation-name', 'none');
   });
 });

@@ -24,6 +24,7 @@ export interface PilotTarget {
 }
 
 export interface IslandLandmark {
+  readonly gnisId: string;
   readonly id: string;
   readonly name: string;
   readonly kind: 'village' | 'water' | 'peak';
@@ -31,6 +32,7 @@ export interface IslandLandmark {
 }
 
 export interface ControlPoint {
+  readonly gnisId: string;
   readonly id: string;
   readonly name: string;
   readonly lat: number;
