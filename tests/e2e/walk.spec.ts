@@ -167,12 +167,27 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     // Turn around, run downhill towards Route 16.
     await activate(page.locator('.pad-btn[data-move="turn-around"]'), testInfo, false);
     await expect.poll(async () => (await pose(page)).heading).toBeCloseTo(281.1, 0);
+    // N Sabana bends slightly to the right downhill. Aim at the surveyed junction.
+    const { x, y } = await centre(page.getByTestId('street-canvas'));
+    if (isTouch(testInfo)) {
+      const touch = await Touch.on(page);
+      await touch.start(x, y);
+      await touch.move(x - 21, y);
+      await touch.end();
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 21, y);
+      await page.mouse.up();
+    }
+    await expect.poll(async () => (await pose(page)).heading).toBeCloseTo(285.7, 0);
     if (isTouch(testInfo)) await page.locator('.pad-btn[data-move="run"]').tap();
     else await page.keyboard.down('ShiftLeft');
     const nearJunction = await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.e < 264029);
     expect(nearJunction.ground).toBeLessThan(126);
     const atJunction = await settled(page);
     expect(atJunction.roadLabel).toBe('N Sabana and Route 16');
+    expect(atJunction.road).toBe('road-10');
     // The same recognisable junction for later comparison with flight.
     await capture(page, testInfo, 'junction-route16-ground');
 
