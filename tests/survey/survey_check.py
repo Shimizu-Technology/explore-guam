@@ -371,22 +371,29 @@ def _load_prep_module():
     return module
 
 
+GROUND_PADDING_M = 10
+
+
+def ground_cache_key(digest, extent):
+    return hashlib.sha256(json.dumps([digest, extent, GROUND_PADDING_M]).encode()).hexdigest()[:16]
+
+
 def load_ground(dem_path: pathlib.Path, work: pathlib.Path) -> Ground:
     """Read DEM posts over the survey bounds with the existing standard-library reader."""
     digest = sha256_file(dem_path)
     if digest != PINNED_DEM["sha256"]:
         raise SurveyError("DEM checksum differs from the pinned NOAA tile")
-    cache = work / f"ground-{digest[:16]}.npz"
+    cache = work / f"ground-{ground_cache_key(digest, EXTENT)}.npz"
     if cache.exists():
-        data = np.load(cache)
-        return Ground(float(data["e0"]), float(data["n0"]), data["grid"])
+        with np.load(cache) as data:
+            return Ground(float(data["e0"]), float(data["n0"]), data["grid"])
     prep = _load_prep_module()
     dem = prep.GeoTiff(dem_path)
     # Posts are the DEM pixel centres (PixelIsPoint), so no resampling happens here.
-    col0 = math.floor(EXTENT[0] - 10 - dem.tie_e)
-    row_north = math.floor(dem.tie_n - (EXTENT[3] + 10))
-    cols = int(EXTENT[2] - EXTENT[0]) + 21
-    rows = int(EXTENT[3] - EXTENT[1]) + 21
+    col0 = math.floor(EXTENT[0] - GROUND_PADDING_M - dem.tie_e)
+    row_north = math.floor(dem.tie_n - (EXTENT[3] + GROUND_PADDING_M))
+    cols = int(EXTENT[2] - EXTENT[0]) + 2 * GROUND_PADDING_M + 1
+    rows = int(EXTENT[3] - EXTENT[1]) + 2 * GROUND_PADDING_M + 1
     e0 = dem.tie_e + col0
     n0 = dem.tie_n - (row_north + rows - 1)
     grid = np.empty((rows, cols))
@@ -458,8 +465,8 @@ def read_tiles(tile_paths, crop_mask, work: pathlib.Path):
     cache = work / f"crop-{crop_mask.digest[:16]}.npz"
     summary_cache = work / f"crop-{crop_mask.digest[:16]}.json"
     if cache.exists() and summary_cache.exists():
-        data = np.load(cache)
-        return {k: data[k] for k in data.files}, json.loads(summary_cache.read_text())
+        with np.load(cache) as data:
+            return {k: data[k] for k in data.files}, json.loads(summary_cache.read_text())
 
     parts = {k: [] for k in KEEP_FIELDS}
     coverage = np.zeros((int((EXTENT[3] - EXTENT[1]) / 10), int((EXTENT[2] - EXTENT[0]) / 10)), int)
@@ -549,11 +556,12 @@ def build_crop_mask(route: Route, rings, seam_n: float = 1492000.0) -> CropMask:
     cols = int(EXTENT[2] - EXTENT[0])
     rows = int(EXTENT[3] - EXTENT[1])
     cx, cy = np.meshgrid(e0 + 0.5 + np.arange(cols), n0 + 0.5 + np.arange(rows))
-    region = route.line.buffer(CORRIDOR_HALF_WIDTH_M + ALIGN_MARGIN_M + 2, cap_style="flat")
+    # Pad the raw crop on every side before registration. The final corridor keeps flat ends.
+    m = ALIGN_MARGIN_M + ALIGN_RANGE_M + 2
+    region = route.corridor.buffer(m)
     for ring in rings:
         minx, miny = min(p[0] for p in ring), min(p[1] for p in ring)
         maxx, maxy = max(p[0] for p in ring), max(p[1] for p in ring)
-        m = ALIGN_MARGIN_M + ALIGN_RANGE_M + 2
         region = region.union(shapely.box(minx - m, miny - m, maxx + m, maxy + m))
     mask = shapely.contains_xy(region, cx, cy) | (np.abs(cy - seam_n) < 4)
     # The cache name also changes with the extent and the return filters.
@@ -730,15 +738,19 @@ def label_grid(model: dict, ring, x, y, z) -> None:
                      "labels": grid}
 
 
-def predict(model: dict, x, y) -> np.ndarray:
+def facet_indices(model: dict, x, y) -> np.ndarray:
     g = model["grid"]
     labels = g["labels"]
     if not isinstance(labels, np.ndarray):
         labels = rle_decode(labels, g["rows"] * g["cols"]).reshape(g["rows"], g["cols"])
     c = np.clip(np.floor((np.asarray(x) - g["e0"]) / g["cell"]).astype(int), 0, g["cols"] - 1)
     r = np.clip(np.floor((np.asarray(y) - g["n0"]) / g["cell"]).astype(int), 0, g["rows"] - 1)
+    return labels[r, c]
+
+
+def predict(model: dict, x, y) -> np.ndarray:
     C = np.asarray(model["facets"], float)
-    k = labels[r, c]
+    k = facet_indices(model, x, y)
     ox, oy = model["origin"]
     return C[k, 0] * (np.asarray(x) - ox) + C[k, 1] * (np.asarray(y) - oy) + C[k, 2]
 
@@ -1307,28 +1319,58 @@ def holdout_document(results: list[RoofResult]) -> dict:
     for r in sorted((r for r in results if r.held is not None and r.status == "measured"), key=lambda r: r.key):
         pts = [[round(float(a), 3), round(float(b), 3), round(float(c), 3)]
                for a, b, c in zip(r.held["x"], r.held["y"], r.held["z"])]
+        xyz = np.asarray(pts)
         roofs.append({"key": r.key, "ring": [list(p) for p in r.ring], "third": r.third,
                       "pitched": bool(r.model and r.model["pitched"]),
-                      "pitchedSection": pitched_mask(r.model, r.held["x"], r.held["y"]).tolist() if r.model else [],
+                      "pitchedSection": pitched_mask(r.model, xyz[:, 0], xyz[:, 1]).tolist() if r.model else [],
                       "positions": pts})
     return {"splitVersion": SPLIT_VERSION, "digest": holdout_digest(roofs), "roofs": roofs}
 
 
 def pitched_mask(model: dict, x, y) -> np.ndarray:
-    """Withheld positions that fall on a facet steeper than the pitch threshold. Used only
-    to report pitched-section errors; it never changes the split."""
+    """Classify the same rounded positions and facets used to score the stored surface."""
     stored = compact_model(model)
-    g = stored["grid"]
-    labels = rle_decode(g["labels"], g["rows"] * g["cols"]).reshape(g["rows"], g["cols"])
-    c = np.clip(np.floor((np.asarray(x) - g["e0"]) / g["cell"]).astype(int), 0, g["cols"] - 1)
-    r = np.clip(np.floor((np.asarray(y) - g["n0"]) / g["cell"]).astype(int), 0, g["rows"] - 1)
     C = np.asarray(stored["facets"], float)
     slope = np.degrees(np.arctan(np.hypot(C[:, 0], C[:, 1])))
-    return slope[labels[r, c]] >= PITCH_MIN_DEG
+    return slope[facet_indices(stored, x, y)] >= PITCH_MIN_DEG
+
+
+def finite_number(value) -> bool:
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def validate_holdout_roofs(roofs) -> None:
+    if not isinstance(roofs, list):
+        raise SurveyError("Expected a list of withheld roofs")
+    seen = set()
+    for row in roofs:
+        if not isinstance(row, dict):
+            raise SurveyError("Invalid withheld roof")
+        key = row.get("key")
+        if not isinstance(key, str) or not key or key in seen:
+            raise SurveyError("Missing or duplicate withheld roof key")
+        seen.add(key)
+        if (type(row.get("third")) is not int or row["third"] not in range(3)
+                or type(row.get("pitched")) is not bool):
+            raise SurveyError("Invalid route third or roof classification")
+        pts, mask = row.get("positions"), row.get("pitchedSection")
+        if (not isinstance(pts, list) or len(pts) < HOLDOUT_MINIMUM
+                or not all(isinstance(pt, list) and len(pt) == 3 and all(map(finite_number, pt)) for pt in pts)):
+            raise SurveyError("Invalid or insufficient withheld coordinates")
+        if not isinstance(mask, list) or len(mask) != len(pts) or not all(type(v) is bool for v in mask):
+            raise SurveyError("Expected one pitched-section flag per withheld position")
 
 
 def holdout_digest(roofs) -> str:
-    text = json.dumps([[r["key"], r["positions"]] for r in roofs], separators=(",", ":"))
+    validate_holdout_roofs(roofs)
+    # Bind the full scoring input, including classifications, without reselecting any samples.
+    try:
+        text = json.dumps([SPLIT_VERSION, roofs], sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except ValueError as exc:
+        raise SurveyError("Invalid withheld roof metadata") from exc
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -1376,15 +1418,16 @@ def surface_document(results: list[RoofResult], canopy: dict, route: Route, fram
 
 def score_roofs(holdout: dict, heights_by_key: dict) -> list[dict]:
     """Per-roof median absolute error at the withheld positions."""
+    validate_holdout_roofs(holdout.get("roofs"))
     out = []
     for roof in holdout["roofs"]:
         z = np.asarray([p[2] for p in roof["positions"]])
         h = heights_by_key.get(roof["key"])
-        pitched = np.asarray(roof.get("pitchedSection") or [False] * z.size, bool)
+        pitched = np.asarray(roof["pitchedSection"], bool)
         mae = pmae = None
         # A nested vector would broadcast across all positions in NumPy.
         if (isinstance(h, list) and len(h) == z.size
-                and all(type(v) in (int, float) and math.isfinite(v) for v in h)):
+                and all(map(finite_number, h))):
             err = np.abs(np.asarray(h, float) - z)
             mae = float(np.median(err))
             if pitched.sum() >= PITCH_MIN_SECTION_RETURNS:
@@ -1395,14 +1438,21 @@ def score_roofs(holdout: dict, heights_by_key: dict) -> list[dict]:
 
 
 def surface_heights(holdout: dict, surface: dict) -> dict:
-    by_key = {r["key"]: r for r in surface["roofs"]}
+    by_key = {}
+    for row in surface["roofs"]:
+        if not isinstance(row, dict) or not isinstance(row.get("key"), str) or row["key"] in by_key:
+            raise SurveyError("Invalid or duplicate roof surface key")
+        by_key[row["key"]] = row
     out = {}
     for roof in holdout["roofs"]:
         entry = by_key.get(roof["key"])
         if entry is None or entry.get("status") != "measured":
             continue
         pts = np.asarray(roof["positions"])
-        out[roof["key"]] = predict(entry, pts[:, 0], pts[:, 1]).tolist()
+        try:
+            out[roof["key"]] = predict(entry, pts[:, 0], pts[:, 1]).tolist()
+        except (KeyError, ValueError, IndexError, TypeError, OverflowError) as exc:
+            raise SurveyError("Invalid measured roof surface") from exc
     return out
 
 
@@ -1423,15 +1473,14 @@ def evaluation_summary(scored: list[dict], digest: str) -> dict:
                      "pitchedSectionHeldOut": s["pitchedHeldOut"]} for s in scored),
                    key=lambda s: (math.inf if s["medianAbsError"] is None else s["medianAbsError"], s["heldOut"], s["pitched"]))
     # A small pitched area can fail while the flat majority has a zero median.
-    pitches_ok = all(s["pitchedMae"] is not None and s["pitchedMae"] <= MAE_LIMIT_M
-                     for s in scored if s["pitchedHeldOut"] >= PITCH_MIN_SECTION_RETURNS)
+    pitched_sections = [s for s in scored if s["pitchedHeldOut"] >= PITCH_MIN_SECTION_RETURNS]
+    passing = sum(1 for s in pitched_sections if s["pitchedMae"] is not None and s["pitchedMae"] <= MAE_LIMIT_M)
     complete = all(b["tested"] >= 2 and b["passing"] == b["tested"] for b in by_third)
-    pitched_sections = [s for s in scored if s["pitchedMae"] is not None]
     return {"holdoutDigest": digest, "limit": MAE_LIMIT_M, "roofs": roofs, "byThird": by_third,
             "pitchedTested": sum(1 for s in scored if s["pitched"]),
             "pitchedSections": {"roofs": len(pitched_sections), "heldOut": sum(s["pitchedHeldOut"] for s in pitched_sections),
-                                "passing": sum(1 for s in pitched_sections if s["pitchedMae"] <= MAE_LIMIT_M)},
-            "pass": bool(complete and pitches_ok and all(r["medianAbsError"] is not None for r in roofs))}
+                                "passing": passing},
+            "pass": bool(complete and passing == len(pitched_sections))}
 
 
 def build_record(analysis, route: Route, inputs: dict, totals: dict, holdout: dict) -> dict:
@@ -1488,7 +1537,7 @@ def build_record(analysis, route: Route, inputs: dict, totals: dict, holdout: di
     if estimates:
         flags.append(f"{estimates} outline(s) keep an estimated low-rise height")
     if not evaluation["pass"]:
-        flags.append("roof check open: a third lacks two passing roofs or a roof exceeds the limit")
+        flags.append("roof check open: a third lacks two passing roofs or a roof or pitched section failed")
     return {
         "schemaVersion": 1,
         "ticket": "p1.09",
@@ -1530,8 +1579,8 @@ def criteria() -> dict:
         "newerOrMissing": f"at least {NEWER_MIN_OPEN_SHARE:g} of interior returns within {LOW_HAG_M:g} m of ground and low coverage",
         "split": f"whole {SPLIT_CELL_M:g} m cells of a global grid ranked by sha256('{SPLIT_VERSION}:col:row'), taken until max({HOLDOUT_MINIMUM}, {HOLDOUT_FRACTION:g} of eligible) returns are withheld, before any fitting",
         "fit": f"sequential RANSAC planes (inlier {PLANE_INLIER_M:g} m, slope at most {PLANE_MAX_SLOPE_DEG:g}°, at most {PLANE_MAX_FACETS} facets) on training returns, {LABEL_CELL_M:g} m facet label grid",
-        "pitched": f"a facet steeper than {PITCH_MIN_DEG:g}° holding at least {PITCH_MIN_SHARE:g} of the fitted returns",
-        "pass": f"median absolute vertical error at most {MAE_LIMIT_M:g} m on every tested roof and at least two tested roofs in each third",
+        "pitched": f"a facet at or above {PITCH_MIN_DEG:g}° holding at least {PITCH_MIN_SHARE:g} of the fitted returns",
+        "pass": f"median absolute vertical error at most {MAE_LIMIT_M:g} m on every tested roof and each pitched portion with at least {PITCH_MIN_SECTION_RETURNS} withheld returns, with at least two tested roofs in each third",
         "alignment": f"outline moved within ±{ALIGN_RANGE_M:g} m (step {ALIGN_STEP_M:g} m) to maximise planar roof returns inside, minus open-ground returns inside and planar roof returns in a {ALIGN_BAND_M:g} m band outside. The best common shift registers survey to outlines; above {ALIGN_FLAG_M:g} m it is reported as misalignment. Pass: median per-roof residual at most {ALIGN_FLAG_M:g} m and at most {ALIGN_MAX_FLAGGED_SHARE:g} of roofs beyond {ALIGN_ROOF_FLAG_M:g} m",
         "datum": f"median ground-return offset from the DEM within {DATUM_FLAG_M:g} m",
         "seam": f"median ground step across the tile seam within {SEAM_FLAG_M:g} m and density ratio 0.5–2",
@@ -1549,11 +1598,12 @@ def write_svg(path: pathlib.Path, results: list[RoofResult], canopy: dict, route
         miny = min(miny, min(p[1] for p in r.ring))
         maxy = max(maxy, max(p[1] for p in r.ring))
     pad, scale = 12, 1.6
-    w = (maxx - minx + 2 * pad) * scale
-    h = (maxy - miny + 2 * pad) * scale + 70
+    map_width = (maxx - minx + 2 * pad) * scale
+    w = max(330, map_width)
+    h = (maxy - miny + 2 * pad) * scale + 180
 
     def pt(e, n):
-        return f"{(e - minx + pad) * scale:.1f},{(maxy - n + pad) * scale:.1f}"
+        return f"{(e - minx + pad) * scale + (w - map_width) / 2:.1f},{(maxy - n + pad) * scale:.1f}"
 
     def poly(coords):
         return " ".join(pt(e, n) for e, n in coords)
@@ -1581,15 +1631,20 @@ def write_svg(path: pathlib.Path, results: list[RoofResult], canopy: dict, route
     for t in (1, 2):
         p = route.line.interpolate(route.length * t / 3)
         out.append(f'<circle cx="{pt(p.x, p.y).split(",")[0]}" cy="{pt(p.x, p.y).split(",")[1]}" r="4" fill="#fff" stroke="#202020" stroke-width="1.5"/>')
-    y0 = h - 58
+    y0 = h - 170
     legend = [("#3b5f8a", "measured roof (2020 survey)"), ("#f3d9a4", "estimated height (no usable returns)"),
               ("#5f9a55", "canopy group"), ("#c0392b", "canopy gap beside the street"), ("#eef1f4", "30 m corridor")]
     for i, (colour, text) in enumerate(legend):
-        x = 10 + (i % 3) * 230
-        yy = y0 + (i // 3) * 20
+        x = 10
+        yy = y0 + i * 18
         out.append(f'<rect x="{x}" y="{yy}" width="14" height="10" fill="{colour}" stroke="#555" stroke-width="0.5"/>')
         out.append(f'<text x="{x + 20}" y="{yy + 9}">{text}</text>')
-    out.append(f'<text x="10" y="{h - 8:.0f}" fill="#555">North at top. Circles divide Lirio into equal thirds. EPSG:8693. NOAA 2020 lidar (public domain); outlines USA Structures, ORNL and FEMA GRO, CC BY 4.0; roads U.S. Census TIGERweb.</text>')
+    notes = ["North at top. Circles divide Lirio into equal thirds.",
+             "EPSG:8693. NOAA 2020 lidar (public domain).",
+             "Outlines from USA Structures, ORNL and FEMA GRO",
+             "under CC BY 4.0. Roads from U.S. Census TIGERweb."]
+    for i, note in enumerate(notes):
+        out.append(f'<text x="10" y="{h - 56 + i * 15:.0f}" fill="#555">{note}</text>')
     out.append("</svg>")
     path.write_text("\n".join(out) + "\n")
 
@@ -1657,21 +1712,37 @@ def cmd_run(args) -> int:
     return 0 if ev["pass"] and ev["surveyChecksPass"] else 1
 
 
+def read_score_input(path) -> dict:
+    try:
+        data = json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError) as exc:
+        raise SurveyError("Cannot read survey scoring input as JSON") from exc
+    if not isinstance(data, dict):
+        raise SurveyError("Expected a survey scoring object")
+    return data
+
+
 def cmd_score(args) -> int:
-    holdout = json.loads(pathlib.Path(args.holdout).read_text())
-    if holdout_digest(holdout["roofs"]) != holdout["digest"]:
-        raise SurveyError("Withheld positions do not match their digest")
+    holdout = read_score_input(args.holdout)
+    if (holdout.get("splitVersion") != SPLIT_VERSION
+            or holdout_digest(holdout.get("roofs")) != holdout.get("digest")):
+        raise SurveyError("Withheld samples or classifications do not match their digest")
     if args.expect:
-        record = json.loads(pathlib.Path(args.expect).read_text())
-        if record["evaluation"]["holdoutDigest"] != holdout["digest"]:
-            raise SurveyError("Withheld positions differ from the committed split")
+        evaluation = read_score_input(args.expect).get("evaluation")
+        if not isinstance(evaluation, dict) or evaluation.get("holdoutDigest") != holdout["digest"]:
+            raise SurveyError("Withheld samples differ from the committed split")
     if args.surface:
-        heights = surface_heights(holdout, json.loads(pathlib.Path(args.surface).read_text()))
+        surface = read_score_input(args.surface)
+        if not isinstance(surface.get("roofs"), list):
+            raise SurveyError("Expected a roof surface list")
+        heights = surface_heights(holdout, surface)
     else:
-        rendered = json.loads(pathlib.Path(args.rendered).read_text())
+        rendered = read_score_input(args.rendered)
         if rendered.get("holdoutDigest") != holdout["digest"]:
             raise SurveyError("Rendered heights were sampled at different positions")
-        heights = rendered["heights"]
+        heights = rendered.get("heights")
+        if not isinstance(heights, dict):
+            raise SurveyError("Expected rendered heights by roof key")
     summary = evaluation_summary(score_roofs(holdout, heights), holdout["digest"])
     text = json.dumps(summary, indent=1) + "\n"
     if args.out:

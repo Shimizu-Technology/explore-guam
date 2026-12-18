@@ -159,8 +159,8 @@
   "newerOrMissing": "at least 0.5 of interior returns within 0.5 m of ground and low coverage",
   "split": "whole 2 m cells of a global grid ranked by sha256('p1.09-split-v1:col:row'), taken until max(25, 0.2 of eligible) returns are withheld, before any fitting",
   "fit": "sequential RANSAC planes (inlier 0.12 m, slope at most 60\u00b0, at most 6 facets) on training returns, 0.5 m facet label grid",
-  "pitched": "a facet steeper than 5\u00b0 holding at least 0.2 of the fitted returns",
-  "pass": "median absolute vertical error at most 0.5 m on every tested roof and at least two tested roofs in each third",
+  "pitched": "a facet at or above 5\u00b0 holding at least 0.2 of the fitted returns",
+  "pass": "median absolute vertical error at most 0.5 m on every tested roof and each pitched portion with at least 10 withheld returns, with at least two tested roofs in each third",
   "alignment": "outline moved within \u00b13 m (step 0.25 m) to maximise planar roof returns inside, minus open-ground returns inside and planar roof returns in a 1.5 m band outside. The best common shift registers survey to outlines; above 1 m it is reported as misalignment. Pass: median per-roof residual at most 1 m and at most 0.2 of roofs beyond 2 m",
   "datum": "median ground-return offset from the DEM within 0.15 m",
   "seam": "median ground step across the tile seam within 0.15 m and density ratio 0.5\u20132",
@@ -168,15 +168,15 @@
  },
  "checks": {
   "frame": {
-   "groundReturnsUsed": 70475,
+   "groundReturnsUsed": 65795,
    "offset": [
-    0.46,
+    0.44,
     0.18,
-    0.434
+    0.432
    ],
-   "spreadBefore": 0.032,
+   "spreadBefore": 0.033,
    "spreadAfter": 0.019,
-   "verticalBefore": 0.418,
+   "verticalBefore": 0.414,
    "pass": true
   },
   "tiles": {
@@ -184,9 +184,9 @@
    "pass": true
   },
   "datum": {
-   "groundReturns": 352375,
+   "groundReturns": 394767,
    "medianOffset": 0.0,
-   "p95AbsOffset": 0.089,
+   "p95AbsOffset": 0.088,
    "pass": true
   },
   "seam": {
@@ -204,7 +204,7 @@
    "misaligned": true,
    "registered": true,
    "residualMedian": 0.9,
-   "residualP90": 2.31,
+   "residualP90": 2.32,
    "roofsOverFlag": 4,
    "roofs": 29,
    "pass": true
@@ -242,124 +242,124 @@
   ]
  },
  "exclusions": {
-  "cellsWithoutEligibleReturn": 2595,
-  "edgeExcluded": 30519,
-  "eligibleReturns": 65857,
-  "heldOut": 13872,
-  "insideReturns": 192458,
+  "cellsWithoutEligibleReturn": 2596,
+  "edgeExcluded": 30521,
+  "eligibleReturns": 65834,
+  "heldOut": 13879,
+  "insideReturns": 192479,
   "interiorCells": 8103,
-  "interiorReturns": 139090,
-  "openGroundReturns": 13867,
-  "partialReturnsExcluded": 20943,
-  "roughReturnsExcluded": 32590,
-  "training": 50371
+  "interiorReturns": 139089,
+  "openGroundReturns": 13866,
+  "partialReturnsExcluded": 20938,
+  "roughReturnsExcluded": 32635,
+  "training": 50336
  },
  "split": {
   "version": "p1.09-split-v1",
   "cell": 2.0,
   "minimum": 25,
   "fraction": 0.2,
-  "heldOut": 13872,
+  "heldOut": 13879,
   "roofs": 29
  },
  "evaluation": {
-  "holdoutDigest": "83a62ceca6b3fdb6c9788946fdead1a3f28bc34c76efacc50b2f61d53e528bbf",
+  "holdoutDigest": "05e963abdb3491ff0d2a1a1e3affbc7e12041cfb6713a00d875fa4163771f0a5",
   "limit": 0.5,
   "roofs": [
    {
     "medianAbsError": 0.013,
-    "heldOut": 423,
+    "heldOut": 426,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 1
    },
    {
     "medianAbsError": 0.015,
-    "heldOut": 107,
+    "heldOut": 106,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
     "medianAbsError": 0.015,
-    "heldOut": 127,
+    "heldOut": 129,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
     "medianAbsError": 0.015,
-    "heldOut": 444,
+    "heldOut": 438,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
     "medianAbsError": 0.015,
-    "heldOut": 478,
+    "heldOut": 482,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
     "medianAbsError": 0.016,
-    "heldOut": 379,
+    "heldOut": 923,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
-    "medianAbsError": 0.016,
-    "heldOut": 946,
-    "pitched": false,
-    "pitchedSectionError": null,
-    "pitchedSectionHeldOut": 0
-   },
-   {
-    "medianAbsError": 0.018,
-    "heldOut": 336,
-    "pitched": false,
-    "pitchedSectionError": null,
-    "pitchedSectionHeldOut": 0
-   },
-   {
-    "medianAbsError": 0.018,
-    "heldOut": 401,
-    "pitched": false,
-    "pitchedSectionError": null,
-    "pitchedSectionHeldOut": 0
-   },
-   {
-    "medianAbsError": 0.018,
-    "heldOut": 871,
-    "pitched": false,
-    "pitchedSectionError": null,
-    "pitchedSectionHeldOut": 0
-   },
-   {
-    "medianAbsError": 0.022,
+    "medianAbsError": 0.017,
     "heldOut": 374,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
-    "medianAbsError": 0.022,
-    "heldOut": 1107,
+    "medianAbsError": 0.018,
+    "heldOut": 337,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
-    "medianAbsError": 0.023,
-    "heldOut": 711,
+    "medianAbsError": 0.018,
+    "heldOut": 399,
     "pitched": false,
-    "pitchedSectionError": 0.066,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.019,
+    "heldOut": 867,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.022,
+    "heldOut": 1097,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.024,
+    "heldOut": 415,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.024,
+    "heldOut": 714,
+    "pitched": false,
+    "pitchedSectionError": 0.065,
     "pitchedSectionHeldOut": 42
    },
    {
     "medianAbsError": 0.024,
-    "heldOut": 1403,
+    "heldOut": 1401,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
@@ -373,7 +373,7 @@
    },
    {
     "medianAbsError": 0.025,
-    "heldOut": 118,
+    "heldOut": 117,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
@@ -382,26 +382,26 @@
     "medianAbsError": 0.026,
     "heldOut": 115,
     "pitched": false,
-    "pitchedSectionError": 0.058,
+    "pitchedSectionError": 0.051,
     "pitchedSectionHeldOut": 14
    },
    {
-    "medianAbsError": 0.029,
-    "heldOut": 159,
+    "medianAbsError": 0.028,
+    "heldOut": 161,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
-    "medianAbsError": 0.029,
+    "medianAbsError": 0.028,
     "heldOut": 962,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
-    "medianAbsError": 0.029,
-    "heldOut": 1015,
+    "medianAbsError": 0.03,
+    "heldOut": 1013,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
@@ -410,11 +410,11 @@
     "medianAbsError": 0.032,
     "heldOut": 251,
     "pitched": false,
-    "pitchedSectionError": 0.061,
-    "pitchedSectionHeldOut": 24
+    "pitchedSectionError": 0.036,
+    "pitchedSectionHeldOut": 23
    },
    {
-    "medianAbsError": 0.035,
+    "medianAbsError": 0.037,
     "heldOut": 598,
     "pitched": false,
     "pitchedSectionError": null,
@@ -429,45 +429,45 @@
    },
    {
     "medianAbsError": 0.039,
-    "heldOut": 70,
+    "heldOut": 71,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
     "medianAbsError": 0.043,
-    "heldOut": 784,
+    "heldOut": 789,
     "pitched": false,
     "pitchedSectionError": null,
     "pitchedSectionHeldOut": 0
    },
    {
-    "medianAbsError": 0.05,
-    "heldOut": 229,
-    "pitched": false,
-    "pitchedSectionError": 0.161,
-    "pitchedSectionHeldOut": 16
+    "medianAbsError": 0.048,
+    "heldOut": 55,
+    "pitched": true,
+    "pitchedSectionError": 0.068,
+    "pitchedSectionHeldOut": 19
    },
    {
     "medianAbsError": 0.051,
-    "heldOut": 57,
-    "pitched": true,
-    "pitchedSectionError": 0.075,
-    "pitchedSectionHeldOut": 18
-   },
-   {
-    "medianAbsError": 0.071,
-    "heldOut": 193,
+    "heldOut": 230,
     "pitched": false,
-    "pitchedSectionError": 0.13,
-    "pitchedSectionHeldOut": 51
+    "pitchedSectionError": 0.149,
+    "pitchedSectionHeldOut": 16
    },
    {
-    "medianAbsError": 0.084,
+    "medianAbsError": 0.074,
     "heldOut": 1001,
     "pitched": true,
-    "pitchedSectionError": 0.105,
-    "pitchedSectionHeldOut": 569
+    "pitchedSectionError": 0.084,
+    "pitchedSectionHeldOut": 597
+   },
+   {
+    "medianAbsError": 0.086,
+    "heldOut": 195,
+    "pitched": false,
+    "pitchedSectionError": 0.118,
+    "pitchedSectionHeldOut": 56
    }
   ],
   "byThird": [
@@ -483,30 +483,30 @@
     "tested": 12,
     "passing": 12,
     "pitchedTested": 1,
-    "worstMedianAbsError": 0.084
+    "worstMedianAbsError": 0.074
    },
    {
     "third": "south",
     "tested": 7,
     "passing": 7,
     "pitchedTested": 1,
-    "worstMedianAbsError": 0.071
+    "worstMedianAbsError": 0.086
    }
   ],
   "pitchedTested": 2,
   "pitchedSections": {
    "roofs": 7,
-   "heldOut": 734,
+   "heldOut": 767,
    "passing": 7
   },
   "pass": true,
   "surveyChecksPass": true
  },
  "canopy": {
-  "groups": 44,
+  "groups": 46,
   "coverByThird": [
    0.269,
-   0.411,
+   0.412,
    0.405
   ],
   "gaps": {
@@ -515,14 +515,14 @@
     "length": 113.0
    },
    "west": {
-    "count": 10,
-    "length": 178.0
+    "count": 11,
+    "length": 174.0
    }
   },
-  "overRoadLength": 30.0
+  "overRoadLength": 29.0
  },
  "flags": [
-  "point tiles sit +0.46 m E, +0.18 m N and +0.43 m up from the DEM; returns were moved into the DEM frame",
+  "point tiles sit +0.44 m E, +0.18 m N and +0.43 m up from the DEM; returns were moved into the DEM frame",
   "mapped outlines are misaligned: roofs in the survey sit +1.50 m E, +0.00 m N of them; surfaces are registered to the outlines",
   "4 measured roof(s) remain over 2 m from their outline after registration",
   "4 outline(s) keep an estimated low-rise height"

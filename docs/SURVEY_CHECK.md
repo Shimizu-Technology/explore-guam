@@ -64,7 +64,7 @@ uv run --python 3.12 --with 'laspy==2.7.0' --with 'lazrs==0.8.2' --with 'numpy==
 git diff --exit-code -- evidence/p1-09
 ```
 
-`run` exits 0 when every check and every tested roof passes, 1 when a check or roof fails, and 2 when an input is refused. It took 20 seconds from a cold working folder and about 10 seconds warm, with a 750 MB peak, because each tile is read in 1.5 million-return chunks and cropped to the corridor. It writes three files to `--out` and, to `--work` only, a cropped point cache, a ground cache and `holdout.json`, the withheld positions. The script refuses a working folder inside the repository.
+`run` exits 0 when every check and every tested roof passes, 1 when a check or roof fails, and 2 when an input is refused. The checker reads each tile in chunks of 1.5 million returns. It pads the raw crop by 9 m around the corridor, including both ends, to retain points that move inside during alignment. The final analysis uses flat ends. The ground cache key includes the DEM checksum, extent and padding. It writes three files to `--out` and, to `--work` only, a cropped point cache, a ground cache and `holdout.json`, the withheld positions. The script refuses a working folder inside the repository.
 
 Synthetic regression cases need only numpy, scipy and shapely:
 
@@ -85,8 +85,8 @@ The record's `criteria` section states every threshold. In order:
 5. **Roof returns.** Interior returns lie at least 1 m inside the outline. A roof return is a last return at least 2 m above the DEM whose neighbours within 0.75 m fit a plane to 0.1 m RMS. Partial returns and rough returns are counted as canopy or clutter, edge returns as edge exclusions, near-ground returns as open ground, and interior 1 m cells with no roof return as missing. These filters read only raw returns and run before the split, so withheld and training returns face the same rules.
 6. **Eligibility, before any fit.** An outline is eligible when it lies inside both tiles, at least half its interior cells hold a roof return and it has at least 75 roof returns. An ineligible outline is "under canopy" when more than 35 % of its raised interior returns are partial or rough, "newer or missing" when at least half its interior returns are open ground, and otherwise "insufficient returns". Ineligible outlines keep the existing low-rise estimate (highest ground under the outline plus 3.2 m per storey and a 0.4 m parapet). Every eligible roof is tested, so preselection depends only on these counts.
 7. **Split, before any fit.** Roof returns fall into whole 2 m cells of a global grid. Cells are ranked by `sha256("p1.09-split-v1:col:row")` and withheld in that order until at least 25 returns and 20 % of the roof's returns are reserved. The split depends only on return positions, never on outline order, identifiers or fitted values. The fit never sees withheld returns.
-8. **Fit.** Sequential RANSAC finds up to six planes (0.12 m inliers, at most 60° slope) in the training returns, seeded from the outline key. A 0.5 m grid labels each cell with its majority plane, and empty cells take the nearest label. A plane steeper than 5° is a pitched section.
-9. **Score.** The stored, rounded surface is sampled at each withheld position. Each roof reports its median absolute vertical error, plus a separate error on withheld positions over pitched sections when there are at least 10. A roof passes at 0.5 m or less. The check passes when every tested roof passes and each third has at least two.
+8. **Fit.** Sequential RANSAC finds up to six planes (0.12 m inliers, at most 60° slope) in the training returns, seeded from the outline key. A 0.5 m grid labels each cell with its majority plane, and empty cells take the nearest label. A plane inclined at least 5° is a pitched section.
+9. **Score.** The stored, rounded surface is sampled at each withheld position. Each roof reports its median absolute vertical error, plus a separate error on withheld positions over pitched sections when there are at least 10. Both the whole roof and any scored pitched portion must pass at 0.5 m or less. Both use the same coordinates rounded to 1 mm. A missing height vector fails the roof and any qualifying pitched portion. The check passes when every tested roof passes and each third has at least two.
 10. **Canopy.** Returns at least 2.5 m above ground form canopy when they are away from every outline (0.5 m margin), or partial or rough over one. 1 m cells with two or more such returns form canopy, and 8-connected groups of at least 6 m² are kept. A gap is a stretch of at least 5 m along the line with no canopy within 12 m of the centreline on that side. Canopy within 3.5 m of the centreline is reported as over the road.
 
 ## Canonical rings (shared with `p1.07`)
@@ -100,15 +100,15 @@ From `evidence/p1-09/survey-check.json`, reproduced byte for byte by two cold ru
 | Third (by distance from N Sabana) | Outlines | Measured and tested | Passing | Worst median error |
 | --- | ---: | ---: | ---: | ---: |
 | North, 0–158.3 m | 10 | 10 | 10 | 0.043 m |
-| Middle, 158.3–316.7 m | 14 | 12 | 12 | 0.084 m |
-| South, 316.7–475.0 m | 9 | 7 | 7 | 0.071 m |
+| Middle, 158.3–316.7 m | 14 | 12 | 12 | 0.074 m |
+| South, 316.7–475.0 m | 9 | 7 | 7 | 0.086 m |
 
-- **Roofs.** 29 roofs tested with 13,872 withheld returns (57 to 1,073 per roof). Median errors range from 0.013 m to 0.084 m, with a median of 0.025 m. Two roofs are mainly pitched. Seven roofs carry pitched sections with enough withheld returns to score separately, and all pass (734 returns, worst 0.161 m).
+- **Roofs.** 29 roofs tested with 13,879 withheld returns (55 to 1,401 per roof). Median errors range from 0.013 m to 0.086 m, with a median of 0.025 m. Two roofs are mainly pitched. Seven roofs carry pitched sections with enough withheld returns to score separately, and all pass (767 returns, worst 0.149 m).
 - **Estimates.** Four outlines, two each in the middle and south thirds, have too few roof returns under canopy and keep the low-rise estimate. No outline shows open ground in the 2020 scan.
-- **Exclusions.** Of 139,090 interior returns, 20,943 were partial and 32,590 rough (canopy or clutter), and 13,867 were open ground. Another 30,519 raised returns fell within 1 m of an edge. 2,595 of 8,103 interior cells had no roof return. 4 corridor cells had no return at all.
-- **Canopy.** 44 groups. Canopy covers 27 % of the north third of the corridor, 41 % of the middle and 41 % of the south. Gaps total 113 m on the east side in 9 stretches and 178 m on the west in 10. Canopy reaches within 3.5 m of the centreline for 30 m of the route.
-- **Tiles and datum.** Both tiles carry the EPSG:8693 + GUVD04 WKT and were flown January 23–24, 2020. The point tiles sit **0.46 m east, 0.18 m north and 0.43 m above the DEM**. Their headers and returns show the same horizontal offset from the nominal tile grid. Fitting moves ground returns from a 0.032 m to a 0.019 m median deviation from the DEM. After the move, the tile bounds, datum (median 0.000 m, 95th percentile 0.089 m) and seam (step 0.000 m, density ratio 1.09) pass.
-- **Alignment.** The mapped outlines are **misaligned by 1.5 m east to west**: roofs in the survey sit 1.5 m east of them. The surfaces are registered to the outlines by that shift. Afterwards the median per-roof residual is 0.9 m, the 90th percentile 2.31 m, and 4 of 29 roofs stay more than 2 m from their outline. The surface data notes those roofs.
+- **Exclusions.** Of 139,089 interior returns, 20,938 were partial and 32,635 rough (canopy or clutter), and 13,866 were open ground. Another 30,521 raised returns fell within 1 m of an edge. 2,596 of 8,103 interior cells had no roof return. 4 corridor cells had no return at all.
+- **Canopy.** 46 groups. Canopy covers 26.9 % of the north third of the corridor, 41.2 % of the middle and 40.5 % of the south. Gaps total 113 m on the east side in 9 stretches and 174 m on the west in 11. Canopy reaches within 3.5 m of the centreline for 29 m of the route.
+- **Tiles and datum.** Both tiles carry the EPSG:8693 + GUVD04 WKT and were flown January 23–24, 2020. The point tiles sit **0.44 m east, 0.18 m north and 0.43 m above the DEM**. Fitting moves ground returns from a 0.033 m to a 0.019 m median deviation from the DEM. After the move, the tile bounds, datum (median 0.000 m, 95th percentile 0.088 m) and seam (step 0.000 m, density ratio 1.09) pass.
+- **Alignment.** The mapped outlines are **misaligned by 1.5 m east to west**: roofs in the survey sit 1.5 m east of them. The surfaces are registered to the outlines by that shift. Afterwards the median per-roof residual is 0.9 m, the 90th percentile 2.32 m, and 4 of 29 roofs stay more than 2 m from their outline. The surface data notes those roofs.
 
 ### Matching against the expanded map
 
@@ -116,7 +116,7 @@ The 15 route vertices match the expanded street data exactly. All 180 outlines u
 
 ## Scoring a rendered surface (`p1.10`)
 
-`holdout.json` in the working folder lists, for each tested roof, its key, canonical ring, third, and withheld positions `[e, n, z]` in the outline frame. Its digest is in the committed record (`evaluation.holdoutDigest`, `83a62ceca6b3fdb6…`). It never enters Git.
+`holdout.json` in the working folder lists, for each tested roof, its key, canonical ring, third, and withheld positions `[e, n, z]` in the outline frame. Its digest is in the committed record (`evaluation.holdoutDigest`, `05e963abdb3491ff…`). The digest covers the split version and every roof row, including the roof classification and the pitched-section flags in sample order. Keep the file outside Git. Regenerate older files before scoring.
 
 1. Regenerate it with `run` from the pinned inputs. The digest must match.
 2. Match each key to a rendered building by canonical ring. A missing or ambiguous match fails that roof.
@@ -128,7 +128,7 @@ python3 -B tests/survey/survey_check.py score --holdout "$WORK/work/holdout.json
   --rendered "$WORK/rendered.json" --expect evidence/p1-09/survey-check.json --out "$WORK/rendered-score.json"
 ```
 
-`--surface evidence/p1-09/survey-surfaces.json` scores the stored surfaces instead and reproduces the committed evaluation. The output has the same anonymous form: errors sorted by value, aggregates per third, no keys or positions. Supply one finite numeric height per position. The 0.5 m median absolute error limit applies to each roof and separately to its pitched portion when that portion has at least ten withheld returns. This prevents a large flat portion from hiding a missing or misplaced slope. The command exits 0 on a pass, 1 on a failed or missing roof or scored slope and 2 when positions or digests differ.
+`--surface evidence/p1-09/survey-surfaces.json` scores the stored surfaces instead and reproduces the committed evaluation. The output has the same anonymous form: errors sorted by value, aggregates per third, no keys or positions. Supply one finite numeric height per position. The 0.5 m median absolute error limit applies to each roof and separately to its pitched portion when that portion has at least ten withheld returns. This prevents a large flat portion from hiding a missing or misplaced slope. The command exits 0 on a pass, 1 on a failed or missing roof or scored slope and 2 when a document is malformed, sample metadata is missing or digests differ.
 
 ## Surface data
 
@@ -141,14 +141,14 @@ python3 -B tests/survey/survey_check.py score --holdout "$WORK/work/holdout.json
 - The outline registration is one common shift. Outlines trace roofs from imagery, so individual roofs scatter by about a metre around it, and four exceed 2 m.
 - The corridor cap shape (flat) and the thresholds are recorded choices. `p1.07` should use the same corridor rule when it selects outlines for the higher-fidelity treatment.
 - Most tested roofs are flat or low-pitched concrete. Only two are mainly pitched, so pitched sections are also reported on their own.
-- The withheld positions are reproducible only from the pinned tiles. A changed tile, split version or criterion changes the digest, and `score --expect` refuses the mismatch.
+- The withheld positions are reproducible only from the pinned tiles. The checker rejects changed tiles by checksum. `score --expect` rejects changes to the split version, roof rows or sample classifications.
 - No personal reference, private input, attribute, address or parcel data is used. The record carries no outline keys, positions or location labels. The only per-roof values are anonymous errors and counts sorted by error.
 
-## Verification (December 18, 2026)
+## Verification (December 19, 2026)
 
 | Check | Result |
 | --- | --- |
-| Synthetic regression cases (`unittest`, 25 cases) | Pass: canonical rings and vectors, ambiguous and missing joins, route orientation and thirds, deterministic order-free cell split, no leakage of withheld heights into the fit, measured flat and pitched roofs in every third, foliage-covered roof kept as an estimate, empty lot flagged as newer, canopy groups and gaps, anonymous record, scoring of stored and rendered heights (pass, 0.6 m high, missing roof, wrong digest, malformed vectors, a misplaced slope on a mostly flat roof), repeatable runs, 2 m outline misalignment detected and registered, frame offset recovered, 30 m datum mismatch rejected, shifted and truncated tiles, swapped and stepped seam, working files kept out of the repository |
+| Synthetic regression cases (`unittest`, 34 cases) | Pass: canonical rings and vectors, ambiguous and missing joins, route orientation and thirds, deterministic order-free cell split, no leakage of withheld heights into the fit, measured flat and pitched roofs in every third, foliage-covered roof kept as an estimate, empty lot flagged as newer, canopy groups and gaps, anonymous record, scoring of stored and rendered heights (pass, 0.6 m high, missing roof, wrong digest, malformed documents and vectors, classification changes, missing slopes, facet rounding, crop margins, extent-specific caching, legend bounds, a misplaced slope on a mostly flat roof), repeatable runs, 2 m outline misalignment detected and registered, frame offset recovered, 30 m datum mismatch rejected, shifted and truncated tiles, swapped and stepped seam, working files kept out of the repository |
 | Real survey run | Exit 0. All checks pass with the flags listed above |
 | Repeat from a cold working folder, tiles in reverse order | Record, surface data, drawing and withheld positions byte-identical |
 | `score --surface` on the regenerated withheld positions | Exit 0, identical per-roof errors, digest matches the record |

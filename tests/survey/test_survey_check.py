@@ -16,6 +16,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 import numpy as np
 
@@ -144,6 +145,80 @@ class RenderedScores(unittest.TestCase):
             with self.subTest(value=value):
                 self.heights["0"] = [value] * 30
                 self.assertFalse(self.summary()["pass"])
+
+
+    def test_digest_binds_scoring_classification(self):
+        digest = sc.holdout_digest(self.roofs)
+        for edit in ({"third": 1}, {"pitched": True}, {"pitchedSection": [False] * 30}):
+            with self.subTest(edit=edit):
+                self.assertNotEqual(sc.holdout_digest([{**self.roofs[0], **edit}, *self.roofs[1:]]), digest)
+
+    def test_malformed_holdouts_are_rejected_before_scoring(self):
+        roof = self.roofs[0]
+        missing = dict(roof)
+        del missing["pitchedSection"]
+        for bad in (missing, {**roof, "pitchedSection": []}, {**roof, "pitchedSection": [1] * 30},
+                    {**roof, "pitchedSection": [True]}, {**roof, "pitched": 0}, {**roof, "third": 3},
+                    {**roof, "positions": []}, {**roof, "positions": [[0, 0, float("nan")]] * 30},
+                    {**roof, "positions": [[0, 0]] * 30}, self.roofs[1]):
+            with self.subTest(bad=bad), self.assertRaises(sc.SurveyError):
+                sc.score_roofs({"roofs": [bad, *self.roofs[1:]]}, self.heights)
+
+    def test_missing_roof_stays_in_pitched_totals(self):
+        del self.heights["0"]
+        result = self.summary()
+        self.assertFalse(result["pass"])
+        self.assertEqual(result["pitchedSections"], {"roofs": 6, "heldOut": 60, "passing": 5})
+
+    def test_invalid_rendered_document_is_an_input_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            hold, rendered = (pathlib.Path(directory) / f for f in ("hold.json", "rendered.json"))
+            digest = sc.holdout_digest(self.roofs)
+            hold.write_text(json.dumps({"splitVersion": sc.SPLIT_VERSION, "digest": digest, "roofs": self.roofs}))
+            args = ["score", "--holdout", str(hold), "--rendered", str(rendered)]
+            for doc in ([], {"holdoutDigest": digest}, {"holdoutDigest": digest, "heights": []}):
+                with self.subTest(doc=doc):
+                    rendered.write_text(json.dumps(doc))
+                    self.assertEqual(sc.main(args), 2)
+            rendered.write_text("{")
+            self.assertEqual(sc.main(args), 2)
+
+    def test_bad_surface_rows_are_input_errors(self):
+        hold = {"roofs": self.roofs}
+        for rows in ([None], [{"key": "0"}] * 2, [{"key": "0", "status": "measured"}]):
+            with self.subTest(rows=rows), self.assertRaises(sc.SurveyError):
+                sc.surface_heights(hold, {"roofs": rows})
+
+    def test_rounded_position_selects_the_scored_facet(self):
+        model = {"origin": [0, 0], "facets": [[0, 0, 100], [0.2, 0, 100]], "pitched": False,
+                 "grid": {"e0": 0, "n0": 0, "cell": 0.5, "cols": 2, "rows": 1, "labels": np.array([[0, 1]])}}
+        held = {"x": [0.4999] * 30, "y": [0] * 30, "z": [100] * 30}
+        roof = sc.RoofResult("x", (), 0, 0, "measured", "eligible", {}, model, held)
+        row = sc.holdout_document([roof])["roofs"][0]
+        self.assertEqual(row["positions"][0][0], 0.5)
+        self.assertTrue(all(row["pitchedSection"]))
+
+
+class SurveyBounds(unittest.TestCase):
+    def test_crop_retains_end_margin_without_changing_final_caps(self):
+        e, n = sc.EXTENT[0] + 100, sc.EXTENT[1] + 100
+        route = sc.Route.build([(e, n + 100), (e, n)])
+        mask = sc.build_crop_mask(route, [])
+        self.assertEqual(route.corridor.bounds, (e - 30, n, e + 30, n + 100))
+        self.assertTrue(mask([e, e], [n - 4, n + 104]).all())
+
+    def test_ground_cache_is_specific_to_extent(self):
+        self.assertNotEqual(sc.ground_cache_key("abc", sc.EXTENT),
+                            sc.ground_cache_key("abc", [0, 0, 500, 500]))
+
+    def test_legend_and_credits_fit_a_narrow_route(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "overview.svg"
+            sc.write_svg(path, [], {"groups": [], "gaps": []}, sc.Route.build([(0, 500), (0, 0)]))
+            root = ET.parse(path).getroot()
+            for label in root.findall("{*}text"):
+                self.assertLess(float(label.get("x")) + 6 * len(label.text), float(root.get("width")))
+                self.assertLess(float(label.get("y")), float(root.get("height")))
 
 
 class RingRules(unittest.TestCase):
