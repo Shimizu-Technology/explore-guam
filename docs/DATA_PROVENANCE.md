@@ -78,5 +78,5 @@ The Barrigada Heights street view uses the NOAA ground, both Census road layers 
 
 ## Modeled Features & Notices
 
-- The 3D island overview uses real 2020 NOAA elevations at true 1:1 vertical scale, while ocean surface shading, sky/sun lighting, hypsometric land colors, decorative 2D fallback coastal rings, and (as added in later increments) trees, roofs, and building heights are **modeled / illustrative**.
+- The 3D island overview uses real 2020 NOAA elevations at true 1:1 vertical scale, while ocean surface shading, sky/sun lighting, hypsometric land colors, decorative 2D fallback coastal rings, and trees are illustrative. The street view uses [surveyed roof profiles](DETAIL_DATA.md#buildings) on 29 Lirio corridor outlines. The other 151 buildings use estimated heights.
 - This map is **neither live nor survey-grade**, is **not for navigation**, and simulated access does not establish real-world public or legal access.
