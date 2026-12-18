@@ -10,8 +10,9 @@ import {
   sampleGrid,
   validateDetailManifest,
 } from '../../src/detail/detailData';
+import { decodeCanopyHeights } from '../../src/detail/scenery/canopy';
 import { distanceToPath, pointInRing } from '../../src/detail/walkModel';
-import type { DetailRoad, EN } from '../../src/detail/types';
+import type { DetailRoad, EN, MeasuredCanopyGap } from '../../src/detail/types';
 import { groundPath, loadShippedDetail, manifestPath, readGroundBuffer, readManifestJson } from './detailFixture';
 
 const data = loadShippedDetail();
@@ -209,6 +210,54 @@ describe('Barrigada Heights street data (EPSG:8693)', () => {
   });
 });
 
+it('reconstructs roadside openings from the clipped cells and accounts for every surveyed opening', () => {
+  const canopy = manifest.canopy!;
+  const grid = decodeCanopyHeights(canopy);
+  const { route } = canopy;
+  const length = route.slice(1).reduce((d, [e, n], i) => d + Math.hypot(e - route[i]![0], n - route[i]![1]), 0);
+  const stations = { east: new Uint8Array(Math.ceil(length)), west: new Uint8Array(Math.ceil(length)) };
+  grid.heights.forEach((height, i) => {
+    if (!height) return;
+    const e = grid.e0 + i % grid.cols + 0.5;
+    const n = grid.n0 + Math.floor(i / grid.cols) + 0.5;
+    let walked = 0, closest = Infinity, along = 0, cross = 0;
+    for (let j = 1; j < route.length; j++) {
+      const [x, y] = route[j - 1]!;
+      const dx = route[j]![0] - x, dy = route[j]![1] - y;
+      const len = Math.hypot(dx, dy);
+      const offset = Math.max(0, Math.min(len, ((e - x) * dx + (n - y) * dy) / len));
+      const distance = Math.hypot(e - x - dx * offset / len, n - y - dy * offset / len);
+      if (distance < closest) {
+        closest = distance;
+        along = walked + offset;
+        cross = dx * (n - y) - dy * (e - x);
+      }
+      walked += len;
+    }
+    if (closest > 0 && closest <= 12) {
+      stations[cross >= 0 ? 'east' : 'west'][Math.min(Math.floor(along), Math.ceil(length) - 1)] = 1;
+    }
+  });
+  const gaps: MeasuredCanopyGap[] = [];
+  for (const side of ['east', 'west'] as const) {
+    const cells = stations[side];
+    for (let i = 0; i < cells.length;) {
+      if (cells[i]) { i++; continue; }
+      const from = i;
+      while (i < cells.length && !cells[i]) i++;
+      if (i - from >= 5) gaps.push({ side, from, to: i });
+    }
+  }
+  expect(gaps).toEqual(canopy.gaps);
+  const source = JSON.parse(fs.readFileSync('evidence/p1-09/survey-surfaces.json', 'utf8'));
+  const surveyed = source.canopy.gaps as MeasuredCanopyGap[];
+  expect(surveyed).toHaveLength(20);
+  for (const gap of surveyed) {
+    expect(gaps.some(g => g.side === gap.side && g.from <= gap.from && g.to >= gap.to)).toBe(true);
+  }
+  expect(gaps).toContainEqual({ side: 'east', from: 15, to: 139 });
+});
+
 describe('Street data validation and bad data', () => {
   const good = readManifestJson();
   afterEach(() => vi.unstubAllGlobals());
@@ -274,6 +323,16 @@ describe('Street data validation and bad data', () => {
     for (const height of [98, 100.6, 101, 120]) expect(validateDetailManifest(manifest(height))).toMatch(/roof/i);
   });
 
+  it('accepts the final partial metre of Lirio but rejects gaps beyond it', () => {
+    const canopy = manifest.canopy!;
+    const withEnd = (to: number) => ({
+      ...manifest, canopy: { ...canopy, gaps: [{ side: 'east', from: 467, to }] },
+    });
+    // The unrounded route is just over 475 m, even though its label rounds to 475.
+    expect(validateDetailManifest(withEnd(476))).toBeNull();
+    expect(validateDetailManifest(withEnd(477))).toMatch(/canopy gap/i);
+  });
+
   it('rejects malformed scenery inputs before building any meshes', () => {
     for (const patch of [{ length: undefined }, { length: -1 }, { length: 1e20 }, { path: [[264150, 1492150], [264150, 1492501]] }, { class: 'unknown' }]) {
       expect(validateDetailManifest({ ...good, roads: [{ ...good.roads[0], ...patch }] })).toMatch(/road/);
@@ -298,6 +357,35 @@ describe('Street data validation and bad data', () => {
       { ...measuredRoof, facets: measuredRoof.facets.map(([a, bVal]) => [a, bVal, measuredBldg.top + 5]) },
     ]) {
       expect(validateDetailManifest({ ...good, buildings: [{ ...measuredBldg, roof: badRoof }] })).toMatch(/roof/i);
+    }
+    const canopy = good.canopy!;
+    expect(canopy).toBeDefined();
+    expect(canopy.corridorHalfWidth).toBe(30);
+    expect(canopy.corridorCaps).toBe('flat');
+    expect(canopy.gaps).toHaveLength(27);
+    expect(canopy.clipping.rawGroups).toBe(46);
+    expect(canopy.clipping.renderedGroups).toBe(41);
+    expect(canopy.clipping.keptCells).toBe(3262);
+    expect(canopy.clipping.rawCells).toBe(
+      canopy.clipping.keptCells + canopy.clipping.buildingClipped + canopy.clipping.roadClipped + canopy.clipping.junctionClipped,
+    );
+    for (const badCanopy of [
+      null,
+      { ...canopy, corridorHalfWidth: 25 },
+      { ...canopy, corridorCaps: 'round' },
+      { ...canopy, route: [[264300, 1492000]] },
+      { ...canopy, e0: 263900 },
+      { ...canopy, n0: canopy.n0 + 0.1 },
+      { ...canopy, cell: 0.5 },
+      { ...canopy, unit: 0.1 },
+      { ...canopy, route: canopy.route.slice(1) },
+      { ...canopy, clipping: { ...canopy.clipping, junctionClipped: -1, roadClipped: 127 } },
+      { ...canopy, heights: [0, 1] },
+      { ...canopy, heights: [200, canopy.cols * canopy.rows] },
+      { ...canopy, gaps: [{ side: 'north', from: 0, to: 10 }] },
+      { ...canopy, clipping: { ...canopy.clipping, keptCells: canopy.clipping.keptCells + 1 } },
+    ]) {
+      expect(validateDetailManifest({ ...good, canopy: badCanopy })).toMatch(/canopy/i);
     }
     const { detail, backdrop } = good.ground;
     for (const patch of [{ cols: 150 }, { rows: 151 }, { cols: 176, rows: 151 }, { minN: backdrop.minN + 1 }, { step: 20 }]) {

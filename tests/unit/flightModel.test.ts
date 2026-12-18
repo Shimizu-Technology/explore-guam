@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FLIGHT_CANOPY_CLEARANCE_M,
+  FLIGHT_CANOPY_RAMP_SLOPE,
   FLIGHT_CLIMB_MPS,
   FLIGHT_EDGE_MARGIN_M,
   FLIGHT_LIFTOFF_AGL_M,
@@ -10,6 +12,7 @@ import {
   idleFlightInput,
   sampleModeTransition,
 } from '../../src/detail/flightModel';
+import { decodeCanopyHeights } from '../../src/detail/scenery/canopy';
 import { EDGE_MARGIN_M, EYE_HEIGHT_M, pointInRing, resolveStreetStart, WalkModel } from '../../src/detail/walkModel';
 import { loadShippedDetail } from './detailFixture';
 
@@ -351,5 +354,121 @@ describe('FlightModel safe street landing', () => {
     expect(landing.n).toBeGreaterThanOrEqual(b.minN + EDGE_MARGIN_M - 1e-6);
     expect(landing.n).toBeLessThanOrEqual(b.maxN - EDGE_MARGIN_M + 1e-6);
     expect(walk.teleport(landing.e, landing.n, landing.heading, landing.pitch)).toBe(true);
+  });
+});
+
+describe('FlightModel measured canopy clearance and smooth look-ahead', () => {
+  it('keeps the climb towards every canopy-limited grid point gradual on each approach', () => {
+    const flight = new FlightModel(data);
+    const { minE, minN, maxE, maxN } = data.manifest.bounds;
+    let maxRise = 0;
+    for (let n = minN; n <= maxN; n++) {
+      for (let e = minE; e <= maxE; e++) {
+        const floor = flight.minAltitudeAt(e, n);
+        if (floor.kind !== 'canopy') continue;
+        for (const [de, dn] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          maxRise = Math.max(maxRise, floor.minAlt - flight.minAltitudeAt(e + de, n + dn).minAlt);
+        }
+      }
+    }
+    expect(maxRise).toBeGreaterThan(0);
+    expect(maxRise).toBeLessThanOrEqual(FLIGHT_CANOPY_RAMP_SLOPE / Math.SQRT2 + 1e-4);
+  }, 30_000);
+
+  it('enforces >= 1 m clearance above the tallest 16 m measured canopy cluster, reports canopy limit on descent, and climbs out cleanly', () => {
+    const flight = new FlightModel(data);
+    const walk = new WalkModel(data);
+    const canopy = data.manifest.canopy!;
+    const decoded = decodeCanopyHeights(canopy);
+    let maxH = 0;
+    let maxE = 0;
+    let maxN = 0;
+    for (let r = 0; r < decoded.rows; r += 1) {
+      for (let c = 0; c < decoded.cols; c += 1) {
+        const h = decoded.heights[r * decoded.cols + c]!;
+        if (h > maxH) {
+          maxH = h;
+          maxE = decoded.e0 + (c + 0.5) * decoded.cell;
+          maxN = decoded.n0 + (r + 0.5) * decoded.cell;
+        }
+      }
+    }
+    expect(maxH).toBeGreaterThanOrEqual(15.5);
+    const g = flight.groundAt(maxE, maxN);
+    const floor = flight.minAltitudeAt(maxE, maxN);
+    expect(floor.kind).toBe('canopy');
+    expect(floor.minAlt).toBeGreaterThanOrEqual(g + maxH + FLIGHT_CANOPY_CLEARANCE_M - 1e-4);
+
+    // A lift through foliage shows only the two safe endpoints, even
+    // when the walk and flight camera share the same horizontal position.
+    const from = { e: maxE, n: maxN, heading: 45, pitch: 0, alt: g + EYE_HEIGHT_M };
+    const to = flight.takeoffFrom(from, from.alt);
+    const obstructed = flight.hasCanopyAt(maxE, maxN);
+    expect(obstructed).toBe(true);
+    expect(flight.hasCanopyAt(data.manifest.start.e, data.manifest.start.n)).toBe(false);
+    expect(sampleModeTransition(from, to, 0.25, obstructed).pose).toEqual(from);
+    expect(sampleModeTransition(from, to, 0.5, obstructed).opacity).toBe(0);
+    expect(sampleModeTransition(from, to, 0.75, obstructed).pose).toEqual(to);
+    expect(to.alt).toBeGreaterThanOrEqual(floor.minAlt);
+
+    // Descent stops cleanly at the canopy floor and signals 'canopy'.
+    expect(flight.setPose(maxE, maxN, floor.minAlt + 12, 180, -30)).toBe(true);
+    let hitCanopy = false;
+    for (let i = 0; i < 40; i += 1) {
+      const res = flight.step({ ...idleFlightInput(), ascend: -1 }, 0.2);
+      if (res.limits.includes('canopy')) {
+        hitCanopy = true;
+        break;
+      }
+    }
+    expect(hitCanopy).toBe(true);
+    expect(flight.getPose().alt).toBeGreaterThanOrEqual(floor.minAlt - 1e-4);
+
+    // Immediate climb leaves the canopy limit cleanly.
+    const up = flight.step({ ...idleFlightInput(), ascend: 1 }, 0.25);
+    expect(up.limits).toEqual([]);
+    expect(flight.getPose().alt).toBeGreaterThan(floor.minAlt + 3);
+
+    // Landing from over the tall canopy cluster repositions safely to the nearest street with heading preserved.
+    const landing = flight.planLanding(walk);
+    expect(landing.repositioned).toBe(true);
+    expect(landing.heading).toBeCloseTo(180, 5);
+    expect(walk.insideWalkable(landing.e, landing.n)).toBe(true);
+    expect(walk.isFree(landing.e, landing.n)).toBe(true);
+  });
+
+  it('approaches tall measured canopy horizontally at minimum altitude without abrupt camera pops', () => {
+    const flight = new FlightModel(data);
+    const canopy = data.manifest.canopy!;
+    const decoded = decodeCanopyHeights(canopy);
+    let maxH = 0;
+    let targetE = 0;
+    let targetN = 0;
+    for (let r = 0; r < decoded.rows; r += 1) {
+      for (let c = 0; c < decoded.cols; c += 1) {
+        const h = decoded.heights[r * decoded.cols + c]!;
+        if (h > maxH) {
+          maxH = h;
+          targetE = decoded.e0 + (c + 0.5) * decoded.cell;
+          targetN = decoded.n0 + (r + 0.5) * decoded.cell;
+        }
+      }
+    }
+    // Start 22 m east of the tall cluster at minimum ground floor and fly west (270 deg) directly across it.
+    const startE = targetE + 22;
+    expect(flight.setPose(startE, targetN, 0, 270, -15)).toBe(true);
+    let maxStepJump = 0;
+    let peakAlt = -Infinity;
+    for (let i = 0; i < 60; i += 1) {
+      const prev = flight.getPose().alt;
+      flight.step({ ...idleFlightInput(), forward: 1 }, 0.03);
+      const next = flight.getPose().alt;
+      maxStepJump = Math.max(maxStepJump, Math.abs(next - prev));
+      peakAlt = Math.max(peakAlt, next);
+      expect(next).toBeGreaterThanOrEqual(flight.minAltitudeAt(flight.getPose().e, flight.getPose().n).minAlt - 1e-4);
+    }
+    expect(peakAlt).toBeGreaterThanOrEqual(flight.groundAt(targetE, targetN) + maxH + 1.0);
+    // Smooth look-ahead ramp keeps per-step altitude change small (no sudden vertical pop).
+    expect(maxStepJump).toBeLessThan(0.35);
   });
 });

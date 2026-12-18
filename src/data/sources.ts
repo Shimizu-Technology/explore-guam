@@ -43,16 +43,16 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
   {
     id: 'noaa-point-cloud-2020',
     linkLabel: 'NOAA 2020 lidar point cloud',
-    title: 'Barrigada Heights Corridor Roof Profiles (NOAA 2020 Lidar Point Cloud)',
+    title: 'Barrigada Heights Corridor Roofs & Canopy (NOAA 2020 Lidar Point Cloud)',
     status: 'active',
     vintage: '2020 NOAA NGS Topobathy Lidar (flown Jan 23–24, 2020)',
     agency: 'NOAA National Geodetic Survey / Office for Coastal Management',
     license: 'Public Domain (U.S. Government Work)',
     sourceUrl: 'https://www.fisheries.noaa.gov/inport/item/64811',
     provenance:
-      'InPort 64811 classified point cloud tiles 20200123_264000e_1492000n.copc.laz (flown Jan 23–24, 2020) and 20200123_264000e_1492500n.copc.laz (flown Jan 24, 2020) in EPSG:8693 and GUVD04 vertical meters. Predates Typhoon Mawar (May 2023) and later construction or roof changes.',
+      'InPort 64811 classified point cloud tiles 20200123_264000e_1492000n.copc.laz (flown Jan 23–24, 2020) and 20200123_264000e_1492500n.copc.laz (flown Jan 24, 2020) in EPSG:8693 and GUVD04 vertical meters. Predates Typhoon Mawar (May 2023) and later construction, roof, or tree canopy changes.',
     edits:
-      'Used offline only within the 30 m flat-ended corridor along Lirio Avenue (33 whole USA Structures outlines). Point tiles were aligned to the DEM frame and registered to the mapped outlines by a single 1.5 m common horizontal shift. Of the 33 corridor outlines, 29 carry measured 2020 roof profiles (including pitched and multi-level forms) preserved identically at both graphics settings; 4 outlines obscured by canopy keep positive low-rise estimated heights rather than fitting to foliage. Four measured roofs remain more than 2 m horizontally offset from their mapped outlines after common registration. Wall finishes, windows and roof tones remain neutral and illustrative.',
+      'Used offline only within the 30 m flat-ended corridor along Lirio Avenue (33 whole USA Structures outlines and 46 measured 1 m canopy groups with 20 roadside openings). Point tiles were aligned to the DEM frame and registered to the mapped outlines by a single 1.5 m common horizontal shift. Of the 33 corridor outlines, 29 carry measured 2020 roof profiles (including pitched and multi-level forms) preserved identically at both graphics settings; 4 outlines obscured by canopy keep positive low-rise estimated heights rather than fitting to foliage. Four measured roofs remain more than 2 m horizontally offset from their mapped outlines after common registration. For corridor canopy, 3,262 of 10,312 candidate cells from 41 of 46 groups render as connected crowns with grounded trunks and cast shadows across both graphics settings after clipping cells over or touching buildings (6,924), road kerbs (122) and junctions (4) so streets, sidewalks, junctions and footprints stay clear. The scan supplies the retained positions and heights, while individual leaf forms, shades, trunks, wall finishes, windows and roof tones remain illustrative.',
   },
   {
     id: 'census-tigerweb-roads',
@@ -84,8 +84,10 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
 
 export const MODELED_FEATURES_NOTICE =
   'The island and street views use 2020 NOAA ground elevations at true vertical scale. The blue coastal bands are decorative and do not show depth. Sky, ocean shading and land colors are illustrative. The sun and its shadows are a fixed morning scene. ' +
-  'In Barrigada Heights, roads and all 180 building outlines come from mapped data. Road widths are estimates. Lane markings and wall finishes show one possible appearance. Trees, shrubs, windows and roof fittings are illustrative. A fixed pattern places the trees and shrubs. Their positions are not mapped. ' +
-  'Within 30 m of Lirio Avenue, 29 roofs use measured 2020 NOAA lidar profiles. Trees obscured four other roofs, so their heights are estimates. All 33 use neutral finishes without invented roof equipment. Roof details on four measured buildings may be more than 2 m out of place. The 2020 survey predates Typhoon Mawar (May 2023) and later changes. The other 147 buildings have illustrative heights, roofs, colors and fittings.';
+  'In Barrigada Heights, roads and all 180 building outlines come from mapped data. Road widths are estimates. Lane markings, wall finishes, windows, roof fittings and tree shapes are illustrative. ' +
+  'Within 30 m of Lirio Avenue, 29 roofs use measured 2020 NOAA lidar profiles. Trees obscured four other roofs, so their heights are estimates. All 33 use neutral finishes without invented roof equipment. Roof details on four measured buildings may be more than 2 m out of place. ' +
+  'Along Lirio, the 2020 scan shows 20 roadside openings in the trees. The model shows 27. We left out about two-thirds of the canopy samples to keep buildings, roads and junctions clear. Some openings join or widen, and real branches may be missing. Trees taper at the 30 m survey boundary. ' +
+  'Outside the corridor, a fixed pattern places illustrative trees and shrubs whose positions are not mapped, and the other 147 buildings have illustrative heights, roofs, colors and fittings. The 2020 survey predates Typhoon Mawar (May 2023) and later changes.';
 
 export const DISCLAIMERS: readonly string[] = [
   'Not for navigation: never use this map or future 3D views for maritime, aviation, emergency, or land navigation.',

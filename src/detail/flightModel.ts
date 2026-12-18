@@ -1,6 +1,7 @@
 import type { Epsg8693Bounds } from '../data/types';
 import { sampleGrid } from './detailData';
-import type { DetailBuilding, DetailDataset, DetailRoad, EN, HeightGrid } from './types';
+import { decodeCanopyHeights, type DecodedCanopyGrid } from './scenery/canopy';
+import type { DetailBuilding, DetailDataset, DetailRoad, EN, HeightGrid, MeasuredCanopy } from './types';
 import {
   closestPointOnSegment,
   distanceToPath,
@@ -24,6 +25,12 @@ export const FLIGHT_FAST_CLIMB_MPS = 30;
 export const FLIGHT_EDGE_MARGIN_M = EDGE_MARGIN_M;
 export const FLIGHT_SOLID_MARGIN_M = 1.5;
 export const FLIGHT_ROOF_CLEARANCE_M = 3.0;
+/** Minimum vertical clearance above rendered measured corridor crowns (strictly >= 1 m on slopes). */
+export const FLIGHT_CANOPY_CLEARANCE_M = 1.25;
+/** Horizontal clearance margin around measured canopy cells. */
+export const FLIGHT_CANOPY_MARGIN_M = 1.5;
+/** Smooth look-ahead ramp slope (m rise per m horizontal) approaching tall canopy clusters. */
+export const FLIGHT_CANOPY_RAMP_SLOPE = 0.35;
 /** One continuous floor across streets and yards, above the planned 11 m palms. */
 export const FLIGHT_GROUND_CLEARANCE_M = 13;
 /** Default vertical lift above ground when switching from Walk to Fly. */
@@ -38,7 +45,7 @@ export const FLIGHT_CEILING_GROUND_HEADROOM_M = 65;
 const FLIGHT_SUBSTEP_M = 0.5;
 const EDGE_NEAR_M = 3.0;
 
-export type FlightLimit = Edge | 'ceiling' | 'roof' | 'ground';
+export type FlightLimit = Edge | 'ceiling' | 'roof' | 'canopy' | 'ground';
 
 export interface FlightPose {
   readonly e: number;
@@ -52,13 +59,13 @@ export interface FlightPose {
 }
 
 /**
- * Lift or descend vertically. A sideways landing can cross roofs and hills,
+ * Fade past overhead foliage, otherwise lift or descend vertically. A sideways landing can cross roofs and hills,
  * so fade between the two safe endpoints instead of flying through them.
  * Both modes preserve heading.
  */
-export function sampleModeTransition(from: FlightPose, to: FlightPose, progress: number) {
+export function sampleModeTransition(from: FlightPose, to: FlightPose, progress: number, obstructed = false) {
   const t = Math.max(0, Math.min(1, progress));
-  if (from.e !== to.e || from.n !== to.n) {
+  if (obstructed || from.e !== to.e || from.n !== to.n) {
     return { pose: t < 0.5 ? from : to, opacity: Math.abs(2 * t - 1) };
   }
   const k = 1 - Math.pow(1 - t, 3);
@@ -169,6 +176,8 @@ export class FlightModel {
   private pose: FlightPose;
   private readonly solids: FlightSolid[];
   private readonly ground: HeightGrid;
+  private readonly canopy: DecodedCanopyGrid | null;
+  private readonly canopyFloor: HeightGrid | null;
   readonly bounds: Epsg8693Bounds;
   private readonly roads: readonly DetailRoad[];
   /** Finite practical ceiling in GUVD04 metres (250 m on Barrigada Heights). */
@@ -180,6 +189,7 @@ export class FlightModel {
         bounds: Epsg8693Bounds;
         buildings: readonly DetailBuilding[];
         roads: readonly DetailRoad[];
+        canopy?: MeasuredCanopy;
         start: { e: number; n: number; heading: number };
       };
     },
@@ -207,21 +217,120 @@ export class FlightModel {
       const h = this.ground.heights[i]!;
       if (h > maxGround) maxGround = h;
     }
+
+    this.canopy = manifest.canopy ? decodeCanopyHeights(manifest.canopy) : null;
+    const builtCanopy = this.canopy ? this.buildCanopyFloor(this.canopy) : null;
+    this.canopyFloor = builtCanopy?.grid ?? null;
+    const maxCanopy = builtCanopy?.maxTop ?? maxGround;
+
     const maxRoof = this.solids.reduce((acc, s) => Math.max(acc, s.top), maxGround);
     const rawCeiling = Math.max(
       maxRoof + FLIGHT_CEILING_ROOF_HEADROOM_M,
+      maxCanopy + FLIGHT_CEILING_ROOF_HEADROOM_M,
       maxGround + FLIGHT_CEILING_GROUND_HEADROOM_M,
     );
     this.ceiling = Math.ceil(rawCeiling / 5) * 5;
 
     const startGround = this.groundAt(start.e, start.n);
+    const { minAlt: startMin } = this.minAltitudeAt(start.e, start.n);
     this.pose = {
       e: start.e,
       n: start.n,
-      alt: Math.min(this.ceiling, startGround + FLIGHT_LIFTOFF_AGL_M),
+      alt: Math.min(this.ceiling, Math.max(startGround + FLIGHT_LIFTOFF_AGL_M, startMin)),
       heading: wrapHeading(start.heading),
       pitch: FLIGHT_LIFTOFF_PITCH_DEG,
     };
+  }
+
+  /**
+   * Precomputes a smooth 1 m look-ahead altitude floor over the measured corridor canopy.
+   * Within FLIGHT_CANOPY_MARGIN_M of every occupied cell (padded for bilinear sampling),
+   * the floor is at least maxCornerGround + cellHeight + FLIGHT_CANOPY_CLEARANCE_M.
+   * Outside that margin it ramps gently down at FLIGHT_CANOPY_RAMP_SLOPE so horizontal
+   * flight never experiences abrupt altitude pops.
+   */
+  private buildCanopyFloor(decoded: DecodedCanopyGrid): { grid: HeightGrid; maxTop: number } {
+    const { e0, n0, cell, cols, rows, heights } = decoded;
+    // validateDetailManifest requires a 1 m detail grid, so each post offset is in metres.
+    const { minE: fMinE, minN: fMinN, cols: fCols, rows: fRows } = this.ground;
+    const floor = new Float32Array(fCols * fRows);
+    floor.fill(-Infinity);
+
+    // All four interpolation posts must clear the crown even at the edge of the margin.
+    const flatMargin = FLIGHT_CANOPY_MARGIN_M + Math.SQRT2;
+    const reach = Math.ceil(flatMargin);
+    let maxTop = -Infinity;
+
+    for (let r = 0; r < rows; r += 1) {
+      const y0 = n0 + r * cell;
+      const y1 = y0 + cell;
+      for (let c = 0; c < cols; c += 1) {
+        const h = heights[r * cols + c]!;
+        if (h <= 0) continue;
+        const x0 = e0 + c * cell;
+        const x1 = x0 + cell;
+        // Upper bound on ground height across the cell so sloping ground never erodes clearance.
+        const maxCellGround = Math.max(
+          this.groundAt(x0, y0),
+          this.groundAt(x1, y0),
+          this.groundAt(x1, y1),
+          this.groundAt(x0, y1),
+          this.groundAt(x0 + 0.5 * cell, y0 + 0.5 * cell),
+        );
+        const cellTop = maxCellGround + h;
+        if (cellTop > maxTop) maxTop = cellTop;
+        const reqAlt = cellTop + FLIGHT_CANOPY_CLEARANCE_M;
+        const cLo = Math.max(0, Math.floor(x0 - reach - fMinE));
+        const cHi = Math.min(fCols - 1, Math.ceil(x1 + reach - fMinE));
+        const rLo = Math.max(0, Math.floor(y0 - reach - fMinN));
+        const rHi = Math.min(fRows - 1, Math.ceil(y1 + reach - fMinN));
+        for (let fr = rLo; fr <= rHi; fr += 1) {
+          const pn = fMinN + fr;
+          const dy = pn < y0 ? y0 - pn : pn > y1 ? pn - y1 : 0;
+          const rowOff = fr * fCols;
+          for (let fc = cLo; fc <= cHi; fc += 1) {
+            const pe = fMinE + fc;
+            const dx = pe < x0 ? x0 - pe : pe > x1 ? pe - x1 : 0;
+            if (Math.hypot(dx, dy) <= flatMargin) {
+              floor[rowOff + fc] = Math.max(floor[rowOff + fc]!, reqAlt);
+            }
+          }
+        }
+      }
+    }
+
+    // Propagate over the whole sample. A fixed search radius cut the ramp off
+    // in mid-air on downhill approaches. Bounding both partial derivatives
+    // by slope / sqrt(2) bounds the bilinear gradient in every direction.
+    const drop = FLIGHT_CANOPY_RAMP_SLOPE / Math.SQRT2;
+    const sweep = (start: number, stride: number, count: number) => {
+      for (let k = 1, i = start + stride; k < count; k++, i += stride) {
+        floor[i] = Math.max(floor[i]!, floor[i - stride]! - drop);
+      }
+    };
+    for (let r = 0; r < fRows; r++) {
+      sweep(r * fCols, 1, fCols);
+      sweep((r + 1) * fCols - 1, -1, fCols);
+    }
+    for (let c = 0; c < fCols; c++) {
+      sweep(c, fCols, fRows);
+      sweep((fRows - 1) * fCols + c, -fCols, fRows);
+    }
+    return { grid: { ...this.ground, heights: floor }, maxTop };
+  }
+
+  /** A vertical lift directly under foliage must not animate through the crown. */
+  hasCanopyAt(e: number, n: number): boolean {
+    const grid = this.canopy;
+    if (!grid) return false;
+    const { e0, n0, cell, cols, rows, heights } = grid;
+    const pad = 0.15; // allow for the camera near plane
+    for (let r = Math.floor((n - n0 - pad) / cell); r <= (n - n0 + pad) / cell; r++) {
+      for (let c = Math.floor((e - e0 - pad) / cell); c <= (e - e0 + pad) / cell; c++) {
+        if (r >= 0 && r < rows && c >= 0 && c < cols && heights[r * cols + c]! > 0) return true;
+      }
+    }
+    return false;
   }
 
   getPose(): FlightPose {
@@ -269,11 +378,16 @@ export class FlightModel {
     return best;
   }
 
-  /** Minimum safe flight elevation at (e, n) above ground, illustrative plantings and roofs. */
-  minAltitudeAt(e: number, n: number): { readonly minAlt: number; readonly kind: 'roof' | 'ground' } {
+  /** Minimum safe flight elevation at (e, n) above ground, measured canopy and roofs. */
+  minAltitudeAt(e: number, n: number): { readonly minAlt: number; readonly kind: 'roof' | 'canopy' | 'ground' } {
     const g = this.groundAt(e, n);
     let minAlt = g + FLIGHT_GROUND_CLEARANCE_M;
-    let kind: 'roof' | 'ground' = 'ground';
+    let kind: 'roof' | 'canopy' | 'ground' = 'ground';
+    const canopyMin = this.canopyFloor ? sampleGrid(this.canopyFloor, e, n) : -Infinity;
+    if (canopyMin > minAlt) {
+      minAlt = canopyMin;
+      kind = 'canopy';
+    }
     for (const s of this.solids) {
       if (this.touchesSolid(e, n, s)) {
         const roofMin = s.top + FLIGHT_ROOF_CLEARANCE_M;

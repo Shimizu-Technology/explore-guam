@@ -130,6 +130,83 @@ function validateRoof(roof: unknown, ring: readonly EN[], base: number, top: num
   return null;
 }
 
+function validateCanopy(canopy: unknown): string | null {
+  if (!canopy || typeof canopy !== 'object') return 'Malformed measured canopy';
+  const c = canopy as Record<string, unknown>;
+  if (c.corridorHalfWidth !== 30 || c.corridorCaps !== 'flat') {
+    return 'Invalid measured canopy corridor specification';
+  }
+  if (!Array.isArray(c.route) || c.route.length < 2 || !c.route.every(isEN)) {
+    return 'Malformed measured canopy route';
+  }
+  const route = c.route as readonly EN[];
+  let routeLength = 0;
+  for (const [i, [e, n]] of route.entries()) {
+    const previous = route[i - 1];
+    if (previous) routeLength += Math.hypot(e - previous[0], n - previous[1]);
+    if (e < DETAIL_BOUNDS.minE || e > DETAIL_BOUNDS.maxE || n < DETAIL_BOUNDS.minN || n > DETAIL_BOUNDS.maxN) {
+      return 'Measured canopy route extends outside sample bounds';
+    }
+  }
+  if (!Number.isInteger(c.e0) || !Number.isInteger(c.n0) || c.cell !== 1 || c.unit !== 0.2
+    || !Number.isInteger(c.cols) || (c.cols as number) < 1 || (c.cols as number) > 1024
+    || !Number.isInteger(c.rows) || (c.rows as number) < 1 || (c.rows as number) > 1024
+    || !Array.isArray(c.heights) || c.heights.length < 2 || c.heights.length % 2 !== 0) {
+    return 'Malformed measured canopy grid';
+  }
+  const cols = c.cols as number;
+  const rows = c.rows as number;
+  const cell = c.cell as number;
+  const unit = c.unit as number;
+  const e0 = c.e0 as number;
+  const n0 = c.n0 as number;
+  if (e0 < DETAIL_BOUNDS.minE || n0 < DETAIL_BOUNDS.minN
+    || e0 + cols * cell > DETAIL_BOUNDS.maxE || n0 + rows * cell > DETAIL_BOUNDS.maxN) {
+    return 'Measured canopy grid extends outside sample bounds';
+  }
+  let total = 0;
+  let keptCount = 0;
+  for (let i = 0; i < c.heights.length; i += 2) {
+    const step = c.heights[i];
+    const run = c.heights[i + 1];
+    if (!Number.isInteger(step) || (step as number) < 0 || (step as number) > 255
+      || !Number.isInteger(run) || (run as number) <= 0) {
+      return 'Malformed measured canopy height run';
+    }
+    if ((step as number) * unit > 30) {
+      return 'Measured canopy height exceeds safe limit';
+    }
+    total += run as number;
+    if ((step as number) > 0) keptCount += run as number;
+  }
+  if (total !== cols * rows) return 'Measured canopy height count does not match grid';
+  if (!Array.isArray(c.gaps)) return 'Malformed measured canopy gaps';
+  // The final partial metre is a station too. Gap ends are exclusive.
+  const stationCount = Math.ceil(routeLength);
+  for (const gap of c.gaps as unknown[]) {
+    if (!gap || typeof gap !== 'object') return 'Malformed measured canopy gap';
+    const g = gap as Record<string, unknown>;
+    if ((g.side !== 'east' && g.side !== 'west') || !isNum(g.from) || !isNum(g.to)
+      || !Number.isInteger(g.from) || !Number.isInteger(g.to) || g.from < 0 || g.to > stationCount || g.to - g.from < 5) {
+      return 'Malformed measured canopy gap';
+    }
+  }
+  const cl = c.clipping as Record<string, unknown> | undefined;
+  if (!cl || typeof cl !== 'object'
+    || !Number.isInteger(cl.rawCells) || !Number.isInteger(cl.keptCells)
+    || !Number.isInteger(cl.buildingClipped) || !Number.isInteger(cl.roadClipped)
+    || !Number.isInteger(cl.junctionClipped) || !Number.isInteger(cl.rawGroups)
+    || !Number.isInteger(cl.renderedGroups)
+    || (cl.rawCells as number) > cols * rows || keptCount === 0
+    || (cl.buildingClipped as number) < 0 || (cl.roadClipped as number) < 0 || (cl.junctionClipped as number) < 0
+    || (cl.keptCells as number) !== keptCount
+    || (cl.rawCells as number) !== (cl.keptCells as number) + (cl.buildingClipped as number) + (cl.roadClipped as number) + (cl.junctionClipped as number)
+    || (cl.renderedGroups as number) < 0 || (cl.renderedGroups as number) > (cl.rawGroups as number)) {
+    return 'Malformed measured canopy clipping summary';
+  }
+  return null;
+}
+
 /**
  * Checks the manifest shape and the approved bounds. Returns the reason it fails, or null.
  */
@@ -212,6 +289,15 @@ export function validateDetailManifest(payload: unknown): string | null {
       const roofErr = validateRoof(bl.roof, bl.ring, bl.base, bl.top);
       if (roofErr) return roofErr;
     }
+  }
+  if (m.canopy !== undefined) {
+    const canopyErr = validateCanopy(m.canopy);
+    if (canopyErr) return canopyErr;
+    const route = (m.canopy as { route: EN[] }).route;
+    const matches = (m.roads as { sourceNames: string[]; path: EN[] }[]).some((road) =>
+      road.sourceNames.includes('Lirio Ave') && road.path.length === route.length &&
+      road.path.every(([e, n], i) => e === route[i]![0] && n === route[i]![1]));
+    if (m.roads.length && !matches) return 'Measured canopy route must match the Lirio road';
   }
   const start = m.start as Record<string, unknown> | undefined;
   if (!start || !isNum(start.e) || !isNum(start.n) || !isNum(start.heading)
