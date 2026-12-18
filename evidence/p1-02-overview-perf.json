@@ -1,0 +1,43 @@
+{
+  "machine": "leon-mb-mini (darwin arm64, Apple M4)",
+  "browser": "Chromium 156.0.8078.4 (headless)",
+  "gpuMode": "Google Inc. (Google) / ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+  "throttling": "10 Mbps / 100 ms RTT, cold cache disabled",
+  "coldLoadMs": 2565,
+  "targetMs": 5000,
+  "withinTarget": true,
+  "totalOverviewBytes": 808598,
+  "totalOverviewKB": 789.6,
+  "resources": [
+    {
+      "url": "/",
+      "status": 200,
+      "bytes": 1070
+    },
+    {
+      "url": "/assets/index-Bs4c-dTX.css",
+      "status": 200,
+      "bytes": 18940
+    },
+    {
+      "url": "/assets/index-DGBYTuXK.js",
+      "status": 200,
+      "bytes": 589829
+    },
+    {
+      "url": "/data/guam-map.json",
+      "status": 200,
+      "bytes": 14678
+    },
+    {
+      "url": "/data/guam-terrain.json",
+      "status": 200,
+      "bytes": 2975
+    },
+    {
+      "url": "/data/guam-terrain.bin",
+      "status": 200,
+      "bytes": 181106
+    }
+  ]
+}

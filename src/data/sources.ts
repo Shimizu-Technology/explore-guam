@@ -26,15 +26,16 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
   },
   {
     id: 'noaa-lidar-2020',
-    title: 'Barrigada Heights Nominal Tile & Elevation Reference',
-    status: 'planned',
-    vintage: '2020 NOAA Topobathymetric Lidar (tile 20200123_264000e_1492500n)',
-    agency: 'NOAA Office for Coastal Management',
+    title: 'Guam 3D Ground Elevation & Coastal Bathymetry (NOAA 2020 DEM)',
+    status: 'active',
+    vintage: '2020 NOAA NGS Topobathy Lidar DEM (surveyed Jan 20 – Jul 14, 2020; published 2021)',
+    agency: 'NOAA National Geodetic Survey / Office for Coastal Management',
     license: 'Public Domain (U.S. Government Work)',
     sourceUrl: 'https://www.fisheries.noaa.gov/inport/item/64812',
     provenance:
-      'Defines the 500 m × 500 m Barrigada Heights sample bounds (264000–264500 E, 1492000–1492500 N, EPSG:8693).',
-    edits: 'Nominal tile extents plotted in true scale on the EPSG:8693 island atlas.',
+      'InPort 64812 (NGS_Guam_topobathy_DEM_2020_9323), 47 1 m GeoTIFF tiles in EPSG:8693 (NAD83(MA11) / UTM zone 55N) and GUVD04 vertical meters. Also defines the 500 m × 500 m Barrigada Heights sample bounds (tile 20200123_264000e_1492500n: 264000–264500 E, 1492000–1492500 N).',
+    edits:
+      'Downsampled offline to a 150 m overview grid (268 × 337 samples, 0.1 m Int16 quantization, 15 m node window mean) at true 1:1 vertical scale with no exaggeration. Deep offshore nodata cells are clamped below sea level. Coarse overview spacing smooths fine cliffs and predates post-2020 grading or coastal change.',
   },
   {
     id: 'census-tigerweb-roads',
@@ -63,7 +64,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
 ];
 
 export const MODELED_FEATURES_NOTICE =
-  'The blue bands around the coast are decorative. They do not show depth. Island shading is illustrative. The 3D model will also use estimated trees, vegetation, surface colors, roofs, and building heights.';
+  'The 3D island overview renders real 2020 NOAA elevations at true vertical scale, while ocean surface shading, sky/sun lighting, hypsometric land colors, and the 2D fallback coastal bands are illustrative. Future neighborhood street views will also use estimated trees, vegetation, surface colors, roofs, and building heights.';
 
 export const DISCLAIMERS: readonly string[] = [
   'Not for navigation: never use this map or future 3D views for maritime, aviation, emergency, or land navigation.',
