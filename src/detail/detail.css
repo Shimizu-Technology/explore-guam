@@ -146,9 +146,23 @@
   color: var(--ink-inverse);
 }
 
+.street-mode-btn[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.street-mode-btn[aria-disabled='true']:active {
+  transform: none;
+}
+
 @media (hover: hover) {
   .street-mode-btn[aria-pressed='true']:hover {
     background: var(--ocean-mid);
+  }
+
+  .street-mode-btn[aria-disabled='true']:hover {
+    background: var(--parchment-elevated);
+    border-color: var(--parchment-border);
   }
 }
 
@@ -328,8 +342,11 @@
   flex-shrink: 0;
 }
 
+/* Reserve the altitude column in Walk mode so the movement pad stays fixed on Walk/Fly switch (UI-07). */
 .street-altitude[hidden] {
-  display: none;
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .street-pad {

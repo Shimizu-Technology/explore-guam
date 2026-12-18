@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Private local Guam atlas and neighborhood explorer (p1.01)",
+  "description": "Private local Guam atlas and Barrigada Heights explorer",
   "engines": {
     "node": ">=22.0.0 <23.0.0"
   },
@@ -12,6 +12,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "node scripts/serve-local.mjs",
     "start:local": "node scripts/serve-local.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "verify:local": "node scripts/verify-p1-06.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests scripts",
     "test:unit": "vitest run",

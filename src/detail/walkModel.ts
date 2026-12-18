@@ -175,10 +175,15 @@ export class WalkModel {
 
   /** Nearest named road within a few metres, for the location label. */
   nearestRoad(maxDistance = 6): DetailRoad | null {
+    return this.nearestRoadAt(this.pose.e, this.pose.n, maxDistance);
+  }
+
+  /** Nearest named road to (e, n) within maxDistance metres. */
+  nearestRoadAt(e: number, n: number, maxDistance = 6): DetailRoad | null {
     let best: DetailRoad | null = null;
     let bestD = maxDistance;
     for (const road of this.roads) {
-      const d = distanceToPath(this.pose.e, this.pose.n, road.path) - road.width / 2;
+      const d = distanceToPath(e, n, road.path) - road.width / 2;
       if (d < bestD) {
         bestD = d;
         best = road;
