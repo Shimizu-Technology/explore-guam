@@ -55,7 +55,9 @@ test.describe('p1.03 street view without WebGL 2', () => {
     if (!testInfo.project.name.includes('mobile')) await expect(walk).toBeFocused();
     await activate(walk, testInfo);
     await waitReady(page);
-    await expect(card).toBeHidden();
+    // The map and its card stay underneath, inert, until Island.
+    await expect(card).toHaveJSProperty('inert', false);
+    await expect(page.locator('.atlas-panels')).toHaveJSProperty('inert', true);
     expect(blocked).toEqual([]);
   });
 

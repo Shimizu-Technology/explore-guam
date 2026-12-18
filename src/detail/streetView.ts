@@ -28,6 +28,7 @@ const MAX_DT = 0.25;
 const PAD_TAP_STEP_M = 2;
 const PAD_TAP_TURN_DEG = 15;
 const LIMIT_HOLD_MS = 1600;
+const JUNCTION_RADIUS_M = 12;
 
 /**
  * Names the WebGL 2 renderer. Software rasterisers (SwiftShader, llvmpipe) skip
@@ -140,7 +141,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   const syncHud = (moving: boolean) => {
     const pose = walk.getPose();
     const road = walk.nearestRoad();
-    const label = road ? road.label : 'Between streets';
+    const junction = dataset.manifest.junctions.find((j) => Math.hypot(j.e - pose.e, j.n - pose.n) < JUNCTION_RADIUS_M);
+    const label = junction ? junction.label : road ? road.label : 'Between streets';
     if (hud.location.textContent !== label) hud.location.textContent = label;
     const needle = hud.compass.querySelector<SVGGElement>('.street-compass-needle');
     needle?.setAttribute('transform', `rotate(${(-pose.heading).toFixed(1)} 20 20)`);

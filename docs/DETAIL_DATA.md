@@ -4,7 +4,7 @@ The street view loads two local files on demand when a visitor chooses **Walk N 
 
 | File | Bytes | Contents |
 | --- | ---: | --- |
-| `public/data/barrigada-detail.json` | 33,198 | Roads, building solids, junction checks, start pose, input checksums |
+| `public/data/barrigada-detail.json` | 33,220 | Roads, building solids, junction checks, start pose, input checksums |
 | `public/data/barrigada-ground.bin` | 547,604 | Ground heights, Uint16 little-endian centimetres above 73 m, rows south to north |
 | `dist/assets/streetView-*.js` | about 545,000 (139,000 gzip) | Three.js 0.187.0 and the street view, loaded with the data |
 

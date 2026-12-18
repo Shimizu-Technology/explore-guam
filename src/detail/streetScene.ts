@@ -341,15 +341,18 @@ export function buildStreetScene(dataset: DetailDataset): StreetScene {
   add(terrainGeometry(frame, ground, 2, {}), new MeshLambertMaterial({ vertexColors: true }), 'ground');
   add(skirtGeometry(frame, ground, 4), new MeshLambertMaterial({ color: '#8b7a5a', side: DoubleSide }), 'skirt');
 
-  const curb = new MeshLambertMaterial({ color: '#c9c3b4', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  // Kerbs draw first without writing depth, so every road surface covers every
+  // kerb where roads overlap at junctions and splits.
+  const curb = new MeshLambertMaterial({ color: '#c9c3b4', side: DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const asphalt = new MeshLambertMaterial({ color: '#4a4e52', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  add(roadsGeometry(frame, ground, manifest.roads, 1.0, 0.05), curb, 'road-edges');
-  add(roadsGeometry(frame, ground, manifest.roads, 0, 0.08), asphalt, 'roads');
+  add(roadsGeometry(frame, ground, manifest.roads, 1.0, 0.05), curb, 'road-edges').renderOrder = 1;
+  add(roadsGeometry(frame, ground, manifest.roads, 0, 0.1), asphalt, 'roads').renderOrder = 2;
 
-  add(buildingsGeometry(frame, dataset), new MeshLambertMaterial({ vertexColors: true }), 'buildings');
+  add(buildingsGeometry(frame, dataset), new MeshLambertMaterial({ vertexColors: true }), 'buildings').renderOrder = 3;
 
-  add(boundaryGeometry(frame, ground, 3.2),
-    new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.38, side: DoubleSide, depthWrite: false }),
+  // Below eye height, so the limit reads as a low fence that never hides the view.
+  add(boundaryGeometry(frame, ground, 1.1),
+    new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, side: DoubleSide, depthWrite: false }),
     'boundary');
 
   const sky = skyDome();

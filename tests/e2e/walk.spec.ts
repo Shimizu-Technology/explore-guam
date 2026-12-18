@@ -116,8 +116,10 @@ test.describe('p1.03 Barrigada Heights street view', () => {
       if (touch) await page.touchscreen.tap(before.x + before.width / 2, before.y + before.height / 2);
       else await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
     }
-    expect(await reset.boundingBox()).toEqual(before);
     const afterReset = await settled(page);
+    // Measured after the brief press scale on :active has ended.
+    await page.mouse.move(0, 400);
+    await expect.poll(() => reset.boundingBox()).toEqual(before);
     expect(afterReset.e).toBeCloseTo(START.e, 1);
     expect(afterReset.n).toBeCloseTo(START.n, 1);
     expect(afterReset.heading).toBeCloseTo(START.heading, 1);
@@ -164,10 +166,10 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     await expect.poll(async () => (await pose(page)).heading).toBeCloseTo(281.1, 0);
     if (isTouch(testInfo)) await page.locator('.pad-btn[data-move="run"]').tap();
     else await page.keyboard.down('ShiftLeft');
-    const nearJunction = await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.e < 264034);
+    const nearJunction = await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.e < 264029);
     expect(nearJunction.ground).toBeLessThan(126);
     const atJunction = await settled(page);
-    expect(atJunction.roadLabel).toMatch(/N Sabana Barrigada Drive|Route 16/);
+    expect(atJunction.roadLabel).toBe('N Sabana and Route 16');
     // The same recognisable junction for later comparison with flight.
     await capture(page, testInfo, 'junction-route16-ground');
 

@@ -124,7 +124,15 @@
   flex-shrink: 0;
 }
 
+/* Reset keeps its slot while loading so Sources and Island never shift (UI-07). */
 .street-controls .control-btn[hidden] {
+  display: inline-flex;
+  visibility: hidden;
+}
+
+.street-layer:not([data-state='ready']) .street-bottom,
+.street-layer:not([data-state='ready']) .street-compass,
+.street-layer:not([data-state='ready']) .street-limit {
   display: none;
 }
 
