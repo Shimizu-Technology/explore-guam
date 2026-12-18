@@ -163,6 +163,10 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
       for (let i = 0; i < m.count; i += 1) {
         const p = ordered[i]!;
         const verts = instanceVertices(m, i);
+        const reach = Math.max(...verts.map(v =>
+          Math.hypot(v.x - (p.e - frame.originE), v.z - (frame.originN - p.n))));
+        // Instance translations use float32 local coordinates.
+        expect(reach, `${m.name} ${i} extends beyond its placement radius`).toBeLessThanOrEqual(p.reach + 0.0001);
         // The flight controller stays inside the sample. Backdrop crowns
         // are checked separately against the sample boundary.
         if (p.inSample) {

@@ -1,12 +1,12 @@
 # Barrigada Heights street view data (`p1.03`)
 
-The street view loads two local files on demand when a visitor chooses **Walk N Sabana**:
+The street view loads two local files on demand when a visitor chooses **Walk N Sabana** or **Fly**.
 
 | File | Bytes | Contents |
 | --- | ---: | --- |
 | `public/data/barrigada-detail.json` | 33,220 | Roads, building solids, junction checks, start pose, input checksums |
 | `public/data/barrigada-ground.bin` | 547,604 | Ground heights, Uint16 little-endian centimetres above 73 m, rows south to north |
-| `dist/assets/streetView-*.js` | about 40,700 (16,000 gzip) | Street renderer, procedural streetscape and controls, loaded with the data |
+| `dist/assets/streetView-*.js` | 51,687 on disk (52,166 transferred in the integrated test) | Street renderer, procedural streetscape and controls, loaded with the data |
 
 All horizontal coordinates are EPSG:8693 (NAD83(MA11) / UTM zone 55N) metres. Heights are GUVD04 (Geoid12B) metres from the NOAA DEM. The scene uses a local frame with `x = easting − 264250`, `y = height`, `z = 1492250 − northing`, so north is `−z` and the vertical scale is true.
 
@@ -83,7 +83,7 @@ The script stops if the DEM is not EPSG:8693 LZW float32 PixelIsPoint, if a quer
 
 ## Streetscape (`p1.05`)
 
-The streetscape is generated in the browser from the same data. No art, textures or models are downloaded, and the data files are unchanged. Every placement uses a fixed seed, so each visit shows the same scene. Code: `src/detail/scenery/` (`architecture.ts`, `vegetation.ts`, `landscape.ts`) and `src/detail/streetScene.ts`.
+The streetscape is generated in the browser from the same data. No art, textures or models are downloaded, and the data files are unchanged. Every placement uses a fixed seed, so each visit shows the same scene. The implementation lives in `src/detail/scenery/` (`architecture.ts`, `vegetation.ts`, `landscape.ts`, `roads.ts`) and `src/detail/streetScene.ts`.
 
 ### Buildings
 
