@@ -29,21 +29,66 @@ async function waitModeSettled(page: Page, expectedMode: 'walk' | 'fly'): Promis
   await expect(street).toHaveAttribute('data-transition', '', { timeout: 5_000 });
 }
 
+async function checkLayout(page: Page): Promise<void> {
+  const layout = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth > window.innerWidth,
+    wrapped: Array.from(document.querySelectorAll('[role="tablist"], [data-scroll-row]'))
+      .some(row => new Set(Array.from(row.children, child => (child as HTMLElement).offsetTop)).size > 1),
+  }));
+  expect(layout).toEqual({ overflow: false, wrapped: false });
+}
+
 test.describe('p1.06 Integrated launch regressions', () => {
+  test('uses only the keyboard to orbit, reset and reach the starting street', async ({ page }) => {
+    const blocked = await enforceLocalOnly(page);
+    const errors = collectErrors(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    const map = page.getByTestId('island-3d-viewport');
+    await expect(map).toHaveAttribute('data-distance', /[1-9]/);
+    const camera = () => map.evaluate(el => [el.dataset.azimuth, el.dataset.polar, el.dataset.distance]);
+    const home = await camera();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+    await expect(map).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('+');
+    await expect.poll(async () => (await camera())[0]).not.toBe(home[0]);
+    await expect.poll(async () => Number((await camera())[2])).toBeLessThan(Number(home[2]));
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByTestId('reset-view-btn')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(camera).toEqual(home);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+    await expect(page.getByTestId('target-barrigada-heights')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('close-target-btn')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('walk-btn')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await waitReady(page);
+    await expect(page.getByTestId('street-location')).toHaveText('N Sabana Barrigada Drive');
+    expect(blocked).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
   test('both marker and persistent control open the area card with Walk and Fly in two taps total', async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     const blocked = await enforceLocalOnly(page);
     const errors = collectErrors(page);
     await page.goto('/');
     await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
+    await checkLayout(page);
 
     // Path 1: map marker -> area card -> Fly (2 taps total)
     await activate(page.getByTestId('target-barrigada-heights'), testInfo);
     await expect(page.getByTestId('walk-btn')).toBeVisible();
     await expect(page.getByTestId('fly-btn')).toBeVisible();
+    await checkLayout(page);
     await activate(page.getByTestId('fly-btn'), testInfo);
     await waitReady(page);
     await waitModeSettled(page, 'fly');
+    await checkLayout(page);
 
     // Return to Island
     await activate(page.getByTestId('street-island-btn'), testInfo);
@@ -56,6 +101,7 @@ test.describe('p1.06 Integrated launch regressions', () => {
     await activate(page.getByTestId('walk-btn'), testInfo);
     await waitReady(page);
     await waitModeSettled(page, 'walk');
+    await checkLayout(page);
 
     expect(blocked).toEqual([]);
     expect(errors).toEqual([]);
