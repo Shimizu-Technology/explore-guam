@@ -1,0 +1,531 @@
+{
+ "schemaVersion": 1,
+ "ticket": "p1.09",
+ "purpose": "Offline cross-check of the Lirio corridor against the 2020 survey. Anonymous: no footprint keys, positions or location labels.",
+ "inputs": {
+  "tiles": [
+   {
+    "name": "20200123_264000e_1492000n.copc.laz",
+    "url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid12b/9322/20200123_264000e_1492000n.copc.laz",
+    "bytes": 71428005,
+    "sha256": "5edc9954bac66936c9d535d346c47261ed11bd3a5300798d4040c8441ca966f8",
+    "nominalBounds": [
+     264000.0,
+     1491500.0,
+     264500.0,
+     1492000.0
+    ],
+    "crs": "EPSG:8693 + GUVD04",
+    "lasVersion": "1.4",
+    "pointFormat": 6,
+    "headerPoints": 10648315,
+    "returnsRead": 10648315,
+    "withheldExcluded": 2020466,
+    "noiseOrWaterExcluded": 292773,
+    "collected": [
+     "2020-01-23",
+     "2020-01-24"
+    ],
+    "headerMins": [
+     264000.433,
+     1491500.157
+    ],
+    "headerMaxs": [
+     264500.449,
+     1492000.179
+    ],
+    "returnExtremes": [
+     264000.431,
+     1491500.158,
+     264500.451,
+     1492000.178
+    ]
+   },
+   {
+    "name": "20200123_264000e_1492500n.copc.laz",
+    "url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid12b/9322/20200123_264000e_1492500n.copc.laz",
+    "bytes": 75196422,
+    "sha256": "a0d7c9e3bae748015a5fbae5c67953532426fb1e6fcbeb33563f7390e97ef104",
+    "nominalBounds": [
+     264000.0,
+     1492000.0,
+     264500.0,
+     1492500.0
+    ],
+    "crs": "EPSG:8693 + GUVD04",
+    "lasVersion": "1.4",
+    "pointFormat": 6,
+    "headerPoints": 11277835,
+    "returnsRead": 11277835,
+    "withheldExcluded": 2880342,
+    "noiseOrWaterExcluded": 151884,
+    "collected": [
+     "2020-01-24"
+    ],
+    "headerMins": [
+     264000.432,
+     1492000.16
+    ],
+    "headerMaxs": [
+     264500.447,
+     1492500.181
+    ],
+    "returnExtremes": [
+     264000.43,
+     1492000.16,
+     264500.45,
+     1492500.18
+    ]
+   }
+  ],
+  "dem": {
+   "name": "2020_260000e_1495000n_DEM.tif",
+   "url": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/NGS_Guam_topobathy_DEM_2020_9323/2020_260000e_1495000n_DEM.tif",
+   "bytes": 75020395,
+   "sha256": "105a7c0071bb245257431804c46b736318932d248df4c45dc90eda66cebd0679",
+   "inport": 64812,
+   "collected": "2020-01-20 to 2020-07-14",
+   "crs": "EPSG:8693 + GUVD04",
+   "rights": "Public domain (U.S. Government work)"
+  },
+  "pointCloud": {
+   "inport": 64811,
+   "rights": "Public domain (U.S. Government work)"
+  },
+  "roads8": {
+   "sha256": "973c7f8d7355583491771188b54d8b29fb3e2653c390aff841c2d88787a669d1",
+   "features": 21,
+   "matchesPin": true,
+   "vintage": "2026-01-01",
+   "source": "Census TIGERweb Transportation layer 8 (local roads)",
+   "rights": "Public domain",
+   "envelope": [
+    264000.0,
+    1491750.0,
+    264500.0,
+    1492500.0
+   ]
+  },
+  "structures": {
+   "sha256": "b3a4bf560b0289a30dd985ed0f0044e913588d775f1c3318e5b7f6b478bb249c",
+   "features": 180,
+   "matchesPin": true,
+   "source": "USA Structures feature service layer 0, geometry only",
+   "dataEdit": "2026-10-29",
+   "rights": "CC BY 4.0, Oak Ridge National Laboratory and FEMA Geospatial Response Office",
+   "envelope": [
+    264000.0,
+    1491750.0,
+    264500.0,
+    1492500.0
+   ]
+  }
+ },
+ "extent": {
+  "minE": 264000.0,
+  "minN": 1491750.0,
+  "maxE": 264500.0,
+  "maxN": 1492500.0,
+  "crs": "EPSG:8693",
+  "verticalDatum": "GUVD04"
+ },
+ "route": {
+  "name": "Lirio Avenue",
+  "from": "N Sabana Barrigada Drive",
+  "to": "S Sabana Barrigada Drive",
+  "length": 475.0,
+  "thirds": [
+   [
+    0.0,
+    158.3
+   ],
+   [
+    158.3,
+    316.7
+   ],
+   [
+    316.7,
+    475.0
+   ]
+  ],
+  "corridorHalfWidth": 30.0,
+  "corridorCaps": "flat"
+ },
+ "criteria": {
+  "interior": "inside the outline and at least 1 m from its edge",
+  "roofReturn": "last return, at least 2 m above the DEM, local plane RMS at most 0.1 m within 0.75 m (6 neighbours)",
+  "excluded": "withheld, noise and water classes; edge returns; partial returns (foliage); rough returns (foliage or clutter)",
+  "eligibleRoof": "inside both tiles; at least 0.5 of interior 1 m cells hold an eligible return; at least 75 eligible returns. An ineligible roof is under canopy when more than 0.35 of its elevated interior returns are partial or rough",
+  "newerOrMissing": "at least 0.5 of interior returns within 0.5 m of ground and low coverage",
+  "split": "whole 2 m cells of a global grid ranked by sha256('p1.09-split-v1:col:row'), taken until max(25, 0.2 of eligible) returns are withheld, before any fitting",
+  "fit": "sequential RANSAC planes (inlier 0.12 m, slope at most 60\u00b0, at most 6 facets) on training returns, 0.5 m facet label grid",
+  "pitched": "a facet at or above 5\u00b0 holding at least 0.2 of the fitted returns",
+  "pass": "median absolute vertical error at most 0.5 m on every tested roof and each pitched portion with at least 10 withheld returns, with at least two tested roofs in each third",
+  "alignment": "outline moved within \u00b13 m (step 0.25 m) to maximise planar roof returns inside, minus open-ground returns inside and planar roof returns in a 1.5 m band outside. The best common shift registers survey to outlines; above 1 m it is reported as misalignment. Pass: shift strictly inside the search range, median per-roof residual at most 1 m and at most 0.2 of roofs beyond 2 m",
+  "datum": "median ground-return offset from the DEM within 0.15 m",
+  "seam": "median ground step across the tile seam within 0.15 m and density ratio 0.5\u20132",
+  "canopy": "returns at least 2.5 m above ground, away from outlines (+0.5 m) or rough / partial over them; 1 m cells with 2+ returns; groups of 6 m\u00b2 or more"
+ },
+ "checks": {
+  "frame": {
+   "groundReturnsUsed": 65795,
+   "offset": [
+    0.44,
+    0.18,
+    0.432
+   ],
+   "spreadBefore": 0.033,
+   "spreadAfter": 0.019,
+   "verticalBefore": 0.414,
+   "pass": true
+  },
+  "tiles": {
+   "problems": [],
+   "pass": true
+  },
+  "datum": {
+   "groundReturns": 394767,
+   "medianOffset": 0.0,
+   "p95AbsOffset": 0.088,
+   "pass": true
+  },
+  "seam": {
+   "medianStep": 0.0,
+   "densityRatio": 1.09,
+   "returnsFromExpectedTile": true,
+   "pass": true
+  },
+  "alignment": {
+   "atSearchLimit": false,
+   "outlineShift": [
+    1.5,
+    0.0
+   ],
+   "outlineShiftMagnitude": 1.5,
+   "misaligned": true,
+   "registered": true,
+   "residualMedian": 0.9,
+   "residualP90": 2.32,
+   "roofsOverFlag": 4,
+   "roofs": 29,
+   "pass": true
+  },
+  "coverage": {
+   "emptyCells10m": 0,
+   "cells10m": 3750,
+   "corridorCellsWithoutReturns": 4
+  }
+ },
+ "outlines": {
+  "inExtent": 180,
+  "withInteriorRings": 1,
+  "intersectingCorridor": 33,
+  "byStatus": {
+   "estimate: roof hidden by canopy": 4,
+   "measured": 29
+  },
+  "byThird": [
+   {
+    "outlines": 10,
+    "measured": 10,
+    "estimates": 0
+   },
+   {
+    "outlines": 14,
+    "measured": 12,
+    "estimates": 2
+   },
+   {
+    "outlines": 9,
+    "measured": 7,
+    "estimates": 2
+   }
+  ]
+ },
+ "exclusions": {
+  "cellsWithoutEligibleReturn": 2596,
+  "edgeExcluded": 30521,
+  "eligibleReturns": 65834,
+  "heldOut": 13879,
+  "insideReturns": 192479,
+  "interiorCells": 8103,
+  "interiorReturns": 139089,
+  "openGroundReturns": 13866,
+  "partialReturnsExcluded": 20938,
+  "roughReturnsExcluded": 32635,
+  "training": 50336
+ },
+ "split": {
+  "version": "p1.09-split-v1",
+  "cell": 2.0,
+  "minimum": 25,
+  "fraction": 0.2,
+  "heldOut": 13879,
+  "roofs": 29
+ },
+ "evaluation": {
+  "holdoutDigest": "05e963abdb3491ff0d2a1a1e3affbc7e12041cfb6713a00d875fa4163771f0a5",
+  "limit": 0.5,
+  "roofs": [
+   {
+    "medianAbsError": 0.013,
+    "heldOut": 426,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 1
+   },
+   {
+    "medianAbsError": 0.015,
+    "heldOut": 106,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.015,
+    "heldOut": 129,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.015,
+    "heldOut": 438,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.015,
+    "heldOut": 482,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.016,
+    "heldOut": 923,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.017,
+    "heldOut": 374,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.018,
+    "heldOut": 337,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.018,
+    "heldOut": 399,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.019,
+    "heldOut": 867,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.022,
+    "heldOut": 1097,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.024,
+    "heldOut": 415,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.024,
+    "heldOut": 714,
+    "pitched": false,
+    "pitchedSectionError": 0.065,
+    "pitchedSectionHeldOut": 42
+   },
+   {
+    "medianAbsError": 0.024,
+    "heldOut": 1401,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.025,
+    "heldOut": 95,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.025,
+    "heldOut": 117,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.026,
+    "heldOut": 115,
+    "pitched": false,
+    "pitchedSectionError": 0.051,
+    "pitchedSectionHeldOut": 14
+   },
+   {
+    "medianAbsError": 0.028,
+    "heldOut": 161,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.028,
+    "heldOut": 962,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.03,
+    "heldOut": 1013,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.032,
+    "heldOut": 251,
+    "pitched": false,
+    "pitchedSectionError": 0.036,
+    "pitchedSectionHeldOut": 23
+   },
+   {
+    "medianAbsError": 0.037,
+    "heldOut": 598,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.038,
+    "heldOut": 118,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.039,
+    "heldOut": 71,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.043,
+    "heldOut": 789,
+    "pitched": false,
+    "pitchedSectionError": null,
+    "pitchedSectionHeldOut": 0
+   },
+   {
+    "medianAbsError": 0.048,
+    "heldOut": 55,
+    "pitched": true,
+    "pitchedSectionError": 0.068,
+    "pitchedSectionHeldOut": 19
+   },
+   {
+    "medianAbsError": 0.051,
+    "heldOut": 230,
+    "pitched": false,
+    "pitchedSectionError": 0.149,
+    "pitchedSectionHeldOut": 16
+   },
+   {
+    "medianAbsError": 0.074,
+    "heldOut": 1001,
+    "pitched": true,
+    "pitchedSectionError": 0.084,
+    "pitchedSectionHeldOut": 597
+   },
+   {
+    "medianAbsError": 0.086,
+    "heldOut": 195,
+    "pitched": false,
+    "pitchedSectionError": 0.118,
+    "pitchedSectionHeldOut": 56
+   }
+  ],
+  "byThird": [
+   {
+    "third": "north",
+    "tested": 10,
+    "passing": 10,
+    "pitchedTested": 0,
+    "worstMedianAbsError": 0.043
+   },
+   {
+    "third": "middle",
+    "tested": 12,
+    "passing": 12,
+    "pitchedTested": 1,
+    "worstMedianAbsError": 0.074
+   },
+   {
+    "third": "south",
+    "tested": 7,
+    "passing": 7,
+    "pitchedTested": 1,
+    "worstMedianAbsError": 0.086
+   }
+  ],
+  "pitchedTested": 2,
+  "pitchedSections": {
+   "roofs": 7,
+   "heldOut": 767,
+   "passing": 7
+  },
+  "pass": true,
+  "surveyChecksPass": true
+ },
+ "canopy": {
+  "groups": 46,
+  "coverByThird": [
+   0.269,
+   0.412,
+   0.405
+  ],
+  "gaps": {
+   "east": {
+    "count": 9,
+    "length": 113.0
+   },
+   "west": {
+    "count": 11,
+    "length": 174.0
+   }
+  },
+  "overRoadLength": 29.0
+ },
+ "flags": [
+  "point tiles sit +0.44 m E, +0.18 m N and +0.43 m up from the DEM; returns were moved into the DEM frame",
+  "mapped outlines are misaligned: roofs in the survey sit +1.50 m E, +0.00 m N of them; surfaces are registered to the outlines",
+  "4 measured roof(s) remain over 2 m from their outline after registration",
+  "4 outline(s) keep an estimated low-rise height"
+ ]
+}
