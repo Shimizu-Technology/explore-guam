@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
+import { assertCurrentBuild } from './check-build.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -59,7 +60,9 @@ const VIEWPORTS = [
 
 function gitHead() {
   try {
-    return execSync('git rev-parse --short=12 HEAD', { encoding: 'utf-8' }).trim();
+    const head = execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim();
+    const changed = execSync('git status --porcelain', { encoding: 'utf8' });
+    return changed ? head + '-dirty' : head;
   } catch {
     return 'unknown';
   }
@@ -376,6 +379,7 @@ async function run30sTraversalAndCaptures(browser, vp) {
         startedAt: performance.now(),
         lastAt: performance.now(),
         intervals: [],
+        movingMs: 0,
         lastPose: null,
         horizontalMeters: 0,
         verticalMeters: 0,
@@ -383,18 +387,23 @@ async function run30sTraversalAndCaptures(browser, vp) {
       const tick = (now) => {
         const rec = window.__p106Traversal;
         if (!rec.active) return;
-        rec.intervals.push(now - rec.lastAt);
+        const elapsed = now - rec.lastAt;
         rec.lastAt = now;
         const el = document.querySelector('[data-testid="street-view"]');
-        if (el) {
+        // Exclude idle frames, takeoff and the cut to the landing street.
+        if (el && !el.dataset.transition && el.dataset.moving === 'true') {
           const e = Number(el.dataset.e);
           const n = Number(el.dataset.n);
           const alt = Number(el.dataset.altitude);
-          if (rec.lastPose) {
+          if (rec.lastPose && rec.lastPose.mode === el.dataset.mode) {
+            rec.movingMs += elapsed;
+            rec.intervals.push(elapsed);
             rec.horizontalMeters += Math.hypot(e - rec.lastPose.e, n - rec.lastPose.n);
             rec.verticalMeters += Math.abs(alt - rec.lastPose.alt);
           }
-          rec.lastPose = { e, n, alt };
+          rec.lastPose = { e, n, alt, mode: el.dataset.mode };
+        } else {
+          rec.lastPose = null;
         }
         requestAnimationFrame(tick);
       };
@@ -417,49 +426,41 @@ async function run30sTraversalAndCaptures(browser, vp) {
       await page.keyboard.up(code);
     };
 
-    // Segment 1 (~11 s): Walk/Run uphill along N Sabana.
-    if (vp.hasTouch) {
-      await page.locator('.pad-btn[data-move="run"]').tap();
-      await touchHold('.pad-btn[data-move="forward"]', 11_000);
-    } else {
-      await page.keyboard.down('ShiftLeft');
-      await keyHold('KeyW', 11_000);
-      await page.keyboard.up('ShiftLeft');
-    }
+    // Retrace the approach at normal speed so both input modes stay inside
+    // the sample and keep moving instead of spending the last leg at a limit.
+    const forward = () => vp.hasTouch
+      ? touchHold('.pad-btn[data-move="forward"]', 9_000)
+      : keyHold('KeyW', 9_000);
+    const switchMode = async (mode) => {
+      await activateControl(page, `street-${mode}-btn`, vp.hasTouch);
+      await page.waitForFunction((target) => {
+        const state = document.querySelector('[data-testid="street-view"]')?.dataset;
+        return state?.mode === target && !state.transition;
+      }, mode);
+    };
 
-    // Segment 2 (~11 s): Switch to Fly, climb briefly, fly forward & turn back west.
-    await activateControl(page, 'street-fly-btn', vp.hasTouch);
-    await page.waitForTimeout(600);
-    if (vp.hasTouch) {
-      await touchHold('[data-testid="fly-climb-btn"]', 1_500);
-      await page.locator('.pad-btn[data-move="turn-around"]').tap();
-      await touchHold('.pad-btn[data-move="forward"]', 8_500);
-    } else {
-      await keyHold('PageUp', 1_500);
-      await page.locator('.pad-btn[data-move="turn-around"]').click();
-      await keyHold('KeyW', 8_500);
-    }
-
-    // Segment 3 (~9 s): Land back to Walk and walk forward along the street.
-    await activateControl(page, 'street-walk-btn', vp.hasTouch);
-    await page.waitForTimeout(700);
-    if (vp.hasTouch) {
-      await touchHold('.pad-btn[data-move="forward"]', 8_500);
-    } else {
-      await page.keyboard.down('ShiftLeft');
-      await keyHold('KeyW', 8_500);
-      await page.keyboard.up('ShiftLeft');
-    }
+    await forward();
+    await switchMode('fly');
+    if (vp.hasTouch) await touchHold('[data-testid="fly-climb-btn"]', 2_000);
+    else await keyHold('PageUp', 2_000);
+    await forward();
+    const turn = page.locator('.pad-btn[data-move="turn-around"]');
+    if (vp.hasTouch) await turn.tap();
+    else await turn.click();
+    await forward();
+    await switchMode('walk');
+    await forward();
 
     const traversal = await page.evaluate(() => {
       const rec = window.__p106Traversal;
       rec.active = false;
       const durationMs = Math.round(performance.now() - rec.startedAt);
-      const samples = rec.intervals.slice(1).sort((a, b) => a - b);
+      const samples = rec.intervals.sort((a, b) => a - b);
       const pick = (q) => Number((samples[Math.min(samples.length - 1, Math.floor(samples.length * q))] ?? 0).toFixed(1));
       const el = document.querySelector('[data-testid="street-view"]');
       return {
         durationMs,
+        movingMs: Math.round(rec.movingMs),
         frames: samples.length,
         horizontalMeters: Number(rec.horizontalMeters.toFixed(1)),
         verticalMeters: Number(rec.verticalMeters.toFixed(1)),
@@ -580,6 +581,15 @@ async function run30sTraversalAndCaptures(browser, vp) {
 }
 
 async function main() {
+  if (!VIEWPORTS.length || VIEWPORTS.length !== WIDTH_KEYS.size) {
+    throw new Error('Choose desktop, mobile or both with --widths desktop,mobile.');
+  }
+  if (CAPTURE && VIEWPORTS.length !== 2) throw new Error('Capture both widths together.');
+  assertCurrentBuild(process.cwd());
+  const commit = gitHead();
+  if (CAPTURE && (commit === 'unknown' || commit.endsWith('-dirty'))) {
+    throw new Error('Capture requires a clean, committed checkout.');
+  }
   const server = spawn(process.execPath, ['scripts/serve-local.mjs', '--port', String(PORT)], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -645,7 +655,7 @@ async function main() {
       }
 
       const summary = {
-        commit: gitHead(),
+        commit,
         recordedAt: new Date().toISOString(),
         machine: `${os.hostname()} (${os.platform()} ${os.arch()}, ${os.cpus()[0]?.model ?? 'CPU'})`,
         node: process.version,
@@ -674,7 +684,8 @@ async function main() {
         if (!r.coldDetailWalk.withinTarget) failures.push(`${key}: cold Walk detail ${r.coldDetailWalk.enterMsFromInput} ms > 8000 ms`);
         if (!r.coldDetailFly.withinTarget) failures.push(`${key}: cold Fly detail ${r.coldDetailFly.enterMsFromInput} ms > 8000 ms`);
         if (r.ux.padShiftedOnModeSwitch) failures.push(`${key}: movement pad shifted on Walk/Fly switch`);
-        if (r.traversal30s.durationMs < 30_000) failures.push(`${key}: traversal shorter than 30 s (${r.traversal30s.durationMs} ms)`);
+        if (REQUESTED_GPU && !r.traversal30s.accelerated) failures.push(`${key}: hardware acceleration unavailable`);
+        if (r.traversal30s.movingMs < 30_000) failures.push(`${key}: less than 30 s moving (${r.traversal30s.movingMs} ms)`);
         if (r.traversal30s.horizontalMeters < 100) failures.push(`${key}: traversal moved only ${r.traversal30s.horizontalMeters} m`);
         if (r.traversal30s.accelerated && !r.traversal30s.withinTarget) {
           failures.push(`${key}: accelerated traversal median ${r.traversal30s.medianFrameMs} ms > 33 ms`);

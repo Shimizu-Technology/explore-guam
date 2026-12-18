@@ -6,13 +6,13 @@ Open on the full 3D outline of Guam and Cocos Island using the 2020 NOAA terrain
 
 The viewer runs locally on `127.0.0.1` only. All terrain, road, building and shoreline assets are bundled locally with zero outbound runtime requests, tracking, accounts, keys or location access. External links inside **Sources** open only when you choose to activate them.
 
-The terrain uses EPSG:8693 horizontal coordinates and GUVD04 elevations in meters at true 1:1 vertical scale. This model is illustrative and unsuitable for navigation.
+The terrain uses EPSG:8693 horizontal coordinates and GUVD04 elevations in meters at true 1:1 vertical scale. The overview samples ground every 150 m, smoothing steep slopes and small coastal features. Its scale bar estimates horizontal distance at the screen center. This model is illustrative and unsuitable for navigation.
 
 ## Walking and flight in Barrigada Heights
 
 - **Walk N Sabana:** Eye-height walking on 1 m bare-earth NOAA ground along Census roads (N Sabana Barrigada Drive, Route 16 / Army Drive including its split section, Carinoso, Lirio Avenue) among illustrative low-rise buildings and tropical planting. Use `W`/`S` or `↑`/`↓` to walk, `←`/`→` or `Q`/`E` to turn, `A`/`D` to step sideways, `R`/`F` to look up and down, `Shift` to run, drag to look, or use the on-screen touch pad.
 - **Fly overhead:** Switch between **Walk** and **Fly** in one tap, or enter directly from the area card. Use `Space` or `Page Up` to climb, `C` or `Page Down` to descend, or the on-screen **Climb** / **Descend** buttons. Switching back to **Walk** lands on the nearest safe street inside the sample with your heading preserved and explains any repositioning with a one-tap **Return to start** fallback.
-- **Recovery:** **Reset** restores the starting walk pose on N Sabana. **Island**, `Escape` or browser Back returns to the full Guam overview. Reload always starts at the island.
+- **Recovery:** **Reset** restores the starting walk pose on N Sabana. **Island**, `Escape` or browser Back returns to the full Guam overview. Browser Forward reopens the original entry mode at its starting position. Reload always starts at the island.
 
 ## Prerequisites
 
@@ -26,6 +26,9 @@ npm ci
 
 # 2. Build the local production bundle into dist/
 npm run build
+
+# Install the QA browser once if needed. The viewer itself uses your browser.
+npx playwright install chromium
 
 # 3. Verify local environment, bundled offline assets, build, and Chromium
 npm run doctor
@@ -51,11 +54,10 @@ Loopback-only (127.0.0.1); PID <pid>. Stop with Ctrl+C or: kill <pid>
 # Fast local gate: TypeScript check, ESLint, Vitest unit tests, and production build
 npm run check
 
-# Install Playwright Chromium once before running browser checks
-npx playwright install chromium
-
 # Headless Playwright visitor checks (1280px desktop keyboard/pointer + 390px simulated touch)
 npm run test:e2e
+# To refresh the test screenshots and measurements in evidence/
+CAPTURE_EVIDENCE=1 npm run test:e2e
 
 # Focused integrated launch regressions (marker & persistent 2-tap entry, active
 # Reset/Island transition interruptions, pad stability, disabled Fly fade, screen-reader keys)

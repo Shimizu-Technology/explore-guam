@@ -12,13 +12,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import { assertCurrentBuild } from './check-build.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const REQUIRED_DATA = [
   'public/data/guam-map.json',
   'public/data/guam-terrain.json',
+  'public/data/guam-terrain.bin',
   'public/data/barrigada-detail.json',
   'public/data/barrigada-ground.bin',
 ];
@@ -56,19 +57,18 @@ for (const rel of REQUIRED_DATA) {
 }
 
 // 4. Production build
-const distIndex = path.join(ROOT, 'dist', 'index.html');
-const hasDist = fs.existsSync(distIndex);
-check(
-  'Production build (dist/)',
-  hasDist,
-  hasDist ? 'dist/index.html present' : 'not built yet',
-  'Run `npm run build`.',
-);
+try {
+  assertCurrentBuild(ROOT);
+  check('Production build (dist/)', true, 'current');
+} catch (error) {
+  check('Production build (dist/)', false, error.message, 'Run `npm run build`.');
+}
 
 // 5. Playwright Chromium executable
 let chromiumPath = '';
 let hasChromium = false;
 try {
+  const { chromium } = await import('@playwright/test');
   chromiumPath = chromium.executablePath();
   hasChromium = Boolean(chromiumPath) && fs.existsSync(chromiumPath);
 } catch {
@@ -78,7 +78,7 @@ check(
   'Playwright Chromium',
   hasChromium,
   hasChromium ? chromiumPath : 'not installed',
-  'Run `npx playwright install chromium`.',
+  hasNodeModules ? 'Run `npx playwright install chromium`.' : 'Run `npm ci` first.',
 );
 
 let failed = 0;

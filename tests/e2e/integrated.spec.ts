@@ -7,7 +7,6 @@ import {
   enterStreetView,
   holdUntil,
   isTouch,
-  pose,
   settled,
   Touch,
   waitReady,
@@ -102,7 +101,10 @@ test.describe('p1.06 Integrated launch regressions', () => {
     const beforeResize = await settled(page);
     const originalSize = page.viewportSize()!;
     await page.setViewportSize({ width: 844, height: 390 });
-    const afterResize = await pose(page);
+    const canvas = page.getByTestId('street-canvas');
+    await expect(canvas).toHaveJSProperty('width', 844);
+    await expect(canvas).toHaveJSProperty('height', 390);
+    const afterResize = await settled(page);
     expect(afterResize.e).toBeCloseTo(beforeResize.e, 1);
     expect(afterResize.n).toBeCloseTo(beforeResize.n, 1);
     expect(afterResize.heading).toBeCloseTo(beforeResize.heading, 1);
