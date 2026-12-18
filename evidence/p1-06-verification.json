@@ -1,6 +1,6 @@
 {
-  "commit": "d94a13ec2739521c383271c634ebecff50ccdd9e",
-  "recordedAt": "2026-12-18T08:20:46.108Z",
+  "commit": "13fbd4ba5054e4f3b0506ff7e00aeae40eeed11e",
+  "recordedAt": "2026-12-18T08:37:41.955Z",
   "machine": "leon-mbp-main (darwin arm64, Apple M1 Max)",
   "node": "v22.22.0",
   "browser": "Chromium 156.0.8078.4 (headless)",
@@ -19,10 +19,10 @@
       },
       "inputLabel": "1280x800 desktop keyboard/pointer (headless Chromium)",
       "overview": {
-        "coldOverviewMs": 1620,
+        "coldOverviewMs": 1604,
         "targetMs": 5000,
         "withinTarget": true,
-        "totalBytes": 859678,
+        "totalBytes": 859636,
         "totalKB": 839.5,
         "gpu": {
           "vendor": "Google Inc. (Apple)",
@@ -35,8 +35,9 @@
       "coldDetailWalk": {
         "entryMode": "walk",
         "entryPath": "target-barrigada-heights -> walk-btn (2 taps)",
-        "enterMsFromInput": 1074,
-        "inPageEnterMs": 1027,
+        "enterMsFromInput": 1090,
+        "fromSelectionMs": 1131,
+        "inPageEnterMs": 1034,
         "targetMs": 8000,
         "withinTarget": true,
         "detailDataBytes": 580824,
@@ -51,8 +52,9 @@
       "coldDetailFly": {
         "entryMode": "fly",
         "entryPath": "select-barrigada-btn -> fly-btn (2 taps)",
-        "enterMsFromInput": 1556,
-        "inPageEnterMs": 1014,
+        "enterMsFromInput": 1573,
+        "fromSelectionMs": 1614,
+        "inPageEnterMs": 1016,
         "targetMs": 8000,
         "withinTarget": true,
         "detailDataBytes": 580824,
@@ -101,7 +103,7 @@
         "padShiftedOnModeSwitch": false
       },
       "traversal30s": {
-        "durationMs": 39121,
+        "durationMs": 39048,
         "movingMs": 37932,
         "frames": 2276,
         "horizontalMeters": 395.7,
@@ -159,10 +161,10 @@
       },
       "inputLabel": "390x844 simulated touch (headless Chromium, not physical phone hardware)",
       "overview": {
-        "coldOverviewMs": 1580,
+        "coldOverviewMs": 1583,
         "targetMs": 5000,
         "withinTarget": true,
-        "totalBytes": 859678,
+        "totalBytes": 859636,
         "totalKB": 839.5,
         "gpu": {
           "vendor": "Google Inc. (Apple)",
@@ -175,8 +177,9 @@
       "coldDetailWalk": {
         "entryMode": "walk",
         "entryPath": "target-barrigada-heights -> walk-btn (2 taps)",
-        "enterMsFromInput": 1075,
-        "inPageEnterMs": 995,
+        "enterMsFromInput": 1043,
+        "fromSelectionMs": 1098,
+        "inPageEnterMs": 981,
         "targetMs": 8000,
         "withinTarget": true,
         "detailDataBytes": 580824,
@@ -191,8 +194,9 @@
       "coldDetailFly": {
         "entryMode": "fly",
         "entryPath": "select-barrigada-btn -> fly-btn (2 taps)",
-        "enterMsFromInput": 1608,
-        "inPageEnterMs": 1044,
+        "enterMsFromInput": 1558,
+        "fromSelectionMs": 1615,
+        "inPageEnterMs": 1002,
         "targetMs": 8000,
         "withinTarget": true,
         "detailDataBytes": 580824,
@@ -241,14 +245,14 @@
         "padShiftedOnModeSwitch": false
       },
       "traversal30s": {
-        "durationMs": 39284,
-        "movingMs": 37999,
-        "frames": 2271,
+        "durationMs": 39255,
+        "movingMs": 37998,
+        "frames": 2280,
         "horizontalMeters": 396.2,
         "verticalMeters": 38.9,
         "medianFrameMs": 16.7,
         "p90FrameMs": 16.7,
-        "p95FrameMs": 16.8,
+        "p95FrameMs": 16.7,
         "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
         "gpuMode": "hardware",
         "accelerated": true,
@@ -292,5 +296,7 @@
       "blockedOutbound": [],
       "consoleErrors": []
     }
-  }
+  },
+  "passed": true,
+  "failures": []
 }
