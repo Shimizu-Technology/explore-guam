@@ -163,10 +163,14 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
       for (let i = 0; i < m.count; i += 1) {
         const p = ordered[i]!;
         const verts = instanceVertices(m, i);
-        const index = m.geometry.getIndex();
-        const vertex = (k: number) => verts[index ? index.getX(k) : k]!;
-        for (let k = 0; k < (index?.count ?? verts.length); k += 3) {
-          clearance = Math.min(clearance, flightClearance(vertex(k), vertex(k + 1), vertex(k + 2)));
+        // The flight controller stays inside the sample. Backdrop crowns
+        // are checked separately against the sample boundary.
+        if (p.inSample) {
+          const index = m.geometry.getIndex();
+          const vertex = (k: number) => verts[index ? index.getX(k) : k]!;
+          for (let k = 0; k < (index?.count ?? verts.length); k += 3) {
+            clearance = Math.min(clearance, flightClearance(vertex(k), vertex(k + 1), vertex(k + 2)));
+          }
         }
         const top = Math.max(...verts.map((v) => v.y));
         const bottom = Math.min(...verts.map((v) => v.y));
@@ -184,7 +188,7 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
       }
     }
     expect(Number.isFinite(clearance)).toBe(true);
-    expect(clearance).toBeGreaterThan(0);
+    expect(clearance).toBeGreaterThanOrEqual(1);
     expect(Math.max(...plants.map((p) => p.top - p.ground))).toBeGreaterThan(8);
   });
 
@@ -200,6 +204,7 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
       const dx = Math.max(bounds.minE - p.e, 0, p.e - bounds.maxE);
       const dy = Math.max(bounds.minN - p.n, 0, p.n - bounds.maxN);
       expect(Math.max(dx, dy)).toBeGreaterThanOrEqual(backdrop.step + 2);
+      expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(p.reach + 1);
     }
     for (const p of plants) {
       for (const building of manifest.buildings) {

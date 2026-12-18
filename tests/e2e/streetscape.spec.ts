@@ -21,9 +21,16 @@ import {
 
 // Opt in to a local Metal run. CI and default captures use SwiftShader.
 const hardware = process.env.GUAM_METAL === '1';
-test.use({ launchOptions: { args: hardware
-  ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
-  : ['--enable-unsafe-swiftshader'] } });
+// Retain operation timings and errors without tracing a full WebGL screen
+// and DOM snapshot on every pose read along the kilometre-long route.
+test.use({
+  trace: { mode: 'retain-on-failure', screenshots: false, snapshots: false },
+  launchOptions: {
+    args: hardware
+      ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']
+      : ['--enable-unsafe-swiftshader'],
+  },
+});
 
 interface Road { id: string; label: string; path: [number, number][] }
 const manifest = JSON.parse(fs.readFileSync(path.resolve('public/data/barrigada-detail.json'), 'utf-8')) as {
@@ -52,7 +59,7 @@ async function face(page: Page, testInfo: TestInfo, target: readonly [number, nu
     if (Math.abs(delta) > 100) {
       const previous = p.heading;
       await activate(page.locator('.pad-btn[data-move="turn-around"]'), testInfo, false);
-      await expect.poll(async () => (p = await pose(page)).heading !== previous).toBe(true);
+      await expect.poll(async () => (p = await pose(page)).heading !== previous, { timeout: 10_000 }).toBe(true);
       continue;
     }
     // Dragging right turns left; keep each drag inside the canvas.
@@ -115,7 +122,9 @@ async function expectAtJunction(page: Page, id: string): Promise<Pose> {
 
 test.describe('p1.05 Barrigada Heights streetscape', () => {
   test('walks through every junction past buildings and trees without being blocked, and keeps rendering on resize', async ({ page }, testInfo) => {
-    test.setTimeout(570_000);
+    // Software graphics can take over 10 minutes on a shared Linux runner.
+    // Each leg still has its own progress and time checks.
+    test.setTimeout(18 * 60_000);
     const blocked = await enforceLocalOnly(page);
     const errors = collectErrors(page);
     await page.goto('/');

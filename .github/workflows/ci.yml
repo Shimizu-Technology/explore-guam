@@ -17,7 +17,7 @@ jobs:
     name: Typecheck, lint, unit & visitor checks
     runs-on: ubuntu-latest
     # Two serial software-rendered traversals now include both Route 16 carriageways.
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4

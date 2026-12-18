@@ -72,9 +72,20 @@ test.describe('p1.03 Barrigada Heights street view', () => {
 
     // Turn left, look up with keys (desktop) or by dragging (touch), then drag to look.
     const delta = (a: number, b: number) => ((a - b + 540) % 360) - 180;
-    const turned = await holdUntil(page, testInfo, { key: 'ArrowLeft', pad: 'turn-left' }, (p) => Math.abs(delta(p.heading, stopped.heading)) > 10);
-    // Left is anticlockwise. Under heavy machine load a poll can land late, so allow up to a half turn.
-    expect(delta(turned.heading, stopped.heading)).toBeLessThan(0);
+    // Sample the first 10 degrees inside the page. A slow software renderer
+    // can otherwise pass half a turn before the next Playwright round trip.
+    await street.evaluate((el, start) => {
+      const turn = new MutationObserver(() => {
+        const degrees = ((Number(el.getAttribute('data-heading')) - start + 540) % 360) - 180;
+        if (Math.abs(degrees) <= 10) return;
+        el.setAttribute('data-first-turn', String(degrees));
+        turn.disconnect();
+      });
+      turn.observe(el, { attributes: true, attributeFilter: ['data-heading'] });
+    }, stopped.heading);
+    await holdUntil(page, testInfo, { key: 'ArrowLeft', pad: 'turn-left' }, (p) => Math.abs(delta(p.heading, stopped.heading)) > 10);
+    expect(Number(await street.getAttribute('data-first-turn'))).toBeLessThan(-10);
+    const turned = await settled(page);
     const { x, y } = await centre(canvas);
     if (touch) {
       await touch.start(x, y);
