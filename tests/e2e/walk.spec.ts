@@ -169,17 +169,20 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     await expect.poll(async () => (await pose(page)).heading).toBeCloseTo(281.1, 0);
     // N Sabana bends slightly to the right downhill. Aim at the surveyed junction.
     const { x, y } = await centre(page.getByTestId('street-canvas'));
-    if (isTouch(testInfo)) {
-      const touch = await Touch.on(page);
-      await touch.start(x, y);
-      await touch.move(x - 21, y);
-      await touch.end();
-    } else {
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      await page.mouse.move(x - 21, y);
-      await page.mouse.up();
-    }
+    const drag = async (dx: number, dy: number) => {
+      if (isTouch(testInfo)) {
+        const touch = await Touch.on(page);
+        await touch.start(x, y);
+        await touch.move(x + dx, y + dy);
+        await touch.end();
+      } else {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + dx, y + dy);
+        await page.mouse.up();
+      }
+    };
+    await drag(-21, 0);
     await expect.poll(async () => (await pose(page)).heading).toBeCloseTo(285.7, 0);
     const nearJunction = await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.e < 264029);
     expect(nearJunction.ground).toBeLessThan(126);
@@ -188,8 +191,12 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     // Either road can be nearest at the shared vertex. Measure the actual approach.
     expect(Math.hypot(atJunction.e - 264018.4, atJunction.n - 1492208.1)).toBeLessThan(12);
     expect(['road-10', 'road-03']).toContain(atJunction.road);
-    // The same recognisable junction for later comparison with flight.
+    // Include the right turn even within the narrower portrait field of view.
+    await drag(-69, -29);
+    await expect.poll(async () => (await pose(page)).heading).toBeCloseTo(300.9, 0);
     await capture(page, testInfo, 'junction-route16-ground');
+    await drag(69, 29);
+    await expect.poll(async () => (await pose(page)).heading).toBeCloseTo(285.7, 0);
 
     // Through the junction to the west edge: the limit shows and outward motion stops.
     if (isTouch(testInfo)) await page.locator('.pad-btn[data-move="run"]').tap();
