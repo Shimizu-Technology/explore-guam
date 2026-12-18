@@ -386,11 +386,23 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     await dragLook(page, testInfo, -21, 0);
     await holdUntil(page, testInfo, { key: 'KeyW', pad: 'forward' }, (p) => p.e < 264054, 20_000);
     await holdAltitude(page, testInfo, 'ascend', (p) => p.agl >= 34, 12_000);
-    await dragLook(page, testInfo, -69, -75);
+    // Look down far enough to see the turn, including on the narrow portrait screen.
+    await dragLook(page, testInfo, -69, -170);
     await expect.poll(async () => (await flightPose(page)).heading).toBeCloseTo(301, 0);
     const aerial = await flightPose(page);
     expect(aerial.agl).toBeGreaterThan(32);
-    expect(Math.hypot(aerial.e - 264018.4, aerial.n - 1492208.1)).toBeLessThan(48);
+    const junction = readManifestJson().junctions.find((j) => j.id === 'route-16')!;
+    const east = junction.e - aerial.e;
+    const north = junction.n - aerial.n;
+    const distance = Math.hypot(east, north);
+    expect(distance).toBeLessThan(48);
+    // Proximity alone allowed a capture looking past the junction. Require it
+    // inside the central 18 degrees of the camera (portrait half-width is 18.5°).
+    const rad = Math.PI / 180;
+    const drop = aerial.eye - junction.ground;
+    const ahead = east * Math.sin(aerial.heading * rad) + north * Math.cos(aerial.heading * rad);
+    const depth = ahead * Math.cos(aerial.pitch * rad) - drop * Math.sin(aerial.pitch * rad);
+    expect(depth / Math.hypot(distance, drop)).toBeGreaterThan(Math.cos(18 * rad));
     await captureP104(page, testInfo, 'junction-route16-aerial');
 
     expect(blocked).toEqual([]);
