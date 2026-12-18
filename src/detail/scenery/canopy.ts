@@ -379,12 +379,17 @@ export function buildMeasuredCanopyMeshes(
         if (placed.some(([pe, pn]) => Math.hypot(e - pe, n - pn) < trunkSpacing)) continue;
         placed.push([e, n]);
         const g = groundAt(e, n);
+        const iSW = cr * cw + cc;
+        const iSE = cr * cw + (cc + 1);
+        const iNE = (cr + 1) * cw + (cc + 1);
+        const iNW = (cr + 1) * cw + cc;
+        const cellTopCap = Math.min(topY[iSW]!, topY[iSE]!, topY[iNE]!, topY[iNW]!) - 0.2;
         const radius = Math.min(0.32, 0.14 + h * 0.014);
         trunks.push({
           e,
           n,
           ground: g,
-          top: g + Math.max(crownBaseOffset(h) + 0.4, h * 0.68),
+          top: Math.max(g + 0.55, Math.min(cellTopCap, g + Math.max(crownBaseOffset(h) + 0.35, h * 0.62))),
           radius,
           yaw: hash(cc * 41 + cr * 97) * Math.PI * 2,
         });
@@ -400,9 +405,30 @@ export function buildMeasuredCanopyMeshes(
   let trunkMesh: InstancedMesh | null = null;
 
   if (pos.length > 0) {
+    // Weld shared vertices so vertex normals smooth organically across adjacent foliage faces.
+    const vertMap = new Map<string, number>();
+    const wPos: number[] = [];
+    const wCol: number[] = [];
+    const wIdx: number[] = [];
+    const vCount = pos.length / 3;
+    for (let i = 0; i < vCount; i += 1) {
+      const x = pos[i * 3]!;
+      const y = pos[i * 3 + 1]!;
+      const z = pos[i * 3 + 2]!;
+      const key = `${Math.round(x * 100)},${Math.round(y * 100)},${Math.round(z * 100)}`;
+      let vi = vertMap.get(key);
+      if (vi === undefined) {
+        vi = wPos.length / 3;
+        vertMap.set(key, vi);
+        wPos.push(x, y, z);
+        wCol.push(col[i * 3]!, col[i * 3 + 1]!, col[i * 3 + 2]!);
+      }
+      wIdx.push(vi);
+    }
     const geom = new BufferGeometry();
-    geom.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-    geom.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
+    geom.setAttribute('position', new BufferAttribute(new Float32Array(wPos), 3));
+    geom.setAttribute('color', new BufferAttribute(new Float32Array(wCol), 3));
+    geom.setIndex(wIdx);
     geom.computeVertexNormals();
     geom.computeBoundingSphere();
     const mat = new MeshLambertMaterial({ vertexColors: true });

@@ -400,21 +400,26 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
 
     // Check every rendered canopy vertex and triangle against occupied cells, roads, buildings, junctions and FlightModel.
     const pos = canopyMesh.geometry.getAttribute('position');
-    expect(pos.count).toBeGreaterThan(0);
+    const idx = canopyMesh.geometry.getIndex();
+    const triVertCount = idx ? idx.count : pos.count;
+    expect(triVertCount).toBeGreaterThan(0);
     const flight = new FlightModel(data);
     let minFlightGap = Infinity;
     let minRoadGap = Infinity;
     const touchedCells = new Set<number>();
 
-    for (let k = 0; k < pos.count; k += 3) {
+    for (let k = 0; k < triVertCount; k += 3) {
       let maxY = -Infinity;
       let sumE = 0;
       let sumN = 0;
+      const triEN: [number, number][] = [];
       for (let v = 0; v < 3; v += 1) {
-        const vx = pos.getX(k + v);
-        const vy = pos.getY(k + v);
-        const vz = pos.getZ(k + v);
+        const vi = idx ? idx.getX(k + v) : k + v;
+        const vx = pos.getX(vi);
+        const vy = pos.getY(vi);
+        const vz = pos.getZ(vi);
         const [e, n] = toEN(vx, vz);
+        triEN.push([e, n]);
         sumE += e;
         sumN += n;
         if (vy > maxY) maxY = vy;
@@ -451,8 +456,7 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
       expect(nearOccupied, `triangle rendered in empty/gap cell (${col}, ${row})`).toBe(true);
 
       // Every triangle stays >= 1 m below FlightModel.minAltitudeAt across its 3 corners and centroid.
-      for (let v = 0; v < 3; v += 1) {
-        const [e, n] = toEN(pos.getX(k + v), pos.getZ(k + v));
+      for (const [e, n] of triEN) {
         const floor = flight.minAltitudeAt(e, n).minAlt;
         minFlightGap = Math.min(minFlightGap, floor - maxY);
       }
@@ -468,7 +472,9 @@ describe.each(['full', 'lite'] as const)('vegetation (%s)', (quality) => {
 it('simplifies measured canopy geometry in lite mode while matching full extents and cell coverage', () => {
   const fullCanopy = (scenes.full.scene.getObjectByName('measured-canopy') as Mesh).geometry;
   const liteCanopy = (scenes.lite.scene.getObjectByName('measured-canopy') as Mesh).geometry;
-  expect(liteCanopy.getAttribute('position').count).toBeLessThan(fullCanopy.getAttribute('position').count * 0.75);
+  const fullTris = fullCanopy.getIndex()!.count / 3;
+  const liteTris = liteCanopy.getIndex()!.count / 3;
+  expect(liteTris).toBeLessThan(fullTris * 0.75);
   fullCanopy.computeBoundingBox();
   liteCanopy.computeBoundingBox();
   const fb = fullCanopy.boundingBox!;
