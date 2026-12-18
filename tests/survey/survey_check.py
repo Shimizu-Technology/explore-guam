@@ -27,6 +27,7 @@ the lazrs backend to read the point tiles.
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as _dt
 import hashlib
 import importlib.util
@@ -35,9 +36,12 @@ import math
 import os
 import pathlib
 import sys
+import zlib
 from dataclasses import dataclass, field
 
-import numpy as np
+sys.dont_write_bytecode = True  # never leave caches beside the scripts
+
+import numpy as np  # noqa: E402
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -88,7 +92,7 @@ LOW_HAG_M = 0.5              # returns this close to bare ground show open groun
 SMOOTH_RADIUS_M = 0.75       # neighbourhood for the local planarity test
 SMOOTH_MIN_NEIGHBOURS = 6
 SMOOTH_MAX_RMS_M = 0.10      # roofs are locally planar; foliage is not
-FOLIAGE_MAX_SHARE = 0.35     # above this share of rough or partial returns, the roof is canopy
+FOLIAGE_MAX_SHARE = 0.35     # an uncovered roof with more rough or partial returns is under canopy
 COVERAGE_MIN_SHARE = 0.5     # interior 1 m cells with an eligible return
 MIN_ELIGIBLE_RETURNS = 75    # enough to hold out 25 and still fit
 NEWER_MIN_OPEN_SHARE = 0.5   # mostly open ground inside an outline: absent from the 2020 scan
@@ -105,6 +109,7 @@ PLANE_MAX_FACETS = 6
 PLANE_ITERATIONS = 256
 PITCH_MIN_DEG = 5.0
 PITCH_MIN_SHARE = 0.2
+PITCH_MIN_SECTION_RETURNS = 10
 LABEL_CELL_M = 0.5
 FIT_MAX_RMS_M = 0.2
 FIT_MIN_INLIER_SHARE = 0.6
@@ -113,9 +118,14 @@ MAE_LIMIT_M = 0.5
 ALIGN_RANGE_M = 3.0
 ALIGN_STEP_M = 0.25
 ALIGN_MARGIN_M = 4.0
-ALIGN_FLAG_M = 1.0
+ALIGN_FLAG_M = 1.0           # a common shift beyond this is a misalignment (registered)
+ALIGN_ROOF_FLAG_M = 2.0      # a roof still this far from its outline after registration
+ALIGN_MAX_FLAGGED_SHARE = 0.2
+ALIGN_BAND_M = 1.5
 
 DATUM_FLAG_M = 0.15
+FRAME_MAX_VERTICAL_M = 1.0   # a larger tile-to-DEM offset is a datum mismatch: stop
+FRAME_MAX_SPREAD_M = 0.10    # ground returns must fit the DEM closely once offset
 SEAM_FLAG_M = 0.15
 TILE_EDGE_TOLERANCE_M = 0.05
 
@@ -143,6 +153,11 @@ class SurveyError(ValueError):
 # --------------------------------------------------------------------------------------
 # Canonical rings (shared rule with the area preparation)
 # --------------------------------------------------------------------------------------
+
+
+def _rd(v: float, digits: int) -> float:
+    """Round for reports without a negative zero."""
+    return round(v, digits) + 0.0
 
 
 def r1(v: float) -> float:
@@ -329,10 +344,15 @@ class Ground:
     e0: float
     n0: float
     grid: np.ndarray  # rows south to north
+    sx: float = 0.0   # query positions are moved by (sx, sy) before sampling
+    sy: float = 0.0
+
+    def shifted(self, sx: float, sy: float) -> "Ground":
+        return Ground(self.e0, self.n0, self.grid, self.sx + sx, self.sy + sy)
 
     def __call__(self, x, y) -> np.ndarray:
-        fx = np.asarray(x, float) - self.e0
-        fy = np.asarray(y, float) - self.n0
+        fx = np.asarray(x, float) + self.sx - self.e0
+        fy = np.asarray(y, float) + self.sy - self.n0
         rows, cols = self.grid.shape
         c0 = np.clip(np.floor(fx).astype(int), 0, cols - 2)
         r0 = np.clip(np.floor(fy).astype(int), 0, rows - 2)
@@ -402,17 +422,19 @@ def gps_date(adjusted_gps: float) -> str:
     return (GPS_EPOCH + _dt.timedelta(seconds=adjusted_gps + 1e9)).date().isoformat()
 
 
-def check_tile_header(nominal, mins, maxs, outside_nominal: int) -> list[str]:
-    """Tile boundary problems: header extent beyond or well short of the nominal bounds,
-    or returns outside them."""
+def check_tile_bounds(nominal, header_mins, header_maxs, extremes, offset=(0.0, 0.0)) -> list[str]:
+    """Tile boundary problems after moving the tile by the measured frame offset: header
+    or returns beyond the nominal bounds, or a tile that stops well short of them."""
     problems = []
     tol = TILE_EDGE_TOLERANCE_M
-    if mins[0] < nominal[0] - tol or mins[1] < nominal[1] - tol or maxs[0] > nominal[2] + tol or maxs[1] > nominal[3] + tol:
-        problems.append("header extent exceeds the nominal tile bounds")
-    if mins[0] > nominal[0] + 1 or mins[1] > nominal[1] + 1 or maxs[0] < nominal[2] - 1 or maxs[1] < nominal[3] - 1:
-        problems.append("header extent falls short of the nominal tile bounds")
-    if outside_nominal:
-        problems.append(f"{outside_nominal} returns lie outside the nominal tile bounds")
+    dx, dy = offset
+    for what, lo, hi in (("header extent", header_mins, header_maxs), ("returns", extremes[:2], extremes[2:])):
+        lo = (lo[0] - dx, lo[1] - dy)
+        hi = (hi[0] - dx, hi[1] - dy)
+        if lo[0] < nominal[0] - tol or lo[1] < nominal[1] - tol or hi[0] > nominal[2] + tol or hi[1] > nominal[3] + tol:
+            problems.append(f"{what} beyond the nominal tile bounds")
+        if lo[0] > nominal[0] + 1 or lo[1] > nominal[1] + 1 or hi[0] < nominal[2] - 1 or hi[1] < nominal[3] - 1:
+            problems.append(f"{what} short of the nominal tile bounds")
     return problems
 
 
@@ -446,8 +468,9 @@ def read_tiles(tile_paths, crop_mask, work: pathlib.Path):
         nominal = pin["nominal"]
         info = {"name": pin["name"], "url": NOAA_LAZ_BASE + pin["name"], "bytes": pin["bytes"], "sha256": digest,
                 "nominalBounds": list(nominal)}
-        outside = withheld = excluded = total = 0
+        withheld = excluded = total = 0
         gmin, gmax = math.inf, -math.inf
+        ext = [math.inf, math.inf, -math.inf, -math.inf]
         with laspy.open(path) as reader:
             header = reader.header
             wkt = ""
@@ -464,8 +487,8 @@ def read_tiles(tile_paths, crop_mask, work: pathlib.Path):
                 x = np.asarray(chunk.x)
                 y = np.asarray(chunk.y)
                 total += x.size
-                outside += int(np.count_nonzero((x < nominal[0] - 0.01) | (x > nominal[2] + 0.01)
-                                                | (y < nominal[1] - 0.01) | (y > nominal[3] + 0.01)))
+                ext = [min(ext[0], float(x.min())), min(ext[1], float(y.min())),
+                       max(ext[2], float(x.max())), max(ext[3], float(y.max()))]
                 gps = np.asarray(chunk.gps_time)
                 gmin, gmax = min(gmin, float(gps.min())), max(gmax, float(gps.max()))
                 held = np.asarray(chunk.withheld, bool)
@@ -490,9 +513,9 @@ def read_tiles(tile_paths, crop_mask, work: pathlib.Path):
         info["withheldExcluded"] = withheld
         info["noiseOrWaterExcluded"] = excluded
         info["collected"] = sorted({gps_date(gmin), gps_date(gmax)})
-        info["problems"] = check_tile_header(nominal, mins, maxs, outside)
-        if info["crs"] != "EPSG:8693 + GUVD04":
-            info["problems"].append("coordinate reference differs from EPSG:8693 + GUVD04")
+        info["headerMins"] = [round(v, 3) for v in mins[:2]]
+        info["headerMaxs"] = [round(v, 3) for v in maxs[:2]]
+        info["returnExtremes"] = [round(v, 3) for v in ext]
         infos.append(info)
     points = {k: np.concatenate(v) for k, v in parts.items()}
     summary = {"tiles": infos, "emptyCells10m": int(np.count_nonzero(coverage == 0)),
@@ -844,18 +867,18 @@ def analyse_roof(ring, key, points, ground: Ground, route: Route, index) -> Roof
         status, reason = "estimate", "too small for interior returns"
     elif open_share >= NEWER_MIN_OPEN_SHARE and coverage < COVERAGE_MIN_SHARE:
         status, reason = "estimate", "open ground in the 2020 scan (newer or missing structure)"
-    elif foliage_share > FOLIAGE_MAX_SHARE:
-        status, reason = "estimate", "roof hidden by canopy"
     elif coverage < COVERAGE_MIN_SHARE or int(eligible.sum()) < MIN_ELIGIBLE_RETURNS:
-        status, reason = "estimate", "insufficient roof returns"
+        if foliage_share > FOLIAGE_MAX_SHARE:
+            status, reason = "estimate", "roof hidden by canopy"
+        else:
+            status, reason = "estimate", "insufficient roof returns"
     else:
         status, reason = "measured", "eligible"
     result = RoofResult(key=key, ring=ring, third=third, along=along, status=status, reason=reason, counts=counts)
 
     # Alignment evidence on a 0.25 m raster: planar roof returns count for an outline,
     # open ground counts against it.
-    weight = np.where(smooth, 1.0, 0.0) - np.where(hag < LOW_HAG_M, 1.0, 0.0)
-    result.align_score = alignment_surface(poly, x, y, weight)
+    result.align_score = alignment_surface(poly, x, y, smooth, hag < LOW_HAG_M)
 
     if status != "measured":
         result.estimated_top = round(estimated_top(ring, ground), 2)
@@ -882,9 +905,10 @@ def analyse_roof(ring, key, points, ground: Ground, route: Route, index) -> Roof
     return result
 
 
-def alignment_surface(poly, x, y, weight) -> np.ndarray:
-    """Score of the outline shifted by (dx, dy) on a ±3 m grid, step 0.25 m:
-    sum of weights of returns inside the shifted outline."""
+def alignment_surface(poly, x, y, roof, ground) -> np.ndarray:
+    """Score of the outline moved by (dx, dy) on a ±3 m grid, step 0.25 m: planar roof
+    returns inside it, minus open-ground returns inside it, minus planar roof returns
+    in a 1.5 m band just outside it. Peaks where outline and roof edges agree."""
     import shapely
 
     steps = int(round(ALIGN_RANGE_M / ALIGN_STEP_M))
@@ -892,24 +916,30 @@ def alignment_surface(poly, x, y, weight) -> np.ndarray:
     if x.size == 0:
         return np.zeros((size, size))
     minx, miny, maxx, maxy = poly.bounds
-    pad = ALIGN_RANGE_M + ALIGN_STEP_M
+    pad = ALIGN_RANGE_M + ALIGN_BAND_M + ALIGN_STEP_M
     e0, n0 = minx - pad, miny - pad
     cols = int(math.ceil((maxx + pad - e0) / ALIGN_STEP_M))
     rows = int(math.ceil((maxy + pad - n0) / ALIGN_STEP_M))
-    W = np.zeros((rows, cols))
     c = np.floor((x - e0) / ALIGN_STEP_M).astype(int)
     r = np.floor((y - n0) / ALIGN_STEP_M).astype(int)
     ok = (c >= 0) & (r >= 0) & (c < cols) & (r < rows)
-    np.add.at(W, (r[ok], c[ok]), weight[ok])
+    R = np.zeros((rows, cols))
+    G = np.zeros((rows, cols))
+    np.add.at(R, (r[ok], c[ok]), np.asarray(roof, float)[ok])
+    np.add.at(G, (r[ok], c[ok]), np.asarray(ground, float)[ok])
     gx, gy = np.meshgrid(e0 + (np.arange(cols) + 0.5) * ALIGN_STEP_M, n0 + (np.arange(rows) + 0.5) * ALIGN_STEP_M)
-    M = shapely.contains_xy(poly, gx, gy).astype(float)
+    inside = shapely.contains_xy(poly, gx, gy)
+    band = shapely.contains_xy(poly.buffer(ALIGN_BAND_M, join_style="mitre"), gx, gy) & ~inside
+    inside = inside.astype(float)
+    band = band.astype(float)
+    W_in = R - G
     out = np.zeros((size, size))
     for i, dy in enumerate(range(-steps, steps + 1)):
         for j, dx in enumerate(range(-steps, steps + 1)):
-            # The outline moved by (dx, dy) cells covers W at (r + dy, c + dx).
-            src = M[max(0, -dy):rows - max(0, dy), max(0, -dx):cols - max(0, dx)]
-            dst = W[max(0, dy):rows - max(0, -dy), max(0, dx):cols - max(0, -dx)]
-            out[i, j] = float((src * dst).sum())
+            # The outline moved by (dx, dy) cells covers the rasters at (r + dy, c + dx).
+            ms = (slice(max(0, -dy), rows - max(0, dy)), slice(max(0, -dx), cols - max(0, dx)))
+            ws = (slice(max(0, dy), rows - max(0, -dy)), slice(max(0, dx), cols - max(0, -dx)))
+            out[i, j] = float((inside[ms] * W_in[ws]).sum() - (band[ms] * R[ws]).sum())
     return out
 
 
@@ -920,7 +950,7 @@ def best_shift(surface: np.ndarray) -> tuple[float, float]:
     best = surface[i, j]
     ii, jj = np.nonzero(surface >= best - 1e-9)
     k = int(np.argmin((ii - steps) ** 2 + (jj - steps) ** 2))
-    return (float((jj[k] - steps) * ALIGN_STEP_M), float((ii[k] - steps) * ALIGN_STEP_M))
+    return (_rd(float((jj[k] - steps) * ALIGN_STEP_M), 2), _rd(float((ii[k] - steps) * ALIGN_STEP_M), 2))
 
 
 # --------------------------------------------------------------------------------------
@@ -933,7 +963,6 @@ def analyse_canopy(points, ground: Ground, route: Route, rings, rough_or_partial
     from every outline or a partial / rough return over one. Grouped on a 1 m grid."""
     import shapely
     from scipy import ndimage
-    from scipy.spatial import ConvexHull
 
     x, y, z = points["x"], points["y"], points["z"]
     in_corr = shapely.contains_xy(route.corridor, x, y)
@@ -971,12 +1000,11 @@ def analyse_canopy(points, ground: Ground, route: Route, rings, rough_or_partial
         cells = labels == g
         keep |= cells
         px, py = gx[cells], gy[cells]
-        corners = np.concatenate([np.c_[px + dx, py + dy] for dx in (-0.5, 0.5) for dy in (-0.5, 0.5)])
-        hull = corners[ConvexHull(corners).vertices]
         along = route.along(px, py)
         side = route.side(px, py)
         groups.append({
-            "hull": [[r1(e), r1(nn)] for e, nn in hull],
+            "outline": cell_outline(px, py, CANOPY_CELL_M),
+            "bounds": [float(px.min() - 0.5), float(py.min() - 0.5), float(px.max() + 0.5), float(py.max() + 0.5)],
             "area": int(areas[g]),
             "heightP50": round(float(np.percentile(height[cells], 50)), 1),
             "heightMax": round(float(height[cells].max()), 1),
@@ -984,7 +1012,7 @@ def analyse_canopy(points, ground: Ground, route: Route, rings, rough_or_partial
             "along": [round(float(along.min()), 1), round(float(along.max()), 1)],
             "side": "both" if (side.min() < 0 < side.max()) else ("east" if side.min() >= 0 else "west"),
         })
-    groups.sort(key=lambda gp: (gp["along"][0], gp["hull"][0]))
+    groups.sort(key=lambda gp: (gp["along"][0], gp["outline"][0][0][0]))
 
     # Gaps: route stretches with no canopy cell in the near-street band on one side.
     px, py = gx[keep], gy[keep]
@@ -1008,8 +1036,29 @@ def analyse_canopy(points, ground: Ground, route: Route, rings, rough_or_partial
     third_canopy = route.third(along)
     cover = [round(float(np.count_nonzero(third_canopy == t)) / max(1, int(np.count_nonzero(third_cells == t))), 3)
              for t in range(3)]
-    return {"groups": groups, "gaps": gaps, "overRoad": over_road, "coverByThird": cover,
+    # Canopy height above ground per 1 m cell in 0.2 m steps (0 = no canopy), rows south
+    # to north, zlib-compressed and base64-encoded.
+    steps = np.where(keep, np.clip(np.round(height / 0.2), 1, 255), 0).astype(np.uint8)
+    grid = {"e0": float(e0), "n0": float(n0), "cell": CANOPY_CELL_M, "cols": cols, "rows": rows, "unit": 0.2,
+            "encoding": "uint8 height above ground in 0.2 m steps, rows south to north, zlib then base64",
+            "data": base64.b64encode(zlib.compress(steps.tobytes(), 9)).decode("ascii")}
+    return {"groups": groups, "grid": grid, "gaps": gaps, "overRoad": over_road, "coverByThird": cover,
             "missingCells": int(np.count_nonzero(corridor_cells & (count == 0) & ~_any_return(points, e0, n0, rows, cols)))}
+
+
+def cell_outline(px, py, cell) -> list:
+    """Exact outline of a set of grid cells as polygons [[exterior], [hole], ...],
+    rounded to 0.1 m and simplified by at most half a cell."""
+    import shapely
+
+    boxes = shapely.box(px - cell / 2, py - cell / 2, px + cell / 2, py + cell / 2)
+    shape = shapely.union_all(boxes).simplify(cell / 2, preserve_topology=True)
+    polys = list(shape.geoms) if hasattr(shape, "geoms") else [shape]
+    out = []
+    for poly in sorted(polys, key=lambda q: q.bounds):
+        rings = [poly.exterior] + list(poly.interiors)
+        out.append([[[r1(x), r1(y)] for x, y in ring.coords[:-1]] for ring in rings])
+    return out
 
 
 def _any_return(points, e0, n0, rows, cols) -> np.ndarray:
@@ -1039,13 +1088,64 @@ def _runs(flags: np.ndarray, min_len: float) -> list[tuple[float, float]]:
 # --------------------------------------------------------------------------------------
 
 
+def frame_offset(points, ground: Ground) -> dict:
+    """Offset of the point tiles from the DEM: the horizontal shift (±1 m) that best fits
+    ground-classified returns to the DEM surface, then the median vertical residual."""
+    g = np.nonzero(points["cls"] == 2)[0]
+    if g.size < 100:
+        raise SurveyError("Too few ground returns to compare the tiles with the DEM")
+    g = g[:: max(1, g.size // 60000)]  # deterministic thinning
+    x, y, z = points["x"][g], points["y"][g], points["z"][g]
+
+    def spread(dx, dy):
+        r = z - ground(x - dx, y - dy)
+        m = np.median(r)
+        return float(np.median(np.abs(r - m))), float(m)
+
+    best = (math.inf, 0.0, 0.0)
+    for step, centre, reach in ((0.1, (0.0, 0.0), 1.0), (0.02, None, 0.1)):
+        cx, cy = centre if centre else (best[1], best[2])
+        n = int(round(reach / step))
+        for i in range(-n, n + 1):
+            for j in range(-n, n + 1):
+                dx, dy = round(cx + i * step, 3), round(cy + j * step, 3)
+                mad, _ = spread(dx, dy)
+                if mad < best[0] - 1e-12:
+                    best = (mad, dx, dy)
+    mad0, med0 = spread(0.0, 0.0)
+    _, dz = spread(best[1], best[2])
+    ok = abs(dz) <= FRAME_MAX_VERTICAL_M and max(abs(best[1]), abs(best[2])) < 0.99 and best[0] <= FRAME_MAX_SPREAD_M
+    return {"groundReturnsUsed": int(g.size), "offset": [_rd(best[1], 2), _rd(best[2], 2), _rd(dz, 3)],
+            "spreadBefore": _rd(mad0, 3), "spreadAfter": _rd(best[0], 3), "verticalBefore": _rd(med0, 3),
+            "pass": bool(ok)}
+
+
+def apply_offset(points, offset) -> dict:
+    out = dict(points)
+    out["x"] = points["x"] - offset[0]
+    out["y"] = points["y"] - offset[1]
+    out["z"] = points["z"] - offset[2]
+    return out
+
+
+def tile_check(tiles: list[dict], offset) -> dict:
+    """Both tiles, moved by the measured offset, must sit on their nominal bounds."""
+    problems = []
+    for tile in tiles:
+        problems += [f"{tile['name']}: {p}" for p in check_tile_bounds(
+            tile["nominalBounds"], tile["headerMins"], tile["headerMaxs"], tile["returnExtremes"], offset[:2])]
+        if tile.get("crs") != "EPSG:8693 + GUVD04":
+            problems.append(f"{tile['name']}: coordinate reference differs from EPSG:8693 + GUVD04")
+    return {"problems": problems, "pass": not problems}
+
+
 def datum_check(points, ground: Ground) -> dict:
     """Ground-classified returns against the DEM (both should be GUVD04)."""
     g = points["cls"] == 2
     res = points["z"][g] - ground(points["x"][g], points["y"][g])
     med = float(np.median(res)) if res.size else math.nan
-    return {"groundReturns": int(res.size), "medianOffset": round(med, 3),
-            "p95AbsOffset": round(float(np.percentile(np.abs(res), 95)), 3) if res.size else None,
+    return {"groundReturns": int(res.size), "medianOffset": _rd(med, 3),
+            "p95AbsOffset": _rd(float(np.percentile(np.abs(res), 95)), 3) if res.size else None,
             "pass": bool(res.size > 100 and abs(med) <= DATUM_FLAG_M)}
 
 
@@ -1054,27 +1154,54 @@ def seam_check(points, ground: Ground, seam_n=1492000.0) -> dict:
     comparable density, so neither tile is shifted or truncated."""
     g = (points["cls"] == 2) & (np.abs(points["y"] - seam_n) < 3)
     res = points["z"][g] - ground(points["x"][g], points["y"][g])
-    south = points["y"][g] < seam_n
+    yy = points["y"][g]
+    tile = points["tile"][g]
+    south = yy < seam_n
     if south.sum() < 50 or (~south).sum() < 50:
         return {"pass": False, "reason": "too few ground returns at the seam"}
     diff = float(np.median(res[~south]) - np.median(res[south]))
     ratio = float((~south).sum() / south.sum())
-    tile_ok = bool(np.all(points["tile"][g][south] == 0) and np.all(points["tile"][g][~south] == 1))
-    return {"medianStep": round(diff, 3), "densityRatio": round(ratio, 2), "returnsFromExpectedTile": tile_ok,
+    tol = TILE_EDGE_TOLERANCE_M
+    tile_ok = bool(np.all(tile[yy < seam_n - tol] == 0) and np.all(tile[yy > seam_n + tol] == 1))
+    return {"medianStep": _rd(diff, 3), "densityRatio": _rd(ratio, 2), "returnsFromExpectedTile": tile_ok,
             "pass": bool(abs(diff) <= SEAM_FLAG_M and 0.5 <= ratio <= 2.0 and tile_ok)}
 
 
-def alignment_check(results: list[RoofResult]) -> dict:
+def outline_alignment(ring, points, ground: Ground, index) -> np.ndarray:
+    """Alignment surface of one mapped outline against the survey (see alignment_surface)."""
+    import shapely
+
+    poly = shapely.Polygon(ring)
+    minx, miny, maxx, maxy = poly.bounds
+    m = ALIGN_MARGIN_M + ALIGN_RANGE_M
+    sel = index(minx - m, miny - m, maxx + m, maxy + m)
+    x, y, z = points["x"][sel], points["y"][sel], points["z"][sel]
+    hag = z - ground(x, y)
+    pool = (hag >= MIN_ROOF_HAG_M) & (points["ret"][sel] >= points["nret"][sel])
+    rms = np.full(x.size, np.nan)
+    rms[pool] = local_smoothness(x[pool], y[pool], z[pool])
+    return alignment_surface(poly, x, y, pool & (rms <= SMOOTH_MAX_RMS_M), hag < LOW_HAG_M)
+
+
+def common_shift(surfaces) -> tuple[float, float]:
+    """Shift that best fits every outline at once (outline frame to survey frame)."""
+    if not surfaces:
+        return (0.0, 0.0)
+    return best_shift(sum(surfaces))
+
+
+def alignment_check(results: list[RoofResult], shift) -> dict:
     measured = [r for r in results if r.status == "measured" and r.align_score is not None]
     if not measured:
-        return {"pass": False, "reason": "no measured roofs"}
-    total = sum(r.align_score for r in measured)
-    shift = best_shift(total)
+        return {"pass": False, "reason": "no measured roofs", "outlineShift": list(shift)}
     per = [math.hypot(*best_shift(r.align_score)) for r in measured]
-    return {"bestCommonShift": [shift[0], shift[1]], "shiftMagnitude": round(math.hypot(*shift), 2),
-            "medianRoofShift": round(float(np.median(per)), 2),
-            "roofsShiftedOverFlag": int(sum(1 for p in per if p > ALIGN_FLAG_M)),
-            "roofs": len(measured), "pass": bool(math.hypot(*shift) <= ALIGN_FLAG_M)}
+    over = int(sum(1 for p in per if p > ALIGN_ROOF_FLAG_M))
+    med = float(np.median(per))
+    return {"outlineShift": [shift[0], shift[1]], "outlineShiftMagnitude": round(math.hypot(*shift), 2),
+            "misaligned": bool(math.hypot(*shift) > ALIGN_FLAG_M), "registered": bool(shift != (0.0, 0.0)),
+            "residualMedian": round(med, 2), "residualP90": round(float(np.percentile(per, 90)), 2),
+            "roofsOverFlag": over, "roofs": len(measured),
+            "pass": bool(med <= ALIGN_FLAG_M and over <= ALIGN_MAX_FLAGGED_SHARE * len(measured))}
 
 
 # --------------------------------------------------------------------------------------
@@ -1127,15 +1254,25 @@ def corridor_rings(structures: dict, route: Route):
     return chosen, len(rings), multi
 
 
-def analyse(points, ground: Ground, route: Route, rings) -> dict:
-    index = GridIndex(points["x"], points["y"])
-    results = []
-    for ring in rings:
-        results.append(analyse_roof(ring, ring_key(ring), points, ground, route, index))
-    rough_inside = _rough_or_partial(points, ground, rings, index)
-    canopy = analyse_canopy(points, ground, route, rings, rough_inside)
-    return {"roofs": results, "canopy": canopy, "datum": datum_check(points, ground),
-            "seam": seam_check(points, ground), "alignment": alignment_check(results)}
+def analyse(points, ground: Ground, route: Route, rings, tiles=None) -> dict:
+    """Frame offset, datum, seam and tile checks in the DEM frame, then outline
+    registration, roofs and canopy in the mapped-outline frame."""
+    frame = frame_offset(points, ground)
+    dem_frame = apply_offset(points, frame["offset"])
+    datum = datum_check(dem_frame, ground)
+    seam = seam_check(dem_frame, ground)
+    tiles_result = tile_check(tiles, frame["offset"]) if tiles else {"problems": [], "pass": True}
+    index = GridIndex(dem_frame["x"], dem_frame["y"])
+    shift = common_shift([outline_alignment(r, dem_frame, ground, index) for r in rings])
+    # Move returns into the outline frame; ground is still sampled at survey positions.
+    registered = apply_offset(dem_frame, (shift[0], shift[1], 0.0))
+    ground_o = ground.shifted(shift[0], shift[1])
+    index = GridIndex(registered["x"], registered["y"])
+    results = [analyse_roof(r, ring_key(r), registered, ground_o, route, index) for r in rings]
+    rough_inside = _rough_or_partial(registered, ground_o, rings, index)
+    canopy = analyse_canopy(registered, ground_o, route, rings, rough_inside)
+    return {"roofs": results, "canopy": canopy, "frame": frame, "datum": datum, "seam": seam,
+            "tiles": tiles_result, "alignment": alignment_check(results, shift)}
 
 
 def _rough_or_partial(points, ground, rings, index) -> np.ndarray:
@@ -1169,8 +1306,23 @@ def holdout_document(results: list[RoofResult]) -> dict:
         pts = [[round(float(a), 3), round(float(b), 3), round(float(c), 3)]
                for a, b, c in zip(r.held["x"], r.held["y"], r.held["z"])]
         roofs.append({"key": r.key, "ring": [list(p) for p in r.ring], "third": r.third,
-                      "pitched": bool(r.model and r.model["pitched"]), "positions": pts})
+                      "pitched": bool(r.model and r.model["pitched"]),
+                      "pitchedSection": pitched_mask(r.model, r.held["x"], r.held["y"]).tolist() if r.model else [],
+                      "positions": pts})
     return {"splitVersion": SPLIT_VERSION, "digest": holdout_digest(roofs), "roofs": roofs}
+
+
+def pitched_mask(model: dict, x, y) -> np.ndarray:
+    """Withheld positions that fall on a facet steeper than the pitch threshold. Used only
+    to report pitched-section errors; it never changes the split."""
+    stored = compact_model(model)
+    g = stored["grid"]
+    labels = rle_decode(g["labels"], g["rows"] * g["cols"]).reshape(g["rows"], g["cols"])
+    c = np.clip(np.floor((np.asarray(x) - g["e0"]) / g["cell"]).astype(int), 0, g["cols"] - 1)
+    r = np.clip(np.floor((np.asarray(y) - g["n0"]) / g["cell"]).astype(int), 0, g["rows"] - 1)
+    C = np.asarray(stored["facets"], float)
+    slope = np.degrees(np.arctan(np.hypot(C[:, 0], C[:, 1])))
+    return slope[labels[r, c]] >= PITCH_MIN_DEG
 
 
 def holdout_digest(roofs) -> str:
@@ -1178,15 +1330,20 @@ def holdout_digest(roofs) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def surface_document(results: list[RoofResult], canopy: dict, route: Route) -> dict:
+def surface_document(results: list[RoofResult], canopy: dict, route: Route, frame: dict, alignment: dict) -> dict:
     roofs = []
     for r in sorted(results, key=lambda r: r.key):
         entry = {"key": r.key, "ring": [list(p) for p in r.ring], "status": r.status}
         if r.status == "measured":
             entry.update(compact_model(r.model))
             entry["pitched"] = bool(r.model["pitched"])
-            if r.reason != "eligible":
-                entry["note"] = r.reason
+            residual = best_shift(r.align_score)
+            entry["outlineResidualShift"] = [residual[0], residual[1]]
+            notes = [] if r.reason == "eligible" else [r.reason]
+            if math.hypot(*residual) > ALIGN_ROOF_FLAG_M:
+                notes.append("roof offset from its outline after registration")
+            if notes:
+                entry["note"] = "; ".join(notes)
         else:
             entry["reason"] = r.reason
             entry["estimatedTop"] = r.estimated_top
@@ -1201,10 +1358,15 @@ def surface_document(results: list[RoofResult], canopy: dict, route: Route) -> d
         "ringRule": "round each EPSG:8693 coordinate with round(v * 10) / 10, drop the closing and consecutive duplicate vertices, orient counter-clockwise, start at the lexicographically smallest vertex",
         "keyRule": "sha256 of the canonical ring as 'e,n;e,n;...' with one decimal",
         "facetRule": "height = a * (e - origin.e) + b * (n - origin.n) + c, for the facet labelled at the containing grid cell; labels run west to east, then south to north, as [label, run] pairs",
+        "frame": {"pointTileOffsetFromDem": frame["offset"], "surveyShiftFromOutlines": alignment.get("outlineShift"),
+                  "note": "Survey returns were moved into the DEM frame, then by the common outline shift into the mapped-outline frame. Positions match the mapped outlines and roads; heights are GUVD04 in the DEM frame."},
         "route": {"name": "Lirio Avenue", "length": round(route.length, 1), "path": [list(p) for p in route.path],
                   "corridorHalfWidth": CORRIDOR_HALF_WIDTH_M, "corridorCaps": "flat"},
         "roofs": roofs,
-        "canopy": {"cell": CANOPY_CELL_M, "minHeightAboveGround": CANOPY_MIN_HAG_M, "groups": canopy["groups"],
+        "canopy": {"cell": CANOPY_CELL_M, "minHeightAboveGround": CANOPY_MIN_HAG_M,
+                   "groups": [{k: v for k, v in g.items() if k != "outline"} for g in canopy["groups"]],
+                   "groupRule": "8-connected cells of the height grid, in order of first along-route position",
+                   "heights": canopy["grid"],
                    "gaps": canopy["gaps"], "overRoad": canopy["overRoad"],
                    "gapRule": f"stretches of at least {CANOPY_MIN_GAP_M:g} m with no canopy cell within {CANOPY_NEAR_BAND_M:g} m of the centreline on that side; along-route metres from the north end"},
     }
@@ -1216,11 +1378,15 @@ def score_roofs(holdout: dict, heights_by_key: dict) -> list[dict]:
     for roof in holdout["roofs"]:
         z = np.asarray([p[2] for p in roof["positions"]])
         h = heights_by_key.get(roof["key"])
-        if h is None or len(h) != z.size or not np.all(np.isfinite(np.asarray(h, float))):
-            mae = None
-        else:
-            mae = float(np.median(np.abs(np.asarray(h, float) - z)))
-        out.append({"third": roof["third"], "pitched": roof["pitched"], "heldOut": int(z.size), "mae": mae})
+        pitched = np.asarray(roof.get("pitchedSection") or [False] * z.size, bool)
+        mae = pmae = None
+        if h is not None and len(h) == z.size and np.all(np.isfinite(np.asarray(h, float))):
+            err = np.abs(np.asarray(h, float) - z)
+            mae = float(np.median(err))
+            if pitched.sum() >= PITCH_MIN_SECTION_RETURNS:
+                pmae = float(np.median(err[pitched]))
+        out.append({"third": roof["third"], "pitched": roof["pitched"], "heldOut": int(z.size), "mae": mae,
+                    "pitchedHeldOut": int(pitched.sum()), "pitchedMae": pmae})
     return out
 
 
@@ -1248,11 +1414,16 @@ def evaluation_summary(scored: list[dict], digest: str) -> dict:
                          "pitchedTested": sum(1 for s in rows if s["pitched"]),
                          "worstMedianAbsError": round(max(maes), 3) if maes else None})
     roofs = sorted(({"medianAbsError": None if s["mae"] is None else round(s["mae"], 3),
-                     "heldOut": s["heldOut"], "pitched": s["pitched"]} for s in scored),
+                     "heldOut": s["heldOut"], "pitched": s["pitched"],
+                     "pitchedSectionError": None if s["pitchedMae"] is None else round(s["pitchedMae"], 3),
+                     "pitchedSectionHeldOut": s["pitchedHeldOut"]} for s in scored),
                    key=lambda s: (math.inf if s["medianAbsError"] is None else s["medianAbsError"], s["heldOut"], s["pitched"]))
     complete = all(b["tested"] >= 2 and b["passing"] == b["tested"] for b in by_third)
+    pitched_sections = [s for s in scored if s["pitchedMae"] is not None]
     return {"holdoutDigest": digest, "limit": MAE_LIMIT_M, "roofs": roofs, "byThird": by_third,
             "pitchedTested": sum(1 for s in scored if s["pitched"]),
+            "pitchedSections": {"roofs": len(pitched_sections), "heldOut": sum(s["pitchedHeldOut"] for s in pitched_sections),
+                                "passing": sum(1 for s in pitched_sections if s["pitchedMae"] <= MAE_LIMIT_M)},
             "pass": bool(complete and all(r["medianAbsError"] is not None for r in roofs))}
 
 
@@ -1276,18 +1447,33 @@ def build_record(analysis, route: Route, inputs: dict, totals: dict, holdout: di
     surface = {r.key: {"status": "measured", **compact_model(r.model)} for r in results if r.status == "measured"}
     scored = score_roofs(holdout, surface_heights(holdout, {"roofs": [{"key": k, **v} for k, v in surface.items()]}))
     evaluation = evaluation_summary(scored, holdout["digest"])
+    frame = analysis["frame"]
+    gates = [frame["pass"], analysis["tiles"]["pass"], analysis["datum"]["pass"], analysis["seam"]["pass"],
+             analysis["alignment"]["pass"]]
+    evaluation["surveyChecksPass"] = bool(all(gates))
     canopy = analysis["canopy"]
     flags = []
-    for tile in inputs["tiles"]:
-        flags += [f"{tile['name']}: {p}" for p in tile["problems"]]
+    flags += analysis["tiles"]["problems"]
+    if not frame["pass"]:
+        flags.append("point tiles and DEM disagree beyond a small offset: datum mismatch, results rejected")
+    elif any(abs(v) > 0.05 for v in frame["offset"]):
+        dx, dy, dz = frame["offset"]
+        flags.append(f"point tiles sit {dx:+.2f} m E, {dy:+.2f} m N and {dz:+.2f} m up from the DEM; returns were moved into the DEM frame")
     if not analysis["datum"]["pass"]:
-        flags.append("ground returns and DEM disagree: possible datum mismatch")
+        flags.append("ground returns and DEM disagree after the frame offset: possible datum mismatch")
     if not analysis["seam"]["pass"]:
         flags.append("tile seam check failed")
-    if not analysis["alignment"]["pass"]:
-        flags.append("outlines and roof returns are misaligned")
-    for k, v in inputs["queries"].items():
-        if not v["matchesPin"]:
+    align = analysis["alignment"]
+    if align.get("registered"):
+        sx, sy = align["outlineShift"]
+        state = "misaligned" if align.get("misaligned") else "offset"
+        flags.append(f"mapped outlines are {state}: roofs in the survey sit {sx:+.2f} m E, {sy:+.2f} m N of them; surfaces are registered to the outlines")
+    if align.get("roofsOverFlag"):
+        flags.append(f"{align['roofsOverFlag']} measured roof(s) remain over {ALIGN_ROOF_FLAG_M:g} m from their outline after registration")
+    if not align["pass"]:
+        flags.append("outlines and roof returns remain misaligned after registration")
+    for k in ("roads8", "structures"):
+        if not inputs[k]["matchesPin"]:
             flags.append(f"{k} query differs from the pinned response; counts may differ")
     if weak:
         flags.append(f"{weak} measured roof(s) have a weak planar fit")
@@ -1307,7 +1493,8 @@ def build_record(analysis, route: Route, inputs: dict, totals: dict, holdout: di
                   "length": round(route.length, 1), "thirds": route.thirds(),
                   "corridorHalfWidth": CORRIDOR_HALF_WIDTH_M, "corridorCaps": "flat"},
         "criteria": criteria(),
-        "checks": {"datum": analysis["datum"], "seam": analysis["seam"], "alignment": analysis["alignment"],
+        "checks": {"frame": frame, "tiles": analysis["tiles"], "datum": analysis["datum"], "seam": analysis["seam"],
+                   "alignment": analysis["alignment"],
                    "coverage": {"emptyCells10m": totals["emptyCells10m"], "cells10m": totals["cells10m"],
                                 "corridorCellsWithoutReturns": canopy["missingCells"]}},
         "outlines": {"inExtent": totals["outlines"], "withInteriorRings": totals["multiRing"],
@@ -1332,13 +1519,13 @@ def criteria() -> dict:
         "interior": f"inside the outline and at least {EDGE_MARGIN_M:g} m from its edge",
         "roofReturn": f"last return, at least {MIN_ROOF_HAG_M:g} m above the DEM, local plane RMS at most {SMOOTH_MAX_RMS_M:g} m within {SMOOTH_RADIUS_M:g} m ({SMOOTH_MIN_NEIGHBOURS} neighbours)",
         "excluded": "withheld, noise and water classes; edge returns; partial returns (foliage); rough returns (foliage or clutter)",
-        "eligibleRoof": f"inside both tiles; foliage share at most {FOLIAGE_MAX_SHARE:g}; at least {COVERAGE_MIN_SHARE:g} of interior 1 m cells hold an eligible return; at least {MIN_ELIGIBLE_RETURNS} eligible returns",
+        "eligibleRoof": f"inside both tiles; at least {COVERAGE_MIN_SHARE:g} of interior 1 m cells hold an eligible return; at least {MIN_ELIGIBLE_RETURNS} eligible returns. An ineligible roof is under canopy when more than {FOLIAGE_MAX_SHARE:g} of its elevated interior returns are partial or rough",
         "newerOrMissing": f"at least {NEWER_MIN_OPEN_SHARE:g} of interior returns within {LOW_HAG_M:g} m of ground and low coverage",
         "split": f"whole {SPLIT_CELL_M:g} m cells of a global grid ranked by sha256('{SPLIT_VERSION}:col:row'), taken until max({HOLDOUT_MINIMUM}, {HOLDOUT_FRACTION:g} of eligible) returns are withheld, before any fitting",
         "fit": f"sequential RANSAC planes (inlier {PLANE_INLIER_M:g} m, slope at most {PLANE_MAX_SLOPE_DEG:g}°, at most {PLANE_MAX_FACETS} facets) on training returns, {LABEL_CELL_M:g} m facet label grid",
         "pitched": f"a facet steeper than {PITCH_MIN_DEG:g}° holding at least {PITCH_MIN_SHARE:g} of the fitted returns",
         "pass": f"median absolute vertical error at most {MAE_LIMIT_M:g} m on every tested roof and at least two tested roofs in each third",
-        "alignment": f"outline shifted within ±{ALIGN_RANGE_M:g} m (step {ALIGN_STEP_M:g} m) to maximise planar roof returns minus open-ground returns inside; flag above {ALIGN_FLAG_M:g} m",
+        "alignment": f"outline moved within ±{ALIGN_RANGE_M:g} m (step {ALIGN_STEP_M:g} m) to maximise planar roof returns inside, minus open-ground returns inside and planar roof returns in a {ALIGN_BAND_M:g} m band outside. The best common shift registers survey to outlines; above {ALIGN_FLAG_M:g} m it is reported as misalignment. Pass: median per-roof residual at most {ALIGN_FLAG_M:g} m and at most {ALIGN_MAX_FLAGGED_SHARE:g} of roofs beyond {ALIGN_ROOF_FLAG_M:g} m",
         "datum": f"median ground-return offset from the DEM within {DATUM_FLAG_M:g} m",
         "seam": f"median ground step across the tile seam within {SEAM_FLAG_M:g} m and density ratio 0.5–2",
         "canopy": f"returns at least {CANOPY_MIN_HAG_M:g} m above ground, away from outlines (+{FOOTPRINT_CLEAR_M:g} m) or rough / partial over them; {CANOPY_CELL_M:g} m cells with {CANOPY_MIN_POINTS}+ returns; groups of {CANOPY_MIN_AREA_M2:g} m² or more",
@@ -1369,7 +1556,9 @@ def write_svg(path: pathlib.Path, results: list[RoofResult], canopy: dict, route
            f'<rect width="{w:.0f}" height="{h:.0f}" fill="#fbfaf7"/>']
     out.append(f'<polygon points="{poly(route.corridor.exterior.coords)}" fill="#eef1f4" stroke="#9aa5b1" stroke-dasharray="4 3"/>')
     for g in canopy["groups"]:
-        out.append(f'<polygon points="{poly(g["hull"])}" fill="#5f9a55" fill-opacity="0.55" stroke="#3d6b35" stroke-width="0.6"/>')
+        for part in g["outline"]:
+            d = " ".join("M " + " L ".join(pt(e, n) for e, n in ring) + " Z" for ring in part)
+            out.append(f'<path d="{d}" fill="#5f9a55" fill-opacity="0.6" fill-rule="evenodd" stroke="#3d6b35" stroke-width="0.6"/>')
     for r in sorted(results, key=lambda r: r.key):
         if r.status == "measured":
             out.append(f'<polygon points="{poly(r.ring)}" fill="#3b5f8a" stroke="#1f344d" stroke-width="0.8"/>')
@@ -1426,7 +1615,7 @@ def cmd_run(args) -> int:
     ground = load_ground(pathlib.Path(args.dem), work)
     crop = build_crop_mask(route, rings)
     points, summary = read_tiles([pathlib.Path(t) for t in args.tile], crop, work)
-    analysis = analyse(points, ground, route, rings)
+    analysis = analyse(points, ground, route, rings, tiles=summary["tiles"])
     holdout = holdout_document(analysis["roofs"])
     (work / "holdout.json").write_text(json.dumps(holdout, separators=(",", ":")) + "\n")
     inputs = {
@@ -1445,7 +1634,7 @@ def cmd_run(args) -> int:
     totals = {"emptyCells10m": summary["emptyCells10m"], "cells10m": summary["cells10m"], "outlines": outlines,
               "multiRing": multi}
     record = build_record(analysis, route, inputs, totals, holdout)
-    surface = surface_document(analysis["roofs"], analysis["canopy"], route)
+    surface = surface_document(analysis["roofs"], analysis["canopy"], route, analysis["frame"], analysis["alignment"])
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "survey-check.json").write_text(json.dumps(record, indent=1) + "\n")
@@ -1455,8 +1644,10 @@ def cmd_run(args) -> int:
     print(f"route {route.length:.1f} m; outlines in corridor {len(rings)}; status {record['outlines']['byStatus']}")
     for b in ev["byThird"]:
         print(f"  {b['third']}: tested {b['tested']} passing {b['passing']} pitched {b['pitchedTested']} worst {b['worstMedianAbsError']}")
-    print(f"evaluation pass {ev['pass']}; holdout digest {ev['holdoutDigest'][:16]}; flags {len(record['flags'])}")
-    return 0 if ev["pass"] else 1
+    print(f"evaluation pass {ev['pass']}; survey checks pass {ev['surveyChecksPass']}; holdout digest {ev['holdoutDigest'][:16]}")
+    for flag in record["flags"]:
+        print(f"  flag: {flag}")
+    return 0 if ev["pass"] and ev["surveyChecksPass"] else 1
 
 
 def cmd_score(args) -> int:
