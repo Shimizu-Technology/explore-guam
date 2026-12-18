@@ -154,6 +154,13 @@ describe('Street data validation and bad data', () => {
       expect(validateDetailManifest({ ...good, ground: { ...good.ground, bytes } })).toMatch(/bytes/);
     }
   });
+  it('rejects invalid road aliases before resolving the Lirio start', () => {
+    for (const sourceNames of [undefined, null, 'Lirio Ave', [null], [42]]) {
+      const road = { ...good.roads[0], sourceNames };
+      expect(validateDetailManifest({ ...good, roads: [road] })).toMatch(/road/i);
+    }
+  });
+
   it('rejects malformed scenery inputs before building any meshes', () => {
     for (const patch of [{ length: undefined }, { length: -1 }, { length: 1e20 }, { path: [[264150, 1492150], [264150, 1492501]] }, { class: 'unknown' }]) {
       expect(validateDetailManifest({ ...good, roads: [{ ...good.roads[0], ...patch }] })).toMatch(/road/);
