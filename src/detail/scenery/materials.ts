@@ -415,15 +415,49 @@ function createBarkTextures(anisotropy: number): TexturePair {
   };
 }
 
+interface CachedPixels {
+  readonly albedo: Uint8Array;
+  readonly bump: Uint8Array;
+  readonly size: number;
+  readonly extra: object;
+}
+
+/**
+ * The procedural pixels are deterministic, so they are generated once per page
+ * and shared. Each call still returns new texture objects, so disposing one
+ * street scene never affects another and repeat visits skip the generation.
+ */
+const pixelCache = new Map<string, CachedPixels>();
+
+function reusePixels<T extends TexturePair>(key: string, anisotropy: number, build: (anisotropy: number) => T): T {
+  const cached = pixelCache.get(key);
+  if (!cached) {
+    const built = build(anisotropy);
+    const { map, bumpMap, ...extra } = built;
+    pixelCache.set(key, {
+      albedo: map.image.data as Uint8Array,
+      bump: bumpMap.image.data as Uint8Array,
+      size: map.image.width,
+      extra,
+    });
+    return built;
+  }
+  return {
+    ...cached.extra,
+    map: makeTexture(cached.albedo, cached.size, true, anisotropy),
+    bumpMap: makeTexture(cached.bump, cached.size, false, anisotropy),
+  } as T;
+}
+
 /** Builds the full set of bundled procedural materials for full or lite quality. */
 export function createStreetMaterials(lite: boolean): StreetMaterials {
   const anisotropy = lite ? 2 : 4;
-  const concrete = createConcreteTextures(anisotropy);
-  const asphaltTex = createAsphaltTextures(anisotropy);
-  const kerbTex = createKerbTextures(anisotropy);
-  const groundTex = createGroundTextures(anisotropy);
-  const foliageTex = createFoliageTextures(anisotropy);
-  const barkTex = createBarkTextures(anisotropy);
+  const concrete = reusePixels('concrete', anisotropy, createConcreteTextures);
+  const asphaltTex = reusePixels('asphalt', anisotropy, createAsphaltTextures);
+  const kerbTex = reusePixels('kerb', anisotropy, createKerbTextures);
+  const groundTex = reusePixels('ground', anisotropy, createGroundTextures);
+  const foliageTex = reusePixels('foliage', anisotropy, createFoliageTextures);
+  const barkTex = reusePixels('bark', anisotropy, createBarkTextures);
 
   const terrainCorridor = new MeshStandardMaterial({
     vertexColors: true,

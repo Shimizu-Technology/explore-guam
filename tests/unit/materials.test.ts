@@ -56,6 +56,29 @@ function textureVariance(tex: DataTexture): number {
 }
 
 describe('bundled procedural materials', () => {
+  it('gives each scene its own textures while reusing the generated pixels', () => {
+    const first = createStreetMaterials(false);
+    const second = createStreetMaterials(true);
+    try {
+      expect(second.textures).toHaveLength(first.textures.length);
+      first.textures.forEach((tex, i) => {
+        const other = second.textures[i] as DataTexture;
+        expect(other).not.toBe(tex);
+        expect(other.image.data).toBe((tex as DataTexture).image.data);
+        expect(other.colorSpace).toBe(tex.colorSpace);
+        expect(other.anisotropy).toBe(2);
+        expect(tex.anisotropy).toBe(4);
+      });
+      expect(second.concreteFlatUv).toEqual(first.concreteFlatUv);
+      const dispose = vi.fn();
+      second.textures[0]!.addEventListener('dispose', dispose);
+      first.dispose();
+      expect(dispose).not.toHaveBeenCalled();
+    } finally {
+      second.dispose();
+    }
+  });
+
   it.each([false, true] as const)('builds tileable non-flat textures and disposes cleanly (lite=%s)', (lite) => {
     const mats = createStreetMaterials(lite);
     try {
