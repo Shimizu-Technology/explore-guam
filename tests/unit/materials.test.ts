@@ -55,6 +55,33 @@ function textureVariance(tex: DataTexture): number {
   return sumSq / n - mean * mean;
 }
 
+/** Mean luminance step across each wrap edge, and the largest such step between neighbouring interior rows and columns. */
+function edgeSteps(tex: DataTexture): { wrapRow: number; innerRow: number; wrapCol: number; innerCol: number } {
+  const buf = tex.image.data as Uint8Array;
+  const size = tex.image.width;
+  const lum = (x: number, y: number) => {
+    const i = (y * size + x) * 4;
+    return (buf[i]! + buf[i + 1]! + buf[i + 2]!) / 3;
+  };
+  const rowStep = (a: number, b: number) => {
+    let d = 0;
+    for (let x = 0; x < size; x += 1) d += Math.abs(lum(x, a) - lum(x, b));
+    return d / size;
+  };
+  const colStep = (a: number, b: number) => {
+    let d = 0;
+    for (let y = 0; y < size; y += 1) d += Math.abs(lum(a, y) - lum(b, y));
+    return d / size;
+  };
+  let innerRow = 0;
+  let innerCol = 0;
+  for (let k = 0; k < size - 1; k += 1) {
+    innerRow = Math.max(innerRow, rowStep(k, k + 1));
+    innerCol = Math.max(innerCol, colStep(k, k + 1));
+  }
+  return { wrapRow: rowStep(size - 1, 0), innerRow, wrapCol: colStep(size - 1, 0), innerCol };
+}
+
 describe('bundled procedural materials', () => {
   it('gives each scene its own textures while reusing the generated pixels', () => {
     const first = createStreetMaterials(false);
@@ -90,6 +117,11 @@ describe('bundled procedural materials', () => {
         expect(tex.generateMipmaps).toBe(true);
         expect(tex.anisotropy).toBe(lite ? 2 : 4);
         expect(textureVariance(tex as DataTexture)).toBeGreaterThan(8);
+        // The wrap edges must be no sharper than the sharpest step inside the texture
+        // (concrete has deliberate formwork joints every quarter, including the wrap row).
+        const { wrapRow, innerRow, wrapCol, innerCol } = edgeSteps(tex as DataTexture);
+        expect(wrapRow, `${tex.uuid} top/bottom seam`).toBeLessThanOrEqual(innerRow * 1.1 + 1);
+        expect(wrapCol, `${tex.uuid} left/right seam`).toBeLessThanOrEqual(innerCol * 1.1 + 1);
       }
       for (const mat of [mats.buildings, mats.asphalt, mats.kerb, mats.terrainCorridor, mats.canopy, mats.bark]) {
         expect(mat).toBeInstanceOf(MeshStandardMaterial);
@@ -193,6 +225,24 @@ describe('bundled procedural materials', () => {
 
     const geom = clusterMesh.geometry as BufferGeometry;
     const pos = geom.getAttribute('position');
+    const uvs = geom.getAttribute('uv');
+    // No face may stretch across a wrap-around: each spans well under one texture repeat.
+    for (let t = 0; t < uvs.count; t += 3) {
+      for (const read of [(k: number) => uvs.getX(k), (k: number) => uvs.getY(k)]) {
+        const values = [read(t), read(t + 1), read(t + 2)];
+        expect(Math.max(...values) - Math.min(...values), `cluster face ${t / 3}`).toBeLessThan(0.75);
+      }
+    }
+    // Faces carry their own UVs, so corners repeat; check each distinct corner once.
+    const seen = new Set<string>();
+    const corners: number[] = [];
+    for (let k = 0; k < pos.count; k += 1) {
+      const key = `${pos.getX(k)},${pos.getY(k)},${pos.getZ(k)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        corners.push(k);
+      }
+    }
     const mat = new Matrix4();
     const v = new Vector3();
     const flight = new FlightModel(data);
@@ -203,7 +253,7 @@ describe('bundled procedural materials', () => {
 
     for (let i = 0; i < clusterMesh.count; i += 1) {
       clusterMesh.getMatrixAt(i, mat);
-      for (let k = 0; k < pos.count; k += 1) {
+      for (const k of corners) {
         v.set(pos.getX(k), pos.getY(k), pos.getZ(k)).applyMatrix4(mat);
         const [e, n] = toEN(v.x, v.z);
         const col = Math.floor((e - decoded.e0) / decoded.cell);

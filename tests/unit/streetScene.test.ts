@@ -6,8 +6,10 @@ import { distanceToPath } from '../../src/detail/walkModel';
 import { loadShippedDetail } from './detailFixture';
 
 const data = loadShippedDetail();
+// Each test builds a full street scene, which takes a few seconds on a loaded runner.
+const SCENE_TIMEOUT = 30_000;
 
-it('fits the narrow road and its kerbs between buildings', () => {
+it('fits the narrow road and its kerbs between buildings', { timeout: SCENE_TIMEOUT }, () => {
   const { manifest } = data;
   const road = manifest.roads.find((r) => Boolean(r.widthNote))!;
   expect(road).toBeDefined();
@@ -30,7 +32,7 @@ it('fits the narrow road and its kerbs between buildings', () => {
   }
 });
 
-it('renders the roofs of the shipped buildings from above', () => {
+it('renders the roofs of the shipped buildings from above', { timeout: SCENE_TIMEOUT }, () => {
   const view = buildStreetScene(data);
   try {
     const mesh = view.scene.getObjectByName('buildings') as Mesh;
@@ -49,7 +51,7 @@ it('renders the roofs of the shipped buildings from above', () => {
   }
 });
 
-it('keeps edge shading independent of distant heights on other rows or columns', () => {
+it('keeps edge shading independent of distant heights on other rows or columns', { timeout: SCENE_TIMEOUT }, () => {
   const { ground } = data;
   const cols = (ground.cols - 1) / 2 + 1;
   const rows = (ground.rows - 1) / 2 + 1;

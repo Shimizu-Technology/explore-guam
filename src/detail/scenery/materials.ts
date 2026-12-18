@@ -52,14 +52,18 @@ function fade(t: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Seamless tileable 2D value noise on a lattice of `period × period` cells, in [0, 1]. */
-function tileNoise(u: number, v: number, period: number, seed: number): number {
+/**
+ * Seamless tileable 2D value noise on a lattice of `period × periodV` cells, in [0, 1].
+ * Both periods must be whole numbers so the last row and column meet the first.
+ * Stretch a pattern by giving v a smaller period, never by scaling v.
+ */
+function tileNoise(u: number, v: number, period: number, seed: number, periodV = period): number {
   const x = ((u % 1) + 1) % 1 * period;
-  const y = ((v % 1) + 1) % 1 * period;
+  const y = ((v % 1) + 1) % 1 * periodV;
   const x0 = Math.floor(x);
   const y0 = Math.floor(y);
   const x1 = (x0 + 1) % period;
-  const y1 = (y0 + 1) % period;
+  const y1 = (y0 + 1) % periodV;
   const tx = fade(x - x0);
   const ty = fade(y - y0);
   const h = (ix: number, iy: number) => hash(ix * 1619 + iy * 31337 + seed * 1013);
@@ -69,16 +73,25 @@ function tileNoise(u: number, v: number, period: number, seed: number): number {
 }
 
 /** Multi-octave seamless fBm noise in [0, 1]. */
-function tileFbm(u: number, v: number, basePeriod: number, octaves: number, seed: number): number {
+function tileFbm(
+  u: number,
+  v: number,
+  basePeriod: number,
+  octaves: number,
+  seed: number,
+  basePeriodV = basePeriod,
+): number {
   let sum = 0;
   let amp = 0.5;
   let norm = 0;
   let p = basePeriod;
+  let pv = basePeriodV;
   for (let o = 0; o < octaves; o += 1) {
-    sum += tileNoise(u, v, p, seed + o * 53) * amp;
+    sum += tileNoise(u, v, p, seed + o * 53, pv) * amp;
     norm += amp;
     amp *= 0.5;
     p *= 2;
+    pv *= 2;
   }
   return sum / norm;
 }
@@ -126,7 +139,7 @@ function createConcreteTextures(anisotropy: number): TexturePair & { readonly fl
       const grain = tileFbm(u, v, 32, 3, 29);
       const fine = tileNoise(u, v, 128, 47);
       // Gentle vertical tropical rainwater weathering streaks.
-      const streak = tileNoise(u, v * 0.25, 16, 61) * tileFbm(u, v, 8, 2, 73);
+      const streak = tileNoise(u, v, 16, 61, 4) * tileFbm(u, v, 8, 2, 73);
       const pit = fine < 0.08 ? -0.04 : 0;
 
       const shade = 0.945
@@ -390,7 +403,7 @@ function createBarkTextures(anisotropy: number): TexturePair {
     for (let x = 0; x < size; x += 1) {
       const u = x / size;
       // Vertical bark ridges stretched along v.
-      const ridge = tileFbm(u, v * 0.25, 16, 3, 503);
+      const ridge = tileFbm(u, v, 16, 3, 503, 4);
       const grain = tileNoise(u, v, 32, 521);
       const furrow = ridge < 0.42 ? (0.42 - ridge) * 1.4 : 0;
       const lichen = ridge > 0.68 && grain > 0.55 ? 0.10 : 0;

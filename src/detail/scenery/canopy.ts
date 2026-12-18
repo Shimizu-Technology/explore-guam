@@ -162,7 +162,8 @@ function trunkGeometry(lite: boolean): BufferGeometry {
     const shade = y < 0.25 ? 0.80 + y * 0.8 : y > 0.75 ? 1.0 - (y - 0.75) * 0.75 : 1.0;
     c.setRGB(shade, shade, shade);
     col.set([c.r, c.g, c.b], i * 3);
-    if (uv) uv.setXY(i, uv.getX(i) * 1.5, uv.getY(i) * 2.5);
+    // A whole number of repeats around the trunk, so the closing edge matches.
+    if (uv) uv.setXY(i, uv.getX(i) * 2, uv.getY(i) * 2.5);
   }
   geom.setAttribute('color', new BufferAttribute(col, 3));
   return geom;
@@ -170,7 +171,9 @@ function trunkGeometry(lite: boolean): BufferGeometry {
 
 /**
  * Irregular faceted foliage puff with unit max radius (<= 1.0 horizontally,
- * <= 0.85 vertically) and seamless spherical UVs for tropical leaf texture.
+ * <= 0.85 vertically). Normals are smoothed on the welded shape, then each face
+ * is projected onto the plane it faces most, as the crowns do, so no face spans
+ * a wrap-around seam.
  */
 function foliageClusterGeometry(lite: boolean): BufferGeometry {
   const ico = new IcosahedronGeometry(1, lite ? 0 : 1);
@@ -195,7 +198,6 @@ function foliageClusterGeometry(lite: boolean): BufferGeometry {
 
   const pos = new Float32Array(verts.length * 3);
   const col = new Float32Array(verts.length * 3);
-  const uv = new Float32Array(verts.length * 2);
   const light = new Color('#ffffff');
   const dark = new Color('#5c7c48');
   const c = new Color();
@@ -213,16 +215,39 @@ function foliageClusterGeometry(lite: boolean): BufferGeometry {
     col[i * 3] = c.r;
     col[i * 3 + 1] = c.g;
     col[i * 3 + 2] = c.b;
-    uv[i * 2] = Math.atan2(pz, px) / Math.PI + 0.5;
-    uv[i * 2 + 1] = py * 0.65 + 0.5;
   });
 
-  const geom = new BufferGeometry();
-  geom.setAttribute('position', new BufferAttribute(pos, 3));
-  geom.setAttribute('color', new BufferAttribute(col, 3));
+  const welded = new BufferGeometry();
+  welded.setAttribute('position', new BufferAttribute(pos, 3));
+  welded.setAttribute('color', new BufferAttribute(col, 3));
+  welded.setIndex(remap);
+  welded.computeVertexNormals();
+  const geom = welded.toNonIndexed();
+  welded.dispose();
+
+  const p = geom.getAttribute('position');
+  const uv = new Float32Array(p.count * 2);
+  const scale = 0.5;
+  for (let t = 0; t < p.count; t += 3) {
+    const ax = p.getX(t + 1) - p.getX(t);
+    const ay = p.getY(t + 1) - p.getY(t);
+    const az = p.getZ(t + 1) - p.getZ(t);
+    const bx = p.getX(t + 2) - p.getX(t);
+    const by = p.getY(t + 2) - p.getY(t);
+    const bz = p.getZ(t + 2) - p.getZ(t);
+    const nx = Math.abs(ay * bz - az * by);
+    const ny = Math.abs(az * bx - ax * bz);
+    const nz = Math.abs(ax * by - ay * bx);
+    for (let k = t; k < t + 3; k += 1) {
+      const x = p.getX(k);
+      const y = p.getY(k);
+      const z = p.getZ(k);
+      const [s0, s1] = ny >= nx && ny >= nz ? [x, z] : nx >= nz ? [z, y] : [x, y];
+      uv[k * 2] = s0 * scale + 0.5;
+      uv[k * 2 + 1] = s1 * scale + 0.5;
+    }
+  }
   geom.setAttribute('uv', new BufferAttribute(uv, 2));
-  geom.setIndex(remap);
-  geom.computeVertexNormals();
   return geom;
 }
 
