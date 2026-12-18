@@ -3,6 +3,7 @@ import type { SourceCredit } from './types';
 export const SOURCE_CREDITS: readonly SourceCredit[] = [
   {
     id: 'census-shoreline-2023',
+    linkLabel: 'Census shoreline boundaries',
     title: 'Guam Shoreline & Cocos Island Boundary',
     status: 'active',
     vintage: '2023 Cartographic Boundary (1:500,000)',
@@ -15,6 +16,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
   },
   {
     id: 'usgs-gnis',
+    linkLabel: 'USGS geographic names',
     title: 'Guam place names and coastline checks',
     status: 'active',
     vintage: 'GNIS Domestic Names, Guam · November 2, 2026',
@@ -26,6 +28,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
   },
   {
     id: 'noaa-lidar-2020',
+    linkLabel: 'NOAA Guam elevation survey',
     title: 'Guam 3D Ground Elevation & Coastal Bathymetry (NOAA 2020 DEM)',
     status: 'active',
     vintage: '2020 NOAA NGS Topobathy Lidar DEM (surveyed Jan 20 – Jul 14, 2020; published 2021)',
@@ -39,6 +42,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
   },
   {
     id: 'census-tigerweb-roads',
+    linkLabel: 'Census TIGERweb roads',
     title: 'Barrigada Heights Road Network Reference',
     status: 'active',
     vintage: 'TIGERweb Transportation · January 1, 2026 (layers 6 and 8)',
@@ -51,6 +55,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
   },
   {
     id: 'usa-structures',
+    linkLabel: 'USA Structures building outlines',
     title: 'Building Footprints (USA Structures)',
     status: 'active',
     vintage: 'USA Structures · October 29, 2026 data update',

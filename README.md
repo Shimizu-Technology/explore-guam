@@ -8,7 +8,7 @@ The terrain uses EPSG:8693 horizontal coordinates and GUVD04 elevations in meter
 
 ## Barrigada Heights street view (`p1.03`)
 
-Select **Barrigada Heights** on the map, then **Walk N Sabana**. The street view loads on demand and walks true-scale NOAA ground at eye height among Census roads and plain USA Structures solids inside the 500 m sample. Use W/S or the up and down arrows to walk, the left and right arrows to turn, A/D to step sideways, R/F to look up and down, Shift to run and drag to look. Tap the arrows to step or turn, hold them to keep moving and drag the view to look around. **Reset** returns to the starting street, **Island** (or Escape) returns to the whole island, and reloading always starts at the island. Without WebGL 2 the card explains why and keeps the map. See [the street data notes](docs/DETAIL_DATA.md) for sources and processing.
+Select **Barrigada Heights** on the map, then **Walk N Sabana**. The street view loads on demand and walks true-scale NOAA ground at eye height among Census roads and plain USA Structures solids inside the 500 m sample. Use W/S or the up and down arrows to walk, the left and right arrows to turn, A/D to step sideways, R/F to look up and down, Shift to run and drag to look. Tap the arrows to step or turn, hold them to keep moving and drag the view to look around. **Reset** returns to the starting street, **Island**, Escape or browser Back returns to the whole island. Browser Forward reopens the walk at its start. Reload always starts at the island. Without WebGL 2 the card explains why and keeps the map. See [the street data notes](docs/DETAIL_DATA.md) for sources and processing.
 
 ## Prerequisites
 

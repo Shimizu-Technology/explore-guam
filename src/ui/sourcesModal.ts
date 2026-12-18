@@ -24,7 +24,7 @@ export function renderSourcesModalMarkup(): string {
       <p class="source-meta"><strong>Transformations &amp; edits:</strong> ${escapeHtml(credit.edits)}</p>
       <div class="source-links">
         <a class="source-link" href="${escapeHtml(credit.sourceUrl)}" target="_blank" rel="noopener noreferrer">
-          Source reference ${iconExternalLink()}
+          ${escapeHtml(credit.linkLabel)} ${iconExternalLink()}
         </a>
         ${licenseLink}
       </div>

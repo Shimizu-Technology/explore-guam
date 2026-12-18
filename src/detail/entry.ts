@@ -149,12 +149,16 @@ export function mountStreetViewHost(
     if (kind === 'loading') {
       stateEl.innerHTML = `<div class="state-card street-card" role="status" data-testid="street-loading">
         <h2 class="state-card-heading"><span class="spinner" aria-hidden="true"></span><span>Loading Barrigada Heights</span></h2>
-        <p class="state-card-text">Ground, roads and buildings for the 500 m sample. Choose Island to stop.</p>
+        <p class="state-card-text">Loading ground, roads and buildings for the 500 m sample.</p>
         <div class="street-progress" role="progressbar" aria-label="Street data loaded" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-testid="street-progress">
           <span class="street-progress-bar"></span>
         </div>
         <p class="street-progress-text" data-testid="street-progress-text">Starting…</p>
+        <div class="state-card-actions">
+          <button type="button" class="control-btn" data-testid="street-cancel-btn">${iconIsland()}<span>Cancel and return to Island</span></button>
+        </div>
       </div>`;
+      q('street-cancel-btn').addEventListener('click', goIsland);
       return;
     }
     const copies: Record<'empty' | 'error' | 'unsupported', [string, string]> = {
@@ -291,12 +295,30 @@ export function mountStreetViewHost(
     for (const el of atlasParts) el.inert = false;
   };
 
+  // One same-document entry per visit. Never put coordinates or a pose in history.
+  const isWalkEntry = () => window.history.state?.exploreGuam === 'walk';
+  const onHistoryChange = () => {
+    const state = controller.getState();
+    if (isWalkEntry() === state.streetView) return;
+    if (state.sourcesOpen) controller.closeSources();
+    if (!isWalkEntry()) {
+      goIsland();
+    } else if (state.dataset && state.graphicsStatus === 'webgl2') {
+      controller.selectTarget(state.dataset.pilotTarget.id);
+      controller.enterStreetView();
+    }
+  };
+  window.addEventListener('popstate', onHistoryChange);
+
   const onMapState = (state: MapSessionState) => {
     if (state.streetView && !wasStreetView) {
       wasStreetView = true;
+      if (!isWalkEntry()) window.history.pushState({ exploreGuam: 'walk' }, '');
       open();
     } else if (!state.streetView && wasStreetView) {
       wasStreetView = false;
+      // Island and Escape consume the same entry as browser Back.
+      if (isWalkEntry()) window.history.back();
       const hadFocus = layer.contains(document.activeElement);
       close();
       if (hadFocus || document.activeElement === document.body) {
@@ -327,6 +349,7 @@ export function mountStreetViewHost(
   onMapState(controller.getState());
 
   return () => {
+    window.removeEventListener('popstate', onHistoryChange);
     unsubscribe();
     close();
     layer.remove();

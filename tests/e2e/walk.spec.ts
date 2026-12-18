@@ -250,8 +250,11 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     await expect(page.getByTestId('street-loading')).toBeVisible();
     await expect(page.getByTestId('street-island-btn')).toBeFocused();
     await expect(page.getByTestId('street-reset-btn')).toBeHidden();
+    const cancel = page.getByTestId('street-cancel-btn');
+    await expect(cancel).toHaveAccessibleName('Cancel and return to Island');
+    await expect(cancel).toBeInViewport({ ratio: 1 });
     await capture(page, testInfo, 'street-loading');
-    await activate(page.getByTestId('street-island-btn'), testInfo);
+    await activate(isTouch(testInfo) ? cancel : page.getByTestId('street-island-btn'), testInfo);
     await expect(street).toBeHidden();
     mode = 'fail';
     release();
@@ -355,6 +358,58 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     }
     expect(detailBytes).toBeGreaterThan(500_000);
     expect(enterMs).toBeLessThan(8_000);
+  });
+
+  test('keeps street labels visible through landscape resize and returns to Guam with browser Back', async ({ page }, testInfo) => {
+    test.setTimeout(60_000);
+    const blocked = await enforceLocalOnly(page);
+    await page.goto('/');
+    const island = page.getByTestId('island-3d-viewport');
+    await expect(island).toBeVisible();
+    const homeUrl = page.url();
+    if (!isTouch(testInfo)) {
+      for (const id of ['reset-view-btn', 'sources-btn', 'island-3d-viewport']) {
+        await page.keyboard.press('Tab');
+        await expect(page.getByTestId(id)).toBeFocused();
+        await expect(page.getByTestId(id)).toHaveCSS('outline-style', 'solid');
+      }
+    }
+    const street = await enterStreetView(page, testInfo);
+    await waitReady(page);
+    const checkLabels = async () => {
+      for (const label of ['Reset', 'Sources', 'Island']) {
+        const text = street.getByText(label, { exact: true });
+        await expect(text).toBeInViewport({ ratio: 1 });
+        const box = await text.boundingBox();
+        expect(box!.height).toBeGreaterThan(10);
+        expect(box!.width).toBeGreaterThan(20);
+      }
+    };
+    await checkLabels();
+    const initial = page.viewportSize()!;
+    const before = await pose(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(page.getByTestId('street-canvas')).toHaveCSS('width', '844px');
+    await expect(page.getByTestId('street-canvas')).toHaveCSS('height', '390px');
+    await checkLabels();
+    expect(await pose(page)).toEqual(before);
+    await activate(street.getByRole('button', { name: 'Turn around' }), testInfo);
+    await expect.poll(async () => (await pose(page)).heading).toBeCloseTo(281.1, 0);
+    await page.setViewportSize(initial);
+    await expect(street).toHaveAttribute('data-heading', '281.1');
+    await page.goBack();
+    await expect(island).toBeVisible();
+    await expect(street).toBeHidden();
+    await expect(page).toHaveURL(homeUrl);
+    await expect(page.getByTestId('target-detail-card')).toBeHidden();
+    await page.goForward();
+    await waitReady(page);
+    expect(await pose(page)).toEqual(before);
+    await expect(page.locator('canvas')).toHaveCount(1);
+    await page.reload();
+    await expect(island).toBeVisible();
+    await expect(street).toBeHidden();
+    expect(blocked).toEqual([]);
   });
 
   test('retries a missing street module without leaving the page', async ({ page }, testInfo) => {
