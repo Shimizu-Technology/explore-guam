@@ -17,11 +17,11 @@ import { hash } from './random';
 export const STOREY_M = 3.2;
 export const PARAPET_M = 0.4;
 /** Furthest any roof or window detail reaches outside the footprint (an eave corner), in metres. */
-export const MAX_PROJECTION_M = 0.37;
+export const MAX_PROJECTION_M = 0.42;
 /** Lowest height above the floor at which anything projects outside the footprint. */
 export const MIN_PROJECTION_HEIGHT_M = 2.2;
 
-const EAVE_OVERHANG_M = 0.22;
+const EAVE_OVERHANG_M = 0.18;
 const GABLE_END_OVERHANG_M = 0.1;
 const HOOD_DEPTH_M = 0.3;
 const ROOF_PITCH = Math.tan((24 * Math.PI) / 180);
@@ -124,7 +124,8 @@ export function roofRects(ring: readonly EN[]): RoofRect[] {
   if (ring.length === 4) return fitsRing([rectFrom(ue, un, u0, u1, v0, v1)], ring);
   // L shape: the bounding-box corner not on the ring is the notch, the vertex
   // nearest it (not on the box) is the reflex corner.
-  const tol = 0.05;
+  // Outlines are rounded to 0.1 m, so corners can sit up to about 0.14 m off square.
+  const tol = 0.15;
   const onBox = (u: number, v: number) => (Math.abs(u - u0) < tol || Math.abs(u - u1) < tol) && (Math.abs(v - v0) < tol || Math.abs(v - v1) < tol);
   const corners = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]] as const;
   const notch = corners.find(([u, v]) => !uv.some((p) => Math.abs(p[0] - u) < tol && Math.abs(p[1] - v) < tol));
@@ -139,13 +140,13 @@ export function roofRects(ring: readonly EN[]): RoofRect[] {
   return fitsRing([armA, armB], ring);
 }
 
-/** Keeps the rectangles only if their corners lie on or inside the ring (within 5 cm). */
+/** Keeps the rectangles only if their corners lie on or inside the ring (within 15 cm). */
 function fitsRing(rects: RoofRect[], ring: readonly EN[]): RoofRect[] {
   for (const r of rects) {
     for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
       const e = r.ce + r.ue * r.a * su - r.un * r.b * sv;
       const n = r.cn + r.un * r.a * su + r.ue * r.b * sv;
-      if (!pointIn(e, n, ring) && distToRing(e, n, ring) > 0.05) return [];
+      if (!pointIn(e, n, ring) && distToRing(e, n, ring) > 0.15) return [];
     }
   }
   return rects;

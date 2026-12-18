@@ -38,7 +38,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     provenance:
       'InPort 64812 (NGS_Guam_topobathy_DEM_2020_9323), 47 1 m GeoTIFF tiles in EPSG:8693 (NAD83(MA11) / UTM zone 55N) and GUVD04 vertical meters. Also defines the 500 m × 500 m Barrigada Heights sample bounds (tile 20200123_264000e_1492500n: 264000–264500 E, 1492000–1492500 N).',
     edits:
-      'Downsampled offline to a 150 m overview grid (268 × 337 samples, 0.1 m Int16 quantization, 15 m node window mean) at true 1:1 vertical scale with no exaggeration. Where the survey has gaps, the model shows water at an assumed depth. Coarse overview spacing smooths fine cliffs and predates post-2020 grading or coastal change. For street view, we resampled bare-earth tile 2020_260000e_1495000n bilinearly at 1 m spacing in the sample and 10 m across the surrounding 1.5 km, storing heights to 1 cm. The walking camera sits 1.6 m above the ground.',
+      'Downsampled offline to a 150 m overview grid (268 × 337 samples, 0.1 m Int16 quantization, 15 m node window mean) at true 1:1 vertical scale with no exaggeration. Where the survey has gaps, the model shows water at an assumed depth. Coarse overview spacing smooths fine cliffs and predates post-2020 grading or coastal change. For street view, we resampled bare-earth tile 2020_260000e_1495000n bilinearly at 1 m spacing in the sample and 10 m across the surrounding 1.5 km, storing heights to 1 cm. The walking camera sits 1.6 m above the ground. Outside the sample the 10 m backdrop is joined to the 1 m ground without a step. Beyond 1.5 km the distant land is estimated: it eases from the last measured heights to their average and fades into the haze.',
   },
   {
     id: 'census-tigerweb-roads',
@@ -64,12 +64,12 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     sourceUrl: 'https://www.arcgis.com/home/item.html?id=0ec8512ad21e4bb987d7e848d14e7e24',
     provenance: 'Of 111 local outlines, 107 use imagery from July 7, 2026 and four use imagery from November 10, 2018.',
-    edits: 'Street view keeps only the exterior outline of the 111 footprints that intersect the sample, rounded to 0.1 m, and discards every attribute. Edge buildings keep their full outlines. Each outline becomes a plain solid sunk 0.6 m below the lowest ground under it; heights (one storey of 3.2 m, two storeys over 600 m², plus a 0.4 m parapet), wall and roof colours are estimates. The static map omits buildings.',
+    edits: 'Street view keeps only the exterior outline of the 111 footprints that intersect the sample, rounded to 0.1 m, and discards every attribute. Edge buildings keep their full outlines. Each outline becomes an illustrative low-rise building sunk at least 0.6 m below the ground around it. Heights (one storey of 3.2 m, two storeys over 600 m², plus a 0.4 m parapet) are estimates. Roof forms are chosen by pattern, not observed: flat concrete roofs with parapets, or hipped and gabled roofs on rectangular and L-shaped outlines. Windows, window hoods, water tanks, solar panels, roof units and colours are generic and do not show any real home. Nothing rises above the estimated height; eaves reach at most 0.42 m past an outline, above 2.2 m. The static map omits buildings.',
   },
 ];
 
 export const MODELED_FEATURES_NOTICE =
-  'The island and street views use NOAA ground elevations at true vertical scale. The blue bands around the coast are decorative. They do not show depth. Sky, light, ocean shading and land colors are illustrative. In Barrigada Heights, the roads and building outlines come from mapped data. Road widths, surface colors, roofs, and building heights are estimates. Trees and vegetation are not drawn yet.';
+  'The island and street views use NOAA ground elevations at true vertical scale. The blue bands around the coast are decorative. They do not show depth. Sky, light, ocean shading and land colors are illustrative. In Barrigada Heights, the roads and building outlines come from mapped data. Road widths, lane markings, surface colors, roofs, and building heights are estimates. Trees, shrubs, windows and roof fittings are illustrative and placed by a fixed pattern: they are not mapped trees, and they do not show any real home. Planting stays clear of streets and junctions. The sun and its shadows are a fixed morning scene.';
 
 export const DISCLAIMERS: readonly string[] = [
   'Not for navigation: never use this map or future 3D views for maritime, aviation, emergency, or land navigation.',

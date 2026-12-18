@@ -133,7 +133,7 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     await expect(dialog).toContainText('Oak Ridge National Laboratory');
     await expect(dialog).toContainText('CC BY 4.0');
     await expect(dialog).toContainText('Rte 16 and Army Dr');
-    await expect(dialog).toContainText('Trees and vegetation are not drawn yet');
+    await expect(dialog).toContainText('Trees, shrubs, windows and roof fittings are illustrative');
     if (touch) await page.getByTestId('sources-close-btn').tap();
     else await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
