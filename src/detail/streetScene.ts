@@ -21,14 +21,10 @@ import {
 import { sampleGrid } from './detailData';
 import type { DetailDataset, DetailRoad, EN, HeightGrid } from './types';
 
-/** Local frame: x = easting - originE, y = height (m), z = originN - northing. */
-export interface LocalFrame {
-  readonly originE: number;
-  readonly originN: number;
-}
+import { epsg8693ToLocal, type LocalOrigin as LocalFrame } from '../graphics/threeRenderer';
 
-export const toLocal = (frame: LocalFrame, e: number, h: number, n: number): [number, number, number] =>
-  [e - frame.originE, h, frame.originN - n];
+export const toLocal = (frame: LocalFrame, e: number, h: number, n: number) =>
+  epsg8693ToLocal(e, n, h, frame);
 
 const SKY_TOP = new Color('#6fa9cc');
 const SKY_HORIZON = new Color('#e4efe9');
@@ -184,8 +180,8 @@ function densify(path: readonly EN[], spacing: number): EN[] {
 function ribbon(frame: LocalFrame, grid: HeightGrid, path: readonly EN[], width: number, lift: number, out: number[]): void {
   const pts = densify(path, 1.5);
   const half = width / 2;
-  const left: [number, number, number][] = [];
-  const right: [number, number, number][] = [];
+  const left: (readonly [number, number, number])[] = [];
+  const right: (readonly [number, number, number])[] = [];
   for (let i = 0; i < pts.length; i += 1) {
     const prev = pts[Math.max(0, i - 1)]!;
     const next = pts[Math.min(pts.length - 1, i + 1)]!;

@@ -52,3 +52,50 @@ export function iconTarget(): string {
     <path d="M10 2v2M10 16v2M2 10h2M16 10h2"/>
   </svg>`;
 }
+
+export function iconRotateLeft(): string {
+  return `<svg class="icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M4.5 9.5a5.8 5.8 0 1 0 1.7-4.1L4.5 7.1"/>
+    <path d="M4.5 3.6v3.5H8"/>
+  </svg>`;
+}
+
+export function iconRotateRight(): string {
+  return `<svg class="icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M15.5 9.5a5.8 5.8 0 1 1-1.7-4.1l1.7 1.7"/>
+    <path d="M15.5 3.6v3.5H12"/>
+  </svg>`;
+}
+
+export function iconArrowUp(): string {
+  return `<svg class="icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M10 15V5"/>
+    <path d="M5.5 9.5L10 5l4.5 4.5"/>
+  </svg>`;
+}
+
+export function iconArrowDown(): string {
+  return `<svg class="icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M10 5v10"/>
+    <path d="M5.5 10.5L10 15l4.5-4.5"/>
+  </svg>`;
+}
+
+export function iconPlus(): string {
+  return `<svg class="icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" aria-hidden="true">
+    <path d="M10 4.5v11M4.5 10h11"/>
+  </svg>`;
+}
+
+export function iconMinus(): string {
+  return `<svg class="icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" aria-hidden="true">
+    <path d="M4.5 10h11"/>
+  </svg>`;
+}
+
+export function iconRecenter(): string {
+  return `<svg class="icon" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="10" cy="10" r="4.5"/>
+    <path d="M10 2.5v2.5M10 15v2.5M2.5 10H5M15 10h2.5"/>
+  </svg>`;
+}

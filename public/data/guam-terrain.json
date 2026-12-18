@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "crs": "EPSG:8693",
+  "verticalDatum": "GUVD04",
+  "units": "meters",
+  "binaryFile": "/data/guam-terrain.bin",
+  "encoding": "int16-le-decimeters",
+  "elevationScale": 0.1,
+  "nodataInt16": -32768,
+  "bounds": {
+    "minE": 240000.0,
+    "maxE": 280050.0,
+    "minN": 1462000.0,
+    "maxN": 1512400.0
+  },
+  "origin": {
+    "originE": 260025.0,
+    "originN": 1487200.0
+  },
+  "cols": 268,
+  "rows": 337,
+  "stepMeters": 150.0,
+  "stats": {
+    "minElevationMeters": -49.9,
+    "maxElevationMeters": 385.8,
+    "landSamples": 24243,
+    "waterSamples": 4846,
+    "nodataSamples": 61227
+  },
+  "source": {
+    "dataset": "2020 NOAA NGS Topobathy Lidar DEM: Guam (InPort 64812)",
+    "vintage": "2020-01-20 to 2020-07-14 (published 2021)",
+    "agency": "NOAA National Geodetic Survey / Office for Coastal Management",
+    "license": "Public Domain (U.S. Government Work)",
+    "url": "https://www.fisheries.noaa.gov/inport/item/64812",
+    "s3Prefix": "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/dem/NGS_Guam_topobathy_DEM_2020_9323/",
+    "tileCount": 47
+  },
+  "verificationSamples": [
+    {
+      "id": "barrigada-heights-center",
+      "name": "Barrigada Heights tile center",
+      "epsg8693": [
+        264250.0,
+        1492250.0
+      ],
+      "sourceElevationMeters": 133.47,
+      "gridElevationMeters": 135.48
+    },
+    {
+      "id": "mount-lamlam-gnis",
+      "name": "Mount Lamlam (USGS GNIS)",
+      "epsg8693": [
+        246807.7,
+        1475769.3
+      ],
+      "sourceElevationMeters": 281.15,
+      "gridElevationMeters": 264.66
+    },
+    {
+      "id": "hagatna-gnis",
+      "name": "Hag\u00e5t\u00f1a (USGS GNIS)",
+      "epsg8693": [
+        256181.6,
+        1490690.0
+      ],
+      "sourceElevationMeters": 23.28,
+      "gridElevationMeters": 35.78
+    },
+    {
+      "id": "cocos-island-gnis",
+      "name": "Cocos Island (USGS GNIS)",
+      "epsg8693": [
+        245221.0,
+        1464444.0
+      ],
+      "sourceElevationMeters": 3.63,
+      "gridElevationMeters": 1.62
+    },
+    {
+      "id": "ritidian-point-gnis",
+      "name": "Ritidian Point (USGS GNIS)",
+      "epsg8693": [
+        268663.6,
+        1510322.9
+      ],
+      "sourceElevationMeters": 12.76,
+      "gridElevationMeters": 14.78
+    },
+    {
+      "id": "tumon-bay-gnis",
+      "name": "Tumon Bay (USGS GNIS)",
+      "epsg8693": [
+        261434.5,
+        1494847.6
+      ],
+      "sourceElevationMeters": -7.47,
+      "gridElevationMeters": -7.05
+    }
+  ]
+}

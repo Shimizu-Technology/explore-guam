@@ -1,9 +1,12 @@
-import { PerspectiveCamera, SRGBColorSpace, WebGLRenderer } from 'three';
+import { PerspectiveCamera } from 'three';
+import { createSharedWebGLRenderer } from '../graphics/threeRenderer';
+import { rendererName } from '../graphics/webgl2';
 import { buildStreetScene, toLocal } from './streetScene';
 import type { DetailDataset } from './types';
-import { idleInput, WalkModel, type Edge, type WalkInput } from './walkModel';
+import { idleInput, WALK_SPEED_MPS, WalkModel, type Edge, type WalkInput } from './walkModel';
 
 export interface StreetHud {
+  readonly software: boolean;
   readonly layer: HTMLElement;
   readonly location: HTMLElement;
   readonly compass: HTMLElement;
@@ -30,23 +33,6 @@ const PAD_TAP_TURN_DEG = 15;
 const LIMIT_HOLD_MS = 1600;
 const JUNCTION_RADIUS_M = 12;
 
-/**
- * Names the WebGL 2 renderer. Software rasterisers (SwiftShader, llvmpipe) skip
- * multisampling, which costs them about two thirds of each frame.
- */
-export function describeGraphics(): { renderer: string; software: boolean } {
-  try {
-    const probe = document.createElement('canvas').getContext('webgl2');
-    if (!probe) return { renderer: 'unavailable', software: false };
-    const info = probe.getExtension('WEBGL_debug_renderer_info');
-    const renderer = String(info ? probe.getParameter(info.UNMASKED_RENDERER_WEBGL) : probe.getParameter(probe.RENDERER));
-    probe.getExtension('WEBGL_lose_context')?.loseContext();
-    return { renderer, software: /swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer) };
-  } catch {
-    return { renderer: 'unknown', software: false };
-  }
-}
-
 function capture(el: Element, pointerId: number): void {
   try {
     el.setPointerCapture(pointerId);
@@ -65,17 +51,17 @@ function compassWord(heading: number): string {
  * HUD bindings. Movement stops on release, blur, hidden tabs and pointer cancel.
  */
 export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, hud: StreetHud): StreetViewHandle {
-  const canvas = document.createElement('canvas');
-  canvas.className = 'street-canvas';
-  canvas.dataset.testid = 'street-canvas';
-  const graphics = describeGraphics();
-  // Throws when WebGL 2 is unavailable; the host shows the 3D support card.
-  const renderer = new WebGLRenderer({ canvas, antialias: !graphics.software, powerPreference: 'high-performance' });
-  hud.layer.dataset.gpuMode = graphics.software ? 'software' : 'hardware';
-  hud.layer.dataset.gpu = graphics.renderer;
-  renderer.outputColorSpace = SRGBColorSpace;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  viewport.appendChild(canvas);
+  const handle = createSharedWebGLRenderer(viewport, {
+    view: 'street',
+    antialias: !hud.software,
+    maxPixelRatio: hud.software ? 1 : 1.5,
+    shadows: false,
+    onContextLost: hud.onContextLost,
+  });
+  if (!handle) throw new Error('Street view needs WebGL 2.');
+  const { renderer, canvas } = handle;
+  hud.layer.dataset.gpuMode = hud.software ? 'software' : 'hardware';
+  hud.layer.dataset.gpu = rendererName(renderer.getContext());
 
   const street = buildStreetScene(dataset);
   const walk = new WalkModel(dataset);
@@ -101,7 +87,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   const resize = () => {
     const w = viewport.clientWidth || 1;
     const h = viewport.clientHeight || 1;
-    renderer.setSize(w, h, false);
+    handle.resize(w, h);
     camera.aspect = w / h;
     // Portrait screens get a wider vertical view so the street stays readable.
     camera.fov = w < h ? 72 : 62;
@@ -191,6 +177,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     last = now;
     let moving = false;
     if (!paused) {
+      for (const held of padHeld.values()) held.sampled = true;
       const input = readInput();
       if (input.forward || input.strafe || input.turn || input.look) {
         const result = walk.step(input, dt);
@@ -253,7 +240,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   // On-screen pad: hold to move, a click or Enter takes one step.
   // Each held pad button remembers its pointer, so a second finger dragging to look
   // can lift without stopping the walk.
-  const padHeld = new Map<number, { move: string; btn: HTMLElement }>();
+  const padHeld = new Map<number, { move: string; btn: HTMLElement; sampled: boolean }>();
   const applyPad = () => {
     const moves = new Set([...padHeld.values()].map((h) => h.move));
     padInput.forward = (moves.has('forward') ? 1 : 0) - (moves.has('back') ? 1 : 0);
@@ -263,39 +250,45 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     const held = padHeld.get(event.pointerId);
     if (!held) return;
     padHeld.delete(event.pointerId);
+    // A fast tap can start and end between two rendered frames.
+    if (!held.sampled && event.type === 'pointerup') stepOnce(held.move);
     if (![...padHeld.values()].some((h) => h.btn === held.btn)) held.btn.classList.remove('pad-btn--held');
     applyPad();
   };
-  let suppressClick = false;
+  const stepOnce = (move: string) => {
+    if (move === 'forward' || move === 'back') {
+      const step = walk.step({ ...idleInput(), forward: move === 'forward' ? 1 : -1 }, PAD_TAP_STEP_M / WALK_SPEED_MPS);
+      showLimit(step.limits, performance.now());
+    } else if (move === 'turn-left' || move === 'turn-right') {
+      walk.look(move === 'turn-left' ? -PAD_TAP_TURN_DEG : PAD_TAP_TURN_DEG, 0);
+    }
+    dirty = true;
+  };
   const padButtons = [...hud.pad.querySelectorAll<HTMLButtonElement>('.pad-btn')];
   const padCleanups: (() => void)[] = [];
   for (const btn of padButtons) {
     const move = btn.dataset.move!;
     const holdable = move === 'forward' || move === 'back' || move === 'turn-left' || move === 'turn-right';
     const down = (event: PointerEvent) => {
-      if (paused || !holdable) return;
+      if (paused || !holdable || event.button !== 0) return;
       event.preventDefault();
       capture(btn, event.pointerId);
-      padHeld.set(event.pointerId, { move, btn });
+      padHeld.set(event.pointerId, { move, btn, sampled: false });
       btn.classList.add('pad-btn--held');
       applyPad();
-      suppressClick = true;
     };
-    const click = () => {
+    const click = (event: MouseEvent) => {
       if (paused) return;
-      if (suppressClick && holdable) {
-        suppressClick = false;
+      if (holdable) {
+        // Pointer movement is handled on press/release. Keyboard clicks have no click count.
+        if (event.detail === 0) stepOnce(move);
         return;
       }
-      suppressClick = false;
       if (move === 'turn-around') walk.look(180, 0);
       else if (move === 'run') {
         padRun = !padRun;
         btn.setAttribute('aria-pressed', String(padRun));
-      } else if (move === 'forward') showLimit(walk.step({ ...idleInput(), forward: 1 }, PAD_TAP_STEP_M / 4).limits, performance.now());
-      else if (move === 'back') showLimit(walk.step({ ...idleInput(), forward: -1 }, PAD_TAP_STEP_M / 4).limits, performance.now());
-      else if (move === 'turn-left') walk.look(-PAD_TAP_TURN_DEG, 0);
-      else if (move === 'turn-right') walk.look(PAD_TAP_TURN_DEG, 0);
+      }
       dirty = true;
     };
     const context = (event: Event) => event.preventDefault();
@@ -316,11 +309,6 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     applyPad();
   };
 
-  const onContextLost = (event: Event) => {
-    event.preventDefault();
-    hud.onContextLost();
-  };
-
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('keyup', onKeyUp);
   document.addEventListener('pointerup', releasePointer, true);
@@ -332,7 +320,6 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   canvas.addEventListener('pointerup', onPointerEnd);
   canvas.addEventListener('pointercancel', onPointerEnd);
   canvas.addEventListener('lostpointercapture', onPointerEnd);
-  canvas.addEventListener('webglcontextlost', onContextLost);
   if (!reducedMotion) canvas.classList.add('street-canvas--fade');
 
   syncHud(false);
@@ -345,6 +332,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     reset() {
       stopAll();
       stopPad();
+      padRun = false;
+      hud.pad.querySelector('[data-move="run"]')?.setAttribute('aria-pressed', 'false');
       walk.reset();
       showLimit([], Infinity);
       dirty = true;
@@ -369,13 +358,10 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       document.removeEventListener('pointercancel', releasePointer, true);
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisibility);
-      canvas.removeEventListener('webglcontextlost', onContextLost);
       for (const fn of padCleanups) fn();
       padRun = false;
       street.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
-      canvas.remove();
+      handle.dispose();
       hud.limit.classList.remove('street-limit--on');
       hud.limit.textContent = '';
       const d = hud.layer.dataset;

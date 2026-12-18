@@ -26,15 +26,16 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
   },
   {
     id: 'noaa-lidar-2020',
-    title: 'Barrigada Heights Ground Elevation (street view)',
+    title: 'Guam 3D Ground Elevation & Coastal Bathymetry (NOAA 2020 DEM)',
     status: 'active',
-    vintage: '2020 NOAA NGS Topobathy Lidar DEM, Guam (collected January–July 2020)',
-    agency: 'NOAA National Geodetic Survey and Office for Coastal Management',
+    vintage: '2020 NOAA NGS Topobathy Lidar DEM (surveyed Jan 20 – Jul 14, 2020; published 2021)',
+    agency: 'NOAA National Geodetic Survey / Office for Coastal Management',
     license: 'Public Domain (U.S. Government Work)',
     sourceUrl: 'https://www.fisheries.noaa.gov/inport/item/64812',
     provenance:
-      '1 m bare-earth DEM tile 2020_260000e_1495000n (EPSG:8693, GUVD04 heights). The 500 m sample uses the nominal bounds of lidar tile 20200123_264000e_1492500n (264000–264500 E, 1492000–1492500 N).',
-    edits: 'Resampled bilinearly to 1 m posts at whole metres inside the sample and 10 m posts for the surrounding 1.5 km backdrop, stored to 1 cm. True vertical scale. Street view walks this ground at 1.6 m eye height. Bare earth only: trees and wires are not included.',
+      'InPort 64812 (NGS_Guam_topobathy_DEM_2020_9323), 47 1 m GeoTIFF tiles in EPSG:8693 (NAD83(MA11) / UTM zone 55N) and GUVD04 vertical meters. Also defines the 500 m × 500 m Barrigada Heights sample bounds (tile 20200123_264000e_1492500n: 264000–264500 E, 1492000–1492500 N).',
+    edits:
+      'Downsampled offline to a 150 m overview grid (268 × 337 samples, 0.1 m Int16 quantization, 15 m node window mean) at true 1:1 vertical scale with no exaggeration. Where the survey has gaps, the model shows water at an assumed depth. Coarse overview spacing smooths fine cliffs and predates post-2020 grading or coastal change. For street view, we resampled bare-earth tile 2020_260000e_1495000n bilinearly at 1 m spacing in the sample and 10 m across the surrounding 1.5 km, storing heights to 1 cm. The walking camera sits 1.6 m above the ground.',
   },
   {
     id: 'census-tigerweb-roads',
@@ -63,7 +64,7 @@ export const SOURCE_CREDITS: readonly SourceCredit[] = [
 ];
 
 export const MODELED_FEATURES_NOTICE =
-  'The blue bands around the coast are decorative. They do not show depth. Island shading is illustrative. In the Barrigada Heights street view, ground heights and road and building positions come from the sources below, while road widths, building heights, roofs, surface colors and the sky are estimated. Trees and vegetation are not drawn yet; later 3D views will add estimated trees, vegetation, surface colors, roofs, and building heights.';
+  'The island and street views use NOAA ground elevations at true vertical scale. The blue bands around the coast are decorative. They do not show depth. Sky, light, ocean shading and land colors are illustrative. In Barrigada Heights, the roads and building outlines come from mapped data. Road widths, surface colors, roofs, and building heights are estimates. Trees and vegetation are not drawn yet.';
 
 export const DISCLAIMERS: readonly string[] = [
   'Not for navigation: never use this map or future 3D views for maritime, aviation, emergency, or land navigation.',

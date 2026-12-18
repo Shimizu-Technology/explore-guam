@@ -6,7 +6,7 @@ The street view loads two local files on demand when a visitor chooses **Walk N 
 | --- | ---: | --- |
 | `public/data/barrigada-detail.json` | 33,220 | Roads, building solids, junction checks, start pose, input checksums |
 | `public/data/barrigada-ground.bin` | 547,604 | Ground heights, Uint16 little-endian centimetres above 73 m, rows south to north |
-| `dist/assets/streetView-*.js` | about 545,000 (139,000 gzip) | Three.js 0.187.0 and the street view, loaded with the data |
+| `dist/assets/streetView-*.js` | about 16,400 (6,760 gzip) | Street renderer and controls, loaded with the data |
 
 All horizontal coordinates are EPSG:8693 (NAD83(MA11) / UTM zone 55N) metres. Heights are GUVD04 (Geoid12B) metres from the NOAA DEM. The scene uses a local frame with `x = easting − 264250`, `y = height`, `z = 1492250 − northing`, so north is `−z` and the vertical scale is true.
 
@@ -74,7 +74,7 @@ The script stops if the DEM is not EPSG:8693 LZW float32 PixelIsPoint, if a quer
 
 ## Runtime behaviour
 
-- The street data and Three.js load only after **Walk**, from this origin. Nothing contacts another host.
+- The island and street scenes share Three.js. The street module and its data load locally after **Walk**. A return visit reuses them until reload.
 - The loader rejects data whose bounds differ from 264000–264500 E and 1492000–1492500 N, whose grid does not cover the sample, or whose roads, buildings or start are malformed. A ground file of the wrong length is rejected. Visitors see **Street view unavailable** with Retry and Island and no technical detail.
 - Data with no roads or buildings shows **No street data found** with Retry and Island.
 - **Island** during loading aborts both requests. A late response is ignored.

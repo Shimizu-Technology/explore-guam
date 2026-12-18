@@ -51,13 +51,14 @@ export async function activate(locator: Locator, testInfo: TestInfo, viaKeyboard
 
 /** Selects Barrigada Heights on the map, then Walk: two taps from the loaded overview. */
 export async function enterStreetView(page: Page, testInfo: TestInfo): Promise<Locator> {
-  await expect(page.getByTestId('guam-atlas-svg')).toHaveAttribute('data-view', 'island');
+  await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
   await activate(page.getByTestId('target-barrigada-heights'), testInfo);
   const walk = page.getByTestId('walk-btn');
   await expect(walk).toBeVisible();
   await activate(walk, testInfo);
   const street = page.getByTestId('street-view');
   await expect(street).toBeVisible();
+  await expect(page.getByTestId('island-3d-canvas')).toHaveCount(0);
   return street;
 }
 

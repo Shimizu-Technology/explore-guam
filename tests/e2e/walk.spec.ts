@@ -143,11 +143,14 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     // Island returns to the full overview; reload also starts there.
     await activate(page.getByTestId('street-island-btn'), testInfo);
     await expect(street).toBeHidden();
-    await expect(page.getByTestId('guam-atlas-svg')).toHaveAttribute('data-view', 'island');
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
     await expect(page.getByTestId('target-detail-card')).toBeHidden();
     await expect(page.getByTestId('street-canvas')).toHaveCount(0);
+    await expect(page.getByTestId('target-barrigada-heights')).toBeFocused();
+    await expect(page.locator('canvas')).toHaveCount(1);
+    await expect(page.getByTestId('select-barrigada-btn')).toHaveAttribute('aria-pressed', 'false');
     await page.reload();
-    await expect(page.getByTestId('guam-atlas-svg')).toHaveAttribute('data-view', 'island');
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
     await expect(page.getByTestId('street-view')).toBeHidden();
 
     expect(blocked).toEqual([]);
@@ -229,7 +232,7 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     release();
     await page.waitForTimeout(800);
     await expect(street).toBeHidden();
-    await expect(page.getByTestId('guam-atlas-svg')).toHaveAttribute('data-view', 'island');
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
 
     // Next entry: the ground request fails.
     await enterStreetView(page, testInfo);
@@ -253,7 +256,7 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     test.skip(browserName !== 'chromium', 'Network throttling uses the Chromium DevTools protocol');
     await enforceLocalOnly(page);
     await page.goto('/');
-    await expect(page.getByTestId('guam-atlas-svg')).toBeVisible();
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Network.enable');
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
@@ -270,7 +273,7 @@ test.describe('p1.03 Barrigada Heights street view', () => {
       const sizes = await request.sizes();
       bytes[url.pathname.replace(/-[\w-]{8}\.js$/, '.js')] = sizes.responseBodySize + sizes.responseHeadersSize;
     });
-    await activate(page.getByTestId('target-barrigada-heights'), testInfo);
+    await activate(page.getByTestId('select-barrigada-btn'), testInfo);
     const started = Date.now();
     await activate(page.getByTestId('walk-btn'), testInfo);
     const street = await waitReady(page);
@@ -322,6 +325,47 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     }
     expect(detailBytes).toBeGreaterThan(500_000);
     expect(enterMs).toBeLessThan(8_000);
+  });
+
+  test('keeps quick steps responsive, resets running and releases graphics across repeat visits', async ({ page }, testInfo) => {
+    await enforceLocalOnly(page);
+    const requests: string[] = [];
+    page.on('request', (r) => {
+      if (/barrigada-|streetView-/.test(r.url())) requests.push(r.url());
+    });
+    await page.goto('/');
+    const island = page.getByTestId('island-3d-viewport');
+    await expect(island).toHaveAttribute('data-distance', /\d+/);
+    const home = await island.getAttribute('data-distance');
+    expect(requests).toEqual([]);
+    await enterStreetView(page, testInfo);
+    await waitReady(page);
+    const firstLoad = [...requests];
+    expect(firstLoad.some((url) => url.includes('barrigada-ground.bin'))).toBe(true);
+    const forward = page.locator('.pad-btn[data-move="forward"]');
+    const position = await centre(forward);
+    for (let i = 0; i < 2; i++) {
+      const before = (await pose(page)).e;
+      if (isTouch(testInfo)) await page.touchscreen.tap(position.x, position.y);
+      else await page.mouse.click(position.x, position.y);
+      await expect.poll(async () => (await pose(page)).e).toBeGreaterThan(before);
+    }
+    const run = page.locator('.pad-btn[data-move="run"]');
+    await activate(run, testInfo);
+    await expect(run).toHaveAttribute('aria-pressed', 'true');
+    await activate(page.getByTestId('street-reset-btn'), testInfo);
+    await expect(run).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('Escape');
+    await expect(island).toHaveAttribute('data-distance', home!);
+    await enterStreetView(page, testInfo);
+    await waitReady(page);
+    expect(requests).toEqual(firstLoad);
+    await page.getByTestId('street-canvas').dispatchEvent('webglcontextlost', { cancelable: true });
+    await expect(page.getByTestId('street-unsupported')).toBeVisible();
+    await expect(page.locator('canvas')).toHaveCount(0);
+    await activate(page.getByTestId('street-retry-btn'), testInfo);
+    await waitReady(page);
+    await expect(page.locator('canvas')).toHaveCount(1);
   });
 
   test('reduced motion skips the street fade', async ({ page }, testInfo) => {

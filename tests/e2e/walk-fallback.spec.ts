@@ -88,6 +88,6 @@ test.describe('p1.03 street view without WebGL 2', () => {
     await expect(page.getByTestId('street-unsupported')).toBeVisible();
     await activate(page.getByTestId('street-card-island-btn'), testInfo);
     await expect(page.getByTestId('street-view')).toBeHidden();
-    await expect(page.getByTestId('guam-atlas-svg')).toHaveAttribute('data-view', 'island');
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
   });
 });

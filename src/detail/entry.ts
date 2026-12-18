@@ -223,6 +223,7 @@ export function mountStreetViewHost(
     try {
       view = mod.createStreetView(viewport, dataset, {
         layer,
+        software: controller.getState().softwareGraphics,
         location: q('street-location'),
         compass: q('street-compass'),
         limit: q('street-limit'),
@@ -274,7 +275,10 @@ export function mountStreetViewHost(
     setHostState('loading');
     showCard('loading');
     islandBtn.focus();
-    void session.open();
+    // A cached dataset can mount synchronously. Let the island release its context first.
+    queueMicrotask(() => {
+      if (wasStreetView) void session.open();
+    });
   };
 
   const close = () => {
@@ -296,7 +300,11 @@ export function mountStreetViewHost(
       const hadFocus = layer.contains(document.activeElement);
       close();
       if (hadFocus || document.activeElement === document.body) {
-        shell.querySelector<SVGGElement>('[data-testid="target-barrigada-heights"]')?.focus();
+        // The island is mounted by the next session listener.
+        queueMicrotask(() => {
+          if (controller.getState().streetView || controller.getState().sourcesOpen) return;
+          shell.querySelector<HTMLElement | SVGElement>('[data-testid="target-barrigada-heights"]')?.focus();
+        });
       }
     }
     if (state.streetView && state.sourcesOpen !== wasSourcesOpen) {

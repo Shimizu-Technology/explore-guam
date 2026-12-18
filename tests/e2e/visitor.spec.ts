@@ -33,10 +33,31 @@ async function enforceLocalOnlyNetwork(page: Page): Promise<string[]> {
   return blockedUrls;
 }
 
+/**
+ * Forces the 2D static atlas fallback (WebGL 2 unavailable) so p1.01 fallback and
+ * accessibility tests remain deterministic alongside the p1.02 3D overview suite.
+ */
+async function forceStaticFallback(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
+      contextId: string,
+      options?: unknown,
+    ): RenderingContext | null {
+      if (contextId === 'webgl2') {
+        return null;
+      }
+      return originalGetContext.call(this, contextId as '2d', options as CanvasRenderingContext2DSettings);
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+}
+
 test.describe('Explore Guam p1.01 visitor journeys', () => {
   test('renders full-bleed EPSG:8693 Guam atlas with zero outbound requests, accessible controls, and Sources focus return', async ({
     page,
   }, testInfo) => {
+    await forceStaticFallback(page);
     const blockedUrls = await enforceLocalOnlyNetwork(page);
     const consoleErrors: string[] = [];
     page.on('console', (msg) => {
@@ -162,7 +183,7 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
     await expect(dialog).toContainText('Not for navigation');
     await expect(dialog).toContainText('Neither live nor survey-grade');
     await expect(dialog).toContainText('Simulated access does not establish');
-    await expect(dialog).toContainText('trees, vegetation, surface colors, roofs, and building heights');
+    await expect(dialog).toContainText('Road widths, surface colors, roofs, and building heights are estimates');
     await expect(dialog).toContainText('cb_2023_us_state_500k');
     await expect(dialog).toContainText('GNIS Domestic Names');
     await expect(dialog).toContainText('January 1, 2026');
@@ -272,6 +293,7 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
   test('shows visible loading state and recovers from missing map data via retry', async ({
     page,
   }, testInfo) => {
+    await forceStaticFallback(page);
     const blockedUrls = await enforceLocalOnlyNetwork(page);
 
     let release!: () => void;
@@ -311,6 +333,7 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
   });
 
   test('explains invalid geography without exposing technical errors and can retry', async ({ page }) => {
+    await forceStaticFallback(page);
     await page.route('**/data/guam-map.json', route => route.fulfill({
       json: { islands: [] },
     }), { times: 1 });
@@ -323,6 +346,7 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
   });
 
   test('cancelling a delayed map leaves a working retry', async ({ page }) => {
+    await forceStaticFallback(page);
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
     await page.route('**/data/guam-map.json', async route => {
@@ -342,6 +366,7 @@ test.describe('Explore Guam p1.01 visitor journeys', () => {
   });
 
   test('respects prefers-reduced-motion without breaking rendering or controls', async ({ page }) => {
+    await forceStaticFallback(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await expect(page.getByTestId('guam-atlas-svg')).toBeVisible();
