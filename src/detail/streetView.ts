@@ -163,9 +163,12 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
 
   let street: ReturnType<typeof buildStreetScene>;
   try {
-    // Software graphics and touch devices get the lighter planting and shadow map.
-    const lite = hud.software || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
-    street = buildStreetScene(dataset, { quality: lite ? 'lite' : 'full' });
+    // Software graphics fall back to plain vertex-coloured surfaces without
+    // textures or leaf clusters; touch hardware keeps lite colour textures;
+    // desktop GPUs get full relief and bark textures.
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const quality = hud.software ? 'software' : coarse ? 'lite' : 'full';
+    street = buildStreetScene(dataset, { quality });
   } catch (error) {
     handle.dispose();
     throw error;

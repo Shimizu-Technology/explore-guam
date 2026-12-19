@@ -612,6 +612,32 @@ describe('landscape continuity', () => {
     }
   });
 
+  it('faces every road, kerb and paint triangle upward, since they draw one-sided', () => {
+    for (const name of ['roads', 'road-edges', 'lane-lines']) {
+      const g = mesh(view, name).geometry;
+      const p = g.getAttribute('position');
+      const idx = g.getIndex();
+      const count = idx ? idx.count : p.count;
+      const at = (k: number) => (idx ? idx.getX(k) : k);
+      const a = new Vector3();
+      const b = new Vector3();
+      const c = new Vector3();
+      expect(count, name).toBeGreaterThan(0);
+      let faced = 0;
+      for (let t = 0; t < count; t += 3) {
+        a.fromBufferAttribute(p, at(t));
+        b.fromBufferAttribute(p, at(t + 1));
+        c.fromBufferAttribute(p, at(t + 2));
+        const normal = b.clone().sub(a).cross(c.clone().sub(a));
+        // Clipping leaves a few zero-area triangles with repeated corners; they draw nothing.
+        if (normal.lengthSq() < 1e-12) continue;
+        if (!(normal.y > 0)) throw new Error(`${name} triangle ${t / 3} faces down`);
+        faced += 1;
+      }
+      expect(faced, name).toBeGreaterThan(count / 3 - 20);
+    }
+  });
+
   it('meets the ground edge at its exact heights, with no step at the boundary', () => {
     const strip = mesh(view, 'edge-strip').geometry.getAttribute('position');
     let onEdge = 0;

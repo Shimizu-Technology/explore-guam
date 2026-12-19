@@ -251,16 +251,50 @@ export function insetRing(ring: readonly EN[], d: number): EN[] | null {
 class Builder {
   readonly pos: number[] = [];
   readonly col: number[] = [];
+  readonly uv: number[] = [];
   // One range per footprint, including empty soffit ranges. A single material
   // keeps the batch in one draw call while retaining building boundaries.
   readonly ends: number[] = [];
+  private readonly flatUv: readonly [number, number];
+  private textured = false;
+  private uvOffU = 0;
+  private uvOffV = 0;
+
+  constructor(flatUv: readonly [number, number] = [0.5, 0.5]) {
+    this.flatUv = flatUv;
+  }
+
+  setTextured(on: boolean, offU = 0, offV = 0): void {
+    this.textured = on;
+    this.uvOffU = offU;
+    this.uvOffV = offV;
+  }
 
   finishBuilding(): void {
     this.ends.push(this.pos.length / 3);
   }
 
+  private pushUv(p: V3, facing: V3, useTexture: boolean): void {
+    if (!useTexture) {
+      this.uv.push(this.flatUv[0], this.flatUv[1]);
+      return;
+    }
+    if (Math.abs(facing[1]) > 0.5) {
+      this.uv.push(p[0] / 4.2 + this.uvOffU, p[2] / 4.2 + this.uvOffV);
+      return;
+    }
+    const hLen = Math.hypot(facing[0], facing[2]) || 1;
+    const tx = -facing[2] / hLen;
+    const tz = facing[0] / hLen;
+    this.uv.push((p[0] * tx + p[2] * tz) / 3.4 + this.uvOffU, p[1] / 3.4 + this.uvOffV);
+  }
+
   /** Triangle wound so its face normal points along `facing` (local x, y, z). */
-  tri(a: V3, b: V3, c: V3, color: Color, facing: V3): void {
+  tri(a: V3, b: V3, c: V3, color: Color, facing: V3, flat = false): void {
+    this.triCols(a, b, c, color, color, color, facing, flat);
+  }
+
+  triCols(a: V3, b: V3, c: V3, ca: Color, cb: Color, cc: Color, facing: V3, flat = false): void {
     const ux = b[0] - a[0];
     const uy = b[1] - a[1];
     const uz = b[2] - a[2];
@@ -271,19 +305,33 @@ class Builder {
     const ny = uz * vx - ux * vz;
     const nz = ux * vy - uy * vx;
     const flip = nx * facing[0] + ny * facing[1] + nz * facing[2] < 0;
-    this.pos.push(...a, ...(flip ? c : b), ...(flip ? b : c));
-    for (let k = 0; k < 3; k += 1) this.col.push(color.r, color.g, color.b);
+    const p1 = flip ? c : b;
+    const p2 = flip ? b : c;
+    const c1 = flip ? cc : cb;
+    const c2 = flip ? cb : cc;
+    this.pos.push(...a, ...p1, ...p2);
+    this.col.push(ca.r, ca.g, ca.b, c1.r, c1.g, c1.b, c2.r, c2.g, c2.b);
+    const useTex = this.textured && !flat;
+    this.pushUv(a, facing, useTex);
+    this.pushUv(p1, facing, useTex);
+    this.pushUv(p2, facing, useTex);
   }
 
-  quad(a: V3, b: V3, c: V3, d: V3, color: Color, facing: V3): void {
-    this.tri(a, b, c, color, facing);
-    this.tri(a, c, d, color, facing);
+  quad(a: V3, b: V3, c: V3, d: V3, color: Color, facing: V3, flat = false): void {
+    this.tri(a, b, c, color, facing, flat);
+    this.tri(a, c, d, color, facing, flat);
+  }
+
+  quadGrad(a: V3, b: V3, c: V3, d: V3, bottomColor: Color, topColor: Color, facing: V3, flat = false): void {
+    this.triCols(a, b, c, bottomColor, bottomColor, topColor, facing, flat);
+    this.triCols(a, c, d, bottomColor, topColor, topColor, facing, flat);
   }
 
   geometry(): BufferGeometry {
     const geom = new BufferGeometry();
     geom.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
     geom.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+    geom.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
     let start = 0;
     for (const end of this.ends) {
       geom.addGroup(start, end - start, 0);
@@ -302,6 +350,8 @@ export interface ArchitectureOptions {
   readonly groundAt: (e: number, n: number) => number;
   /** Fewer details for software rendering. */
   readonly lite?: boolean;
+  /** Neutral flat UV texel for outside-corridor illustrative buildings. */
+  readonly concreteFlatUv?: readonly [number, number];
 }
 
 export interface BuildingGeometries {
@@ -313,12 +363,19 @@ export interface BuildingGeometries {
 
 /** All buildings as two batched, vertex-coloured meshes. */
 export function buildingsGeometry(frame: LocalOrigin, buildings: readonly DetailBuilding[], opts: ArchitectureOptions): BuildingGeometries {
-  const out = new Builder();
-  const under = new Builder();
+  const out = new Builder(opts.concreteFlatUv);
+  const under = new Builder(opts.concreteFlatUv);
   const L = (e: number, n: number, h: number): V3 => epsg8693ToLocal(e, n, h, frame);
   const c = new Color();
+  const cBot = new Color();
+  const cTop = new Color();
+  const plinthBot = PLINTH.clone().multiplyScalar(0.84);
+  const plinthTopCol = PLINTH.clone().multiplyScalar(0.98);
   buildings.forEach((b, bi) => {
     const plan = planBuilding(b, bi);
+    const corridor = Boolean(b.roof);
+    out.setTextured(corridor, hash(bi * 29 + 1) * 3, hash(bi * 43 + 7) * 3);
+    under.setTextured(false);
     const wall = new Color(plan.wall);
     const roof = new Color(plan.roof);
     const ring = b.ring;
@@ -345,10 +402,20 @@ export function buildingsGeometry(frame: LocalOrigin, buildings: readonly Detail
       const out3: V3 = [oe, 0, -on];
       const b0 = bottomAt(e0, n0);
       const b1 = bottomAt(e1, n1);
-      out.quad(L(e0, n0, b0), L(e1, n1, b1), L(e1, n1, plinthTop), L(e0, n0, plinthTop), PLINTH, out3);
+      if (corridor) {
+        out.quadGrad(L(e0, n0, b0), L(e1, n1, b1), L(e1, n1, plinthTop), L(e0, n0, plinthTop), plinthBot, plinthTopCol, out3);
+      } else {
+        out.quad(L(e0, n0, b0), L(e1, n1, b1), L(e1, n1, plinthTop), L(e0, n0, plinthTop), PLINTH, out3);
+      }
       const shade = 0.96 + 0.04 * hash(bi * 31 + i);
       c.copy(wall).multiplyScalar(shade);
-      out.quad(L(e0, n0, plinthTop), L(e1, n1, plinthTop), L(e1, n1, plan.wallTop), L(e0, n0, plan.wallTop), c, out3);
+      if (corridor) {
+        cBot.copy(c).multiplyScalar(0.91);
+        cTop.copy(c).multiplyScalar(0.95);
+        out.quadGrad(L(e0, n0, plinthTop), L(e1, n1, plinthTop), L(e1, n1, plan.wallTop), L(e0, n0, plan.wallTop), cBot, cTop, out3);
+      } else {
+        out.quad(L(e0, n0, plinthTop), L(e1, n1, plinthTop), L(e1, n1, plan.wallTop), L(e0, n0, plan.wallTop), c, out3);
+      }
       windowsOnWall(out, under, L, b, bi, i, plan, [e0, n0], [e1, n1], [oe, on], wall, opts);
     }
 
@@ -560,7 +627,13 @@ function measuredBuilding(
   const floor = Math.min(groundMax, minEdgeZ - 2.3);
   const plinthTop = Math.min(floor + 0.3, minEdgeZ - 0.4);
   const wallColor = new Color();
+  const wallBot = new Color();
+  const wallTopCol = new Color();
+  const plinthBot = PLINTH.clone().multiplyScalar(0.84);
+  const plinthTopCol = PLINTH.clone().multiplyScalar(0.98);
   const frameColor = FRAME.clone().lerp(wall, 0.3);
+  const glassBot = new Color('#2b3840');
+  const glassTop = new Color('#475c68');
 
   for (const seg of wallSegs) {
     const out3: V3 = [seg.oe, 0, -seg.on];
@@ -568,10 +641,12 @@ function measuredBuilding(
     const b1 = bottomAt(seg.eb, seg.nb);
     const p0 = Math.max(b0 + 0.05, Math.min(plinthTop, seg.za - 0.05));
     const p1 = Math.max(b1 + 0.05, Math.min(plinthTop, seg.zb - 0.05));
-    out.quad(L(seg.ea, seg.na, b0), L(seg.eb, seg.nb, b1), L(seg.eb, seg.nb, p1), L(seg.ea, seg.na, p0), PLINTH, out3);
+    out.quadGrad(L(seg.ea, seg.na, b0), L(seg.eb, seg.nb, b1), L(seg.eb, seg.nb, p1), L(seg.ea, seg.na, p0), plinthBot, plinthTopCol, out3);
     const shade = 0.96 + 0.04 * hash(bi * 31 + seg.wi);
     wallColor.copy(wall).multiplyScalar(shade);
-    out.quad(L(seg.ea, seg.na, p0), L(seg.eb, seg.nb, p1), L(seg.eb, seg.nb, seg.zb), L(seg.ea, seg.na, seg.za), wallColor, out3);
+    wallBot.copy(wallColor).multiplyScalar(0.91);
+    wallTopCol.copy(wallColor).multiplyScalar(0.95);
+    out.quadGrad(L(seg.ea, seg.na, p0), L(seg.eb, seg.nb, p1), L(seg.eb, seg.nb, seg.zb), L(seg.ea, seg.na, seg.za), wallBot, wallTopCol, out3);
 
     // Subtle generic windows (no hoods or projections beyond 3 cm glass/frame) when wall height allows.
     const len = Math.hypot(seg.eb - seg.ea, seg.nb - seg.na);
@@ -596,8 +671,8 @@ function measuredBuilding(
         const at = (e: number, n: number, h: number, off: number) => L(e + seg.oe * off, n + seg.on * off, h);
         const f = 0.07;
         out.quad(at(ea - te * f, na - tn * f, sill - f, 0.015), at(eb + te * f, nb + tn * f, sill - f, 0.015),
-          at(eb + te * f, nb + tn * f, head + f, 0.015), at(ea - te * f, na - tn * f, head + f, 0.015), frameColor, out3);
-        out.quad(at(ea, na, sill, 0.03), at(eb, nb, sill, 0.03), at(eb, nb, head, 0.03), at(ea, na, head, 0.03), GLASS, out3);
+          at(eb + te * f, nb + tn * f, head + f, 0.015), at(ea - te * f, na - tn * f, head + f, 0.015), frameColor, out3, true);
+        out.quadGrad(at(ea, na, sill, 0.03), at(eb, nb, sill, 0.03), at(eb, nb, head, 0.03), at(ea, na, head, 0.03), glassBot, glassTop, out3, true);
       }
     }
   }
@@ -776,8 +851,8 @@ function windowsOnWall(
       const at = (e: number, n: number, h: number, off: number) => L(e + oe * off, n + on * off, h);
       const f = 0.08;
       out.quad(at(ea - te * f, na - tn * f, sill - f, 0.015), at(eb + te * f, nb + tn * f, sill - f, 0.015),
-        at(eb + te * f, nb + tn * f, head + f, 0.015), at(ea - te * f, na - tn * f, head + f, 0.015), frameColor, out3);
-      out.quad(at(ea, na, sill, 0.03), at(eb, nb, sill, 0.03), at(eb, nb, head, 0.03), at(ea, na, head, 0.03), GLASS, out3);
+        at(eb + te * f, nb + tn * f, head + f, 0.015), at(ea - te * f, na - tn * f, head + f, 0.015), frameColor, out3, true);
+      out.quad(at(ea, na, sill, 0.03), at(eb, nb, sill, 0.03), at(eb, nb, head, 0.03), at(ea, na, head, 0.03), GLASS, out3, true);
       if (hooded && !opts.lite) {
         const y0 = head + 0.12;
         const y1 = y0 + 0.1;

@@ -14,10 +14,9 @@ concurrency:
 
 jobs:
   verify:
-    name: Typecheck, lint, unit & visitor checks
+    name: Typecheck, lint, unit tests & build
     runs-on: ubuntu-latest
-    # Two serial software-rendered traversals now include both Route 16 carriageways.
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,8 +38,37 @@ jobs:
       - name: Run typecheck, lint, unit tests, and production build
         run: npm run check
 
+  visitor:
+    # Each viewport runs on its own runner, so the two serial software-rendered
+    # traversals no longer share one job's time budget. Each job still runs one
+    # worker, so frame and entry timings are measured alone on their runner.
+    name: Visitor checks (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop-chrome, mobile-touch]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run headless Playwright visitor checks (1280px & 390px touch)
-        run: npm run test:e2e
+      - name: Run headless Playwright visitor checks
+        run: npx playwright test --project=${{ matrix.project }}
