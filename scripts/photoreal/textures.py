@@ -175,14 +175,23 @@ def bleed(canvas, radius):
     return Image.fromarray(np.concatenate([np.clip(rgb, 0, 255), arr[..., 3:]], axis=-1).astype(np.uint8), 'RGBA')
 
 
+def normalise(img, target):
+    """Scale a cluster's leaf colour to a common mean so variants differ in form, not brightness."""
+    arr = np.asarray(img).astype(np.float32)
+    m = arr[..., 3] > 107
+    mean = arr[m][:, :3].mean(0)
+    arr[..., :3] = np.clip(arr[..., :3] * (np.array(target) / np.maximum(mean, 1)), 0, 255)
+    return Image.fromarray(arr.astype(np.uint8), 'RGBA')
+
+
 broad = leaves_from('LeafSet024', (3, 3))
 fine = leaves_from('LeafSet019', (1, 3))
 long_ = leaves_from('LeafSet013', (6, 1))[:4]  # the last two are heavily spotted
 # 2x2 atlas, 1024 per variant: mango-like rosettes, round-leaf rosettes, tangantangan sprays, mixed.
 atlas = Image.new('RGBA', (2048, 2048))
-atlas.paste(rosette_cluster(long_, 11, rosettes=85, per=(6, 10), length=(0.11, 0.15), hue=(0.82, 0.95, 0.78)), (0, 0))
-atlas.paste(rosette_cluster(broad, 12, rosettes=150, per=(4, 6), length=(0.065, 0.09), hue=(0.86, 0.96, 0.82)), (1024, 0))
-atlas.paste(spray_cluster(fine, 13, count=110, length=(0.28, 0.42), hue=(0.95, 1.0, 0.9)), (0, 1024))
-atlas.paste(rosette_cluster(long_ + broad, 14, rosettes=115, per=(5, 8), length=(0.075, 0.12), hue=(0.9, 0.97, 0.8)), (1024, 1024))
+atlas.paste(normalise(rosette_cluster(long_, 11, rosettes=85, per=(6, 10), length=(0.11, 0.15), hue=(0.82, 0.95, 0.78)), (82, 114, 42)), (0, 0))
+atlas.paste(normalise(rosette_cluster(broad, 12, rosettes=150, per=(4, 6), length=(0.065, 0.09), hue=(0.86, 0.96, 0.82)), (80, 116, 46)), (1024, 0))
+atlas.paste(normalise(spray_cluster(fine, 13, count=170, length=(0.3, 0.44), hue=(0.95, 1.0, 0.9)), (60, 96, 40)), (0, 1024))
+atlas.paste(normalise(rosette_cluster(long_ + broad, 14, rosettes=115, per=(5, 8), length=(0.075, 0.12), hue=(0.9, 0.97, 0.8)), (84, 116, 44)), (1024, 1024))
 atlas.save(os.path.join(out, 'leaves_atlas.png'), optimize=True)
 print('textures written to', out, sorted(os.listdir(out)))

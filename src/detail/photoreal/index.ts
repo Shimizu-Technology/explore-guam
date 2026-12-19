@@ -1,5 +1,7 @@
 import {
   AgXToneMapping,
+  ACESFilmicToneMapping,
+  NeutralToneMapping,
   Color,
   DepthTexture,
   DirectionalLight,
@@ -182,7 +184,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   grade.uniforms.vignette!.value = tune('vignette', 0.28);
   grade.renderToScreen = true;
   disposables.push(ldrRt, grade);
-  renderer.toneMapping = AgXToneMapping;
+  renderer.toneMapping = [AgXToneMapping, NeutralToneMapping, ACESFilmicToneMapping][tune('tm', 0)] ?? AgXToneMapping;
   renderer.toneMappingExposure = tune('exposure', 1.12);
   disposables.push(sceneRt, postRt, gtao, output);
 

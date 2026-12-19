@@ -31,6 +31,7 @@ type V3 = [number, number, number];
 const WALL_PAINTS = ['#f4f2ec', '#f1ebdc', '#efe6d2', '#f3ead6', '#efe2d2', '#f6f4ef', '#ece6da', '#f7f6f2', '#eeeadf', '#ead9b0', '#e2c9a6', '#d3dfd2', '#d8e2e6', '#ecd0bb', '#dccfbd', '#e7dcc0', '#c9d6c4', '#f0dfb8'];
 const TRIM_PAINTS = ['#f6f4ef', '#d9d2c3', '#8f8a7e', '#6e7b71', '#7d6b5a', '#f2efe6'];
 const METAL_ROOFS = ['#7a3a2e', '#3f5d4c', '#4e6577', '#8c8b86', '#a85d3e'];
+const CURTAINS = ['#e9e2d0', '#f1ede4', '#d8c9a8', '#c9d3d8', '#e3c7b0', '#bfcab5', '#f3f0ea'];
 const DOORS = ['#6b4a33', '#ece8df', '#4a5560', '#7d5b3f', '#d8d2c4', '#5a3d2b'];
 
 function hash(i: number, k: number): number {
@@ -94,6 +95,69 @@ class Builder {
     g.setAttribute('prBelow', new BufferAttribute(new Float32Array(this.below), 1));
     g.computeBoundingSphere();
     return g;
+  }
+}
+
+function insideRing(ring: readonly EN[], e: number, n: number): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const [xi, yi] = ring[i]!;
+    const [xj, yj] = ring[j]!;
+    if ((yi > n) !== (yj > n) && e < ((xj - xi) * (n - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Rooftop solar: rows of panels on low racks along the roof's long axis, tilted toward the
+ * equator side; dark glass (G) over grey rails (M). Skipped where the array would overhang.
+ */
+const PANEL = new Color('#0b1220').convertSRGBToLinear();
+const POST = new Color('#a3a7a8').convertSRGBToLinear();
+
+function solarArray(G: Builder, M: Builder, ring: readonly EN[], deck: number, cE: number, cN: number, seed: number, L: (e: number, n: number, h: number) => V3): void {
+  let best = 0;
+  let ax = new Vector2(1, 0);
+  for (let i = 0; i < ring.length; i += 1) {
+    const a = ring[i]!;
+    const c = ring[(i + 1) % ring.length]!;
+    const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (len > best) {
+      best = len;
+      ax = new Vector2((c[0] - a[0]) / len, (c[1] - a[1]) / len);
+    }
+  }
+  let ay = new Vector2(-ax.y, ax.x);
+  if (ay.y > 0) ay = ay.negate(); // rows rise toward the north; panels face south
+  const safe = inset(ring, 0.7);
+  const pw = 1.05, pl = 1.72, gap = 0.03;
+  const cols = Math.max(2, Math.min(9, Math.floor(best * 0.55 / (pw + gap))));
+  const rows = 2 + Math.floor(hash(seed, 1) * 2);
+  const W = cols * (pw + gap), H = rows * (pl + gap);
+  const oE = cE + (hash(seed, 2) - 0.5) * 2, oN = cN + (hash(seed, 3) - 0.5) * 2;
+  const at = (u: number, v: number): EN => [oE + ax.x * u + ay.x * v, oN + ax.y * u + ay.y * v];
+  for (const [u, v] of [[-W / 2, -H / 2], [W / 2, -H / 2], [W / 2, H / 2], [-W / 2, H / 2]] as const) {
+    const [e, n] = at(u, v);
+    if (!insideRing(safe, e, n)) return;
+  }
+  const tilt = Math.tan((10 * Math.PI) / 180);
+  const rail = new Color('#8d9091').convertSRGBToLinear();
+  const z = (v: number) => deck + 0.18 + (H / 2 - v) * tilt;
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const u0 = -W / 2 + c * (pw + gap), v0 = -H / 2 + r * (pl + gap);
+      const pts = [[u0, v0], [u0 + pw, v0], [u0 + pw, v0 + pl], [u0, v0 + pl]].map(([u, v]) => {
+        const [e, n] = at(u!, v!);
+        return L(e, n, z(v!));
+      });
+      G.poly(pts, [ay.x * tilt, 1, -ay.y * tilt], PANEL);
+    }
+  }
+  // Rails and the shaded gap under the low edge.
+  for (const v of [-H / 2 + 0.3, H / 2 - 0.3]) {
+    const [e0, n0] = at(-W / 2, v);
+    const [e1, n1] = at(W / 2, v);
+    M.poly([L(e0, n0, deck), L(e1, n1, deck), L(e1, n1, z(v) - 0.01), L(e0, n0, z(v) - 0.01)], [ay.x, 0, -ay.y], rail);
   }
 }
 
@@ -162,6 +226,14 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
   const L = (e: number, n: number, h: number): V3 => [e - frame.originE, h, frame.originN - n];
   const roadPts: EN[] = [];
   const parking: ParkingSpot[] = [];
+  /** Chain-link panels [eA, nA, gA, eB, nB, gB, height]. */
+  const chain: [number, number, number, number, number, number, number][] = [];
+  const insideAnyBuilding = (e: number, n: number) => buildings.some((bb) => {
+    const r = bb.ring;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    return e > x0 - 0.3 && e < x1 + 0.3 && n > y0 - 0.3 && n < y1 + 0.3 && insideRing(r, e, n);
+  });
   const roadSegs: [EN, EN, number][] = [];
   for (const r of opts.roads) {
     for (let i = 0; i + 1 < r.path.length; i += 1) {
@@ -204,8 +276,14 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
     const trim = new Color(pick(TRIM_PAINTS, bi, 2)).convertSRGBToLinear();
     const splash = wall.clone().multiplyScalar(0.94).lerp(new Color('#b4afa4').convertSRGBToLinear(), 0.15);
     const roofBright = fit ? 0.45 + fit.bright * 0.55 : 0.75;
-    const slab = new Color('#d8d4cb').convertSRGBToLinear().multiplyScalar(roofBright);
+    // Roof coat from the lidar return brightness: white elastomeric coatings read bright, bare and
+    // mildewed slabs darker; a few painted roofs.
+    const coat = fit && fit.bright > 0.62 ? '#efede7' : hash(bi, 44) < 0.1 ? pick(['#8fb1aa', '#a7b79a', '#b8846c', '#9fb0bf'], bi, 45) : '#cfcbc2';
+    const slab = new Color(coat).convertSRGBToLinear().multiplyScalar(roofBright);
     const hasParapet = kind === 'flat' && hash(bi, 3) < 0.4;
+    const jalousie = hash(bi, 47) < 0.45;
+    const eyebrow = hash(bi, 48) < 0.6;
+    const eyebrowD = 0.35 + hash(bi, 49) * 0.3;
     const parapetH = hasParapet ? 0.3 + hash(bi, 5) * 0.3 : 0;
     const base = b.base;
     const cE = ring.reduce((s, p) => s + p[0], 0) / n;
@@ -272,6 +350,8 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
         const tn = cN + (hash(bi, 9) - 0.5) * 3;
         const tankCol = new Color(hash(bi, 10) < 0.6 ? '#1f2222' : '#d9d4c4').convertSRGBToLinear();
         cylinder(M, L(te, tn, top + 0.06), 0.7 + hash(bi, 11) * 0.25, 1.5, tankCol, 12);
+      } else if (hash(bi, 46) < 0.3 && b.area > 70) {
+        solarArray(G, M, ring, top + 0.06, cE, cN, bi, L);
       }
     } else if (kind === 'flat') {
       const inner = inset(ring, 0.2);
@@ -301,6 +381,8 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
         const tn = cN + (hash(bi, 9) - 0.5) * 3;
         const tankCol = new Color(hash(bi, 10) < 0.6 ? '#1f2222' : '#d9d4c4').convertSRGBToLinear();
         cylinder(M, L(te, tn, deck), 0.7 + hash(bi, 11) * 0.25, 1.5, tankCol, 12);
+      } else if (hash(bi, 46) < 0.3 && b.area > 70) {
+        solarArray(G, M, ring, deck, cE, cN, bi, L);
       }
     } else {
       const ca = Math.cos(fit!.angle);
@@ -346,6 +428,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
     }
 
     // ---- openings
+    const drive: [number, number][] = [];
     edges.forEach((ed, ei) => {
       const o: V3 = [ed.out.x, 0, -ed.out.y];
       const al = ed.along;
@@ -414,7 +497,24 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
         S.poly([at(op.s0, 0.005, op.y0), at(op.s0, -depth, op.y0), at(op.s0, -depth, op.y1), at(op.s0, 0.005, op.y1)], [al.x, 0, -al.y], rev);
         S.poly([at(op.s1, 0.005, op.y0), at(op.s1, -depth, op.y0), at(op.s1, -depth, op.y1), at(op.s1, 0.005, op.y1)], [-al.x, 0, al.y], rev);
         if (op.kind === 'win') {
-          G.poly([at(op.s0, -depth, op.y0), at(op.s1, -depth, op.y0), at(op.s1, -depth, op.y1), at(op.s0, -depth, op.y1)], o, new Color(1, 1, 1));
+          // Glass tinted by what hangs behind it: dark room, or a curtain drawn across part of
+          // the pane. Jalousie houses split the pane into louvres that catch the sky unevenly.
+          const wh = hash(bi * 97 + ei, Math.floor(op.s0 * 3));
+          const curtain = new Color(pick(CURTAINS, bi * 5 + ei, Math.floor(op.s0))).convertSRGBToLinear().multiplyScalar(0.11);
+          const room = new Color('#0d0f10').convertSRGBToLinear();
+          const cover = wh < 0.35 ? 1 : wh < 0.75 ? 0.35 + hash(bi, ei + 50) * 0.3 : 0;
+          const split = op.s0 + (op.s1 - op.s0) * cover;
+          const pane = (s0: number, s1: number, y0: number, y1: number, c: Color) => {
+            if (s1 - s0 > 1e-3) G.poly([at(s0, -depth, y0), at(s1, -depth, y0), at(s1, -depth, y1), at(s0, -depth, y1)], o, c);
+          };
+          const louvres = jalousie ? Math.max(4, Math.round((op.y1 - op.y0) / 0.11)) : 1;
+          for (let k = 0; k < louvres; k += 1) {
+            const y0 = op.y0 + ((op.y1 - op.y0) * k) / louvres;
+            const y1 = op.y0 + ((op.y1 - op.y0) * (k + 1)) / louvres;
+            const lift = jalousie ? 1 + 0.9 * ((k % 2) * 0.5 + 0.25) : 1;
+            pane(op.s0, split, y0, y1, curtain.clone().multiplyScalar(lift));
+            pane(split, op.s1, y0, y1, room.clone().multiplyScalar(lift));
+          }
           // Frame: border and a middle mullion.
           const f = 0.05;
           const fo = -depth + 0.01;
@@ -427,6 +527,11 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           fr(mid - f / 2, mid + f / 2, op.y0, op.y1);
           // Sill projecting slightly.
           M.box(at((op.s0 + op.s1) / 2, 0.04, 0), [al.x, 0, -al.y], o, (op.s1 - op.s0) / 2 + 0.05, 0.07, op.y0 - 0.06, op.y0, wall.clone().multiplyScalar(0.92));
+          // Concrete eyebrow hood over the window: rain and sun shade on island houses.
+          if (eyebrow && op.y1 + 0.35 < top - 0.3) {
+            const hy = op.y1 + 0.12;
+            S.box(at((op.s0 + op.s1) / 2, eyebrowD / 2, 0), [al.x, 0, -al.y], o, (op.s1 - op.s0) / 2 + 0.25, eyebrowD / 2, hy, hy + 0.11, trim.clone().lerp(wall, 0.6), false);
+          }
           // Security grille on most windows: vertical bars and two rails, just proud of the wall.
           if (hash(bi, 28) < 0.42) {
             const go = 0.05;
@@ -454,6 +559,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
             M.poly([at(op.s0, -depth, y0), at(op.s1, -depth, y0), at(op.s1, -depth, y1), at(op.s0, -depth, y1)], o, c);
           }
           // Driveway apron slab in front.
+          drive.push([op.s0 - 0.6, op.s1 + 0.6]);
           const gs = Math.min(g0, g1);
           const sm = (op.s0 + op.s1) / 2;
           const pe = ed.a[0] + al.x * sm + ed.out.x * 3.1;
@@ -472,6 +578,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
         const farA = [ed.a[0] + al.x * s0 + ed.out.x * depth, ed.a[1] + al.y * s0 + ed.out.y * depth];
         const farB = [ed.a[0] + al.x * (s0 + w) + ed.out.x * depth, ed.a[1] + al.y * (s0 + w) + ed.out.y * depth];
         if (roadClearance(farA[0]!, farA[1]!) > 1.2 && roadClearance(farB[0]!, farB[1]!) > 1.2) {
+          drive.push([s0 - 0.4, s0 + w + 0.4]);
           const gA = opts.groundAt(farA[0]!, farA[1]!);
           const gB = opts.groundAt(farB[0]!, farB[1]!);
           const slabTop = Math.min(top, floor + 2.9);
@@ -507,10 +614,56 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
         M.poly([at(s - 0.3, 0.522, gy + 0.08), at(s + 0.3, 0.522, gy + 0.08), at(s + 0.3, 0.522, gy + 0.54), at(s - 0.3, 0.522, gy + 0.54)], o, new Color('#4a4d4d').convertSRGBToLinear());
       }
     });
+
+    // ---- front fence: painted block wall or chain-link along the street side of the lot.
+    const fenceKind = hash(bi, 60);
+    const fe = edges[frontEdge];
+    if (fe && fenceKind < 0.55 && fe.len > 5) {
+      const midE = fe.a[0] + fe.along.x * fe.len / 2, midN = fe.a[1] + fe.along.y * fe.len / 2;
+      let off = -1;
+      for (let t = 2; t <= 12; t += 0.5) {
+        if (roadClearance(midE + fe.out.x * t, midN + fe.out.y * t) < 1.1) {
+          off = t - 0.6;
+          break;
+        }
+      }
+      if (off > 2) {
+        const block = fenceKind < 0.3;
+        const fh = block ? 1.1 + hash(bi, 61) * 0.5 : 1.2;
+        const s0 = -2 - hash(bi, 62) * 3, s1 = fe.len + 2 + hash(bi, 63) * 3;
+        const gate = (() => {
+          const d = Math.min(fe.len - 1, Math.max(1, fe.len * 0.5));
+          return [d - 0.6, d + 0.6] as [number, number];
+        })();
+        const gaps = [...drive, ...(drive.length ? [] : [gate])];
+        const P = (sv: number): EN => [fe.a[0] + fe.along.x * sv + fe.out.x * off, fe.a[1] + fe.along.y * sv + fe.out.y * off];
+        const fo: V3 = [fe.out.x, 0, -fe.out.y];
+        const fcol = block ? (hash(bi, 64) < 0.5 ? wall : new Color('#b8b4aa').convertSRGBToLinear()) : wall;
+        for (let sv = s0; sv < s1 - 0.01; sv += 1) {
+          const sb = Math.min(s1, sv + 1);
+          const smid = (sv + sb) / 2;
+          if (gaps.some(([g0, g1]) => smid > g0 && smid < g1)) continue;
+          const [ea, na] = P(sv), [eb, nb] = P(sb);
+          if (roadClearance(ea, na) < 0.6 || roadClearance(eb, nb) < 0.6) continue;
+          if (insideAnyBuilding(ea, na) || insideAnyBuilding(eb, nb)) continue;
+          const ga = opts.groundAt(ea, na), gb = opts.groundAt(eb, nb);
+          if (block) {
+            const tk = 0.1;
+            const q = (e: number, n: number, d: number, h: number): V3 => L(e + fe.out.x * d, n + fe.out.y * d, h);
+            S.poly([q(ea, na, tk, ga - 0.2), q(eb, nb, tk, gb - 0.2), q(eb, nb, tk, gb + fh), q(ea, na, tk, ga + fh)], fo, fcol, [0, 0, fh, fh]);
+            S.poly([q(eb, nb, -tk, gb - 0.2), q(ea, na, -tk, ga - 0.2), q(ea, na, -tk, ga + fh), q(eb, nb, -tk, gb + fh)], [-fo[0], 0, -fo[2]], fcol, [0, 0, fh, fh]);
+            S.poly([q(ea, na, -tk - 0.03, ga + fh), q(eb, nb, -tk - 0.03, gb + fh), q(eb, nb, tk + 0.03, gb + fh + 0.08), q(ea, na, tk + 0.03, ga + fh + 0.08)], [0, 1, 0], fcol.clone().multiplyScalar(0.95), [9, 9, 9, 9]);
+          } else {
+            chain.push([ea, na, ga, eb, nb, gb, fh]);
+            if (Math.abs(sv - s0) < 1e-6 || Math.round(sv - s0) % 3 === 0) cylinder(M, L(ea, na, ga - 0.1), 0.03, fh + 0.15, POST, 6);
+          }
+        }
+      }
+    }
   });
 
   // The scene's environment intensity is small (the physical sky is very bright); glass mirrors the sky at full strength.
-  const glassMat = new MeshStandardMaterial({ color: '#10161a', roughness: 0.04, metalness: 0.15, envMapIntensity: 13 });
+  const glassMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.04, metalness: 0.15, envMapIntensity: 13 });
   const metalMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05, side: DoubleSide });
   const roofMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55 });
   const meshes: Mesh[] = [];
@@ -526,6 +679,29 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
   add(G, glassMat, 'pr-house-glass');
   add(M, metalMat, 'pr-house-fittings');
   add(R, roofMat, 'pr-house-roofs');
+  let chainMat: Material | null = null;
+  if (chain.length) {
+    const pos: number[] = [];
+    const uv: number[] = [];
+    let u = 0;
+    for (const [ea, na, ga, eb, nb, gb, h] of chain) {
+      const len = Math.hypot(eb - ea, nb - na);
+      const A = L(ea, na, ga), B = L(eb, nb, gb), At = L(ea, na, ga + h), Bt = L(eb, nb, gb + h);
+      pos.push(...A, ...B, ...Bt, ...A, ...Bt, ...At);
+      uv.push(u, 0, u + len, 0, u + len, h, u, 0, u + len, h, u, h);
+      u += len;
+    }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
+    g.computeVertexNormals();
+    chainMat = chainLinkMaterial();
+    const mesh = new Mesh(g, chainMat);
+    mesh.name = 'pr-chain-link';
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    meshes.push(mesh);
+  }
   return {
     meshes,
     parking,
@@ -534,8 +710,32 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
       glassMat.dispose();
       metalMat.dispose();
       roofMat.dispose();
+      chainMat?.dispose();
     },
   };
+}
+
+/** Galvanised chain-link: a diamond wire pattern cut by alpha, fading to a haze of wire at distance. */
+function chainLinkMaterial(): MeshStandardMaterial {
+  const mat = new MeshStandardMaterial({ color: '#a9adae', roughness: 0.5, metalness: 0.6, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: true });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCl;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCl = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCl;')
+      .replace('#include <alphatest_fragment>', `
+        vec2 dq = mat2(0.7071, -0.7071, 0.7071, 0.7071) * vCl / 0.05;
+        vec2 fq = abs(fract(dq) - 0.5);
+        float wire = 1.0 - smoothstep(0.0, 0.08, 0.5 - max(fq.x, fq.y));
+        float px = length(fwidth(dq));
+        // Unresolvable at distance: partial coverage instead of shimmering wires.
+        diffuseColor.a = mix(wire, 0.32, smoothstep(0.15, 0.6, px));
+        #include <alphatest_fragment>
+      `);
+  };
+  mat.customProgramCacheKey = () => 'pr-chain-link';
+  return mat;
 }
 
 function cylinder(B: Builder, base: V3, r: number, h: number, color: Color, seg: number): void {
