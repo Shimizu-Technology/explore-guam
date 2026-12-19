@@ -32,19 +32,33 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 const GradeShader = {
   name: 'PhotorealGrade',
-  uniforms: { tDiffuse: { value: null }, saturation: { value: 1.1 }, contrast: { value: 1.07 }, vignette: { value: 0.28 } },
+  uniforms: {
+    tDiffuse: { value: null }, saturation: { value: 1.1 }, contrast: { value: 1.07 }, vignette: { value: 0.28 },
+    texel: { value: new Vector2(1 / 1280, 1 / 800) }, sharpen: { value: 0.35 }, fringe: { value: 0.006 }, grain: { value: 0.03 }, seed: { value: 0 },
+  },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  // A camera's signature on top of the grade: lateral colour fringing toward the frame edges, the
+  // phone-camera habit of sharpening, and fine luminance grain.
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float saturation, contrast, vignette; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float saturation, contrast, vignette, sharpen, fringe, grain, seed;
+    uniform vec2 texel; varying vec2 vUv;
+    float gHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
     void main() {
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec2 d = vUv - 0.5;
+      vec2 off = d * dot(d, d) * fringe;
+      vec3 c = vec3(texture2D(tDiffuse, vUv - off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv + off).b);
+      vec3 blur = (texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb
+        + texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb) * 0.25;
+      c = max(c + (c - blur) * sharpen, 0.0);
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, saturation);
       c = clamp((c - 0.5) * contrast + 0.5, 0.0, 1.0);
-      vec2 d = vUv - 0.5;
       c *= 1.0 - vignette * dot(d, d) * 1.4;
+      // Grain strongest in the mid-tones, as on a small sensor.
+      float g = gHash(gl_FragCoord.xy + seed * 61.7) + gHash(gl_FragCoord.xy * 1.37 + seed * 17.3) - 1.0;
+      c += g * grain * (0.35 + 2.6 * l * (1.0 - l));
       // Ordered dither against banding in the sky.
-      c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+      c += (gHash(gl_FragCoord.xy + 0.5) - 0.5) / 255.0;
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
@@ -201,6 +215,10 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   grade.uniforms.saturation!.value = tune('saturation', 1.1);
   grade.uniforms.contrast!.value = tune('contrast', 1.07);
   grade.uniforms.vignette!.value = tune('vignette', 0.28);
+  grade.uniforms.sharpen!.value = tune('sharpen', 0.35);
+  grade.uniforms.fringe!.value = tune('fringe', 0.006);
+  grade.uniforms.grain!.value = tune('grain', 0.03);
+  (grade.uniforms.texel!.value as Vector2).set(1 / size.x, 1 / size.y);
   grade.renderToScreen = true;
   disposables.push(ldrRt, grade);
   renderer.toneMapping = [AgXToneMapping, NeutralToneMapping, ACESFilmicToneMapping][tune('tm', 0)] ?? AgXToneMapping;
@@ -329,6 +347,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     if (!lite) gtao.render(renderer, postRt, sceneRt, 0, false);
     output.renderToScreen = false;
     output.render(renderer, ldrRt, lite ? sceneRt : postRt, 0, false);
+    grade.uniforms.seed!.value = (grade.uniforms.seed!.value as number + 1) % 97;
     grade.render(renderer, null as unknown as WebGLRenderTarget, ldrRt, 0, false);
     renderer.setRenderTarget(null);
   };
@@ -366,6 +385,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
       postRt.setSize(w, h);
       ldrRt.setSize(w, h);
       gtao.setSize(w, h);
+      (grade.uniforms.texel!.value as Vector2).set(1 / w, 1 / h);
     },
     dispose() {
       for (const [mesh, mat] of replaced) mesh.material = mat;
