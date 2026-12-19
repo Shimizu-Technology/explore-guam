@@ -23,6 +23,7 @@ import {
   type LocalModelResult,
 } from './localModel';
 import { createLocalModelSceneController } from './localModelScene';
+import { attachPhotoreal, type PhotorealLayer } from './photoreal';
 import { buildStreetScene } from './streetScene';
 import type { DetailDataset } from './types';
 import {
@@ -165,12 +166,12 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   hud.layer.dataset.gpu = rendererName(renderer.getContext());
 
   let street: ReturnType<typeof buildStreetScene>;
+  // Software graphics fall back to plain vertex-coloured surfaces without
+  // textures or leaf clusters; touch hardware keeps lite colour textures;
+  // desktop GPUs get full relief and bark textures.
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const quality = hud.software ? 'software' : coarse ? 'lite' : 'full';
   try {
-    // Software graphics fall back to plain vertex-coloured surfaces without
-    // textures or leaf clusters; touch hardware keeps lite colour textures;
-    // desktop GPUs get full relief and bark textures.
-    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-    const quality = hud.software ? 'software' : coarse ? 'lite' : 'full';
     street = buildStreetScene(dataset, { quality });
   } catch (error) {
     handle.dispose();
@@ -207,10 +208,22 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   let lastLocationKey = '';
   let activeLocalModelBuildingIndex: number | null = null;
 
+  // Photoreal layer (lidar foliage, PBR surfaces, physical sky, GTAO): on by default on desktop
+  // GPUs; `?photoreal=1` forces it on touch devices, `?photoreal=0` turns it off.
+  const photorealParam = new URLSearchParams(window.location.search).get('photoreal');
+  const wantPhotoreal = !hud.software && (photorealParam === '1' || (photorealParam !== '0' && quality === 'full'));
+  let photoreal: PhotorealLayer | null = null;
+  let photorealLive = false;
+  const draw = () => {
+    if (photoreal && photorealLive) photoreal.render(camera);
+    else renderer.render(street.scene, camera);
+  };
+
   const resize = () => {
     const w = viewport.clientWidth || 1;
     const h = viewport.clientHeight || 1;
     handle.resize(w, h);
+    photoreal?.resize(w, h, renderer.getPixelRatio());
     camera.aspect = w / h;
     // Portrait screens get a wider vertical view so the street stays readable.
     camera.fov = w < h ? 72 : 62;
@@ -468,7 +481,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     if (!dirty) return;
     dirty = false;
     syncCamera(now);
-    renderer.render(street.scene, camera);
+    draw();
   };
 
   // Keyboard: active while the street view is shown and Sources is closed.
@@ -651,8 +664,28 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   const initialNow = performance.now();
   syncHud(false, initialNow);
   syncCamera(initialNow);
-  renderer.render(street.scene, camera);
+  draw();
   hud.layer.dataset.rendered = 'true';
+  if (wantPhotoreal) {
+    hud.layer.dataset.photoreal = 'loading';
+    photoreal = attachPhotoreal(street.scene, renderer, dataset, { onInvalidate: () => { dirty = true; } });
+    photoreal.ready.then(
+      () => {
+        if (disposed) return;
+        photorealLive = true;
+        hud.layer.dataset.photoreal = 'on';
+        resize();
+      },
+      (error: unknown) => {
+        if (disposed) return;
+        console.warn('Photoreal layer failed; keeping the standard street scene.', error);
+        hud.layer.dataset.photoreal = 'failed';
+        photoreal?.dispose();
+        photoreal = null;
+        dirty = true;
+      },
+    );
+  }
   raf = requestAnimationFrame(frameLoop);
 
   return {
@@ -700,7 +733,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       renderer.shadowMap.needsUpdate = true;
       dirty = false;
       syncCamera(now);
-      renderer.render(street.scene, camera);
+      draw();
       return result;
     },
     removeLocalModel(): boolean {
@@ -713,7 +746,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
         renderer.shadowMap.needsUpdate = true;
         dirty = false;
         syncCamera(now);
-        renderer.render(street.scene, camera);
+        draw();
       }
       return removed;
     },
@@ -744,6 +777,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       for (const fn of padCleanups) fn();
       padRun = false;
       localModels.dispose();
+      photoreal?.dispose();
+      photoreal = null;
       street.dispose();
       handle.dispose();
       dismissNotice();
