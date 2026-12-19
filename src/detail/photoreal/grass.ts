@@ -245,6 +245,14 @@ export function buildGrass(frame: Frame, cover: Texture, lawn: { grass: PbrSet; 
       `)
       .replace('#include <begin_vertex>', `
         vec3 transformed = vec3(root.x + lat.x, prH(g) - 0.04 + position.y * tuftH, root.y + lat.y);
+      `)
+      // Blade bases sit within centimetres of the terrain in the shadow map and self-shadow into
+      // black specks: look shadows up from a little above the blade.
+      .replace('#include <shadowmap_vertex>', `
+        #if defined( USE_SHADOWMAP ) || ( defined( USE_SKINNING ) && defined( USE_SHADOWMAP ) )
+          worldPosition.y += 0.15;
+        #endif
+        #include <shadowmap_vertex>
       `);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -275,6 +283,11 @@ export function buildGrass(frame: Frame, cover: Texture, lawn: { grass: PbrSet; 
   mesh.frustumCulled = false;
   mesh.receiveShadow = true;
   mesh.castShadow = false;
+  // Blades stay out of the depth buffer so GTAO (which reads it) sees the smooth lawn instead of
+  // thousands of sub-pixel blades it would turn into black speckle; drawn after the other opaques so
+  // nothing behind them overdraws a blade.
+  mat.depthWrite = false;
+  mesh.renderOrder = 10;
   return {
     mesh,
     update(camera) {
