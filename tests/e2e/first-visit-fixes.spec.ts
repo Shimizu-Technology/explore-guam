@@ -64,7 +64,7 @@ async function enterWalkLirio(page: Page, testInfo: TestInfo): Promise<void> {
   await waitModeSettled(page, 'walk');
 }
 
-async function holdClimbToCeiling(page: Page, testInfo: TestInfo): Promise<void> {
+async function holdClimbToCeiling(page: Page, testInfo: TestInfo, whileHeld?: () => Promise<void>): Promise<void> {
   let touch: Touch | null = null;
   if (isTouch(testInfo)) {
     await page.locator('.pad-btn[data-move="run"]').tap();
@@ -80,6 +80,7 @@ async function holdClimbToCeiling(page: Page, testInfo: TestInfo): Promise<void>
       const el = document.querySelector<HTMLElement>('[data-testid="street-view"]');
       return (el?.dataset.limit ?? '').includes('ceiling');
     }, null, { timeout: 25_000 });
+    if (whileHeld) await whileHeld();
   } finally {
     if (touch) {
       await touch.end();
@@ -206,6 +207,7 @@ test.describe('p1.14 first-visit QA fixes', () => {
   test('1b. Reload with street Sources open starts at the island, and Back stays there', async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     const blocked = await enforceLocalOnly(page);
+    const errors = collectErrors(page);
     await page.goto('/');
     await enterWalkLirio(page, testInfo);
     await activate(page.getByTestId('street-sources-btn'), testInfo);
@@ -223,6 +225,7 @@ test.describe('p1.14 first-visit QA fixes', () => {
     await expect(page.getByTestId('street-view')).toBeHidden();
     await expect(page.getByTestId('sources-dialog')).toBeHidden();
     expect(blocked).toEqual([]);
+    expect(errors).toEqual([]);
   });
 
   test('2. Walk after Fly restores the default walking pitch while keeping position and heading', async ({ page }, testInfo) => {
@@ -438,24 +441,44 @@ test.describe('p1.14 first-visit QA fixes', () => {
     }
 
     // 6a: Height label and ceiling limit message state clear matching references.
-    await holdClimbToCeiling(page, testInfo);
-    const locationText = (await page.getByTestId('street-location').textContent()) ?? '';
-    const limitText = (await page.getByTestId('street-limit').textContent()) ?? '';
-    expect(locationText).toMatch(/\d+ m above ground/);
+    // Everything is read while climb stays held at the ceiling, so the limit can't time out.
+    let locationText = '';
+    let limitText = '';
+    let announcements = -1;
+    let heightWhiteSpace = '';
+    await holdClimbToCeiling(page, testInfo, async () => {
+      locationText = (await page.getByTestId('street-location').textContent()) ?? '';
+      // The space before the dot is a leading space in its own flex item: it only shows with white-space: pre.
+      heightWhiteSpace = await page
+        .locator('[data-testid="street-location"] .street-location-height')
+        .evaluate((el) => getComputedStyle(el).whiteSpace);
+      limitText = (await page.getByTestId('street-limit').textContent()) ?? '';
+      // On desktop also hold forward, so the height above ground changes while clamped at the ceiling.
+      if (!isTouch(testInfo)) await page.keyboard.down('KeyW');
+      try {
+        announcements = await page.evaluate(async () => {
+          const el = document.querySelector('[data-testid="street-limit"]')!;
+          const layer = document.querySelector<HTMLElement>('[data-testid="street-view"]')!;
+          let count = 0;
+          // Count only rewrites while the ceiling alone is the limit; reaching an edge is a real change.
+          const obs = new MutationObserver(() => {
+            if (layer.dataset.limit === 'ceiling') count += 1;
+          });
+          obs.observe(el, { childList: true, characterData: true, subtree: true });
+          await new Promise((r) => setTimeout(r, 1500));
+          obs.disconnect();
+          return count;
+        });
+      } finally {
+        if (!isTouch(testInfo)) await page.keyboard.up('KeyW');
+      }
+    });
     expect(locationText).toMatch(/\S \u00b7 \d+ m above ground/);
+    expect(heightWhiteSpace).toBe('pre');
     expect(limitText).toMatch(/250 m above sea level/);
     expect(limitText).toContain('above the ground');
     // The announced message names no live height, so holding at the ceiling doesn't re-announce it.
     expect(limitText).not.toMatch(/\d+ m above ground/);
-    const announcements = await page.evaluate(async () => {
-      const el = document.querySelector('[data-testid="street-limit"]')!;
-      let count = 0;
-      const obs = new MutationObserver(() => { count += 1; });
-      obs.observe(el, { childList: true, characterData: true, subtree: true });
-      await new Promise((r) => setTimeout(r, 1500));
-      obs.disconnect();
-      return count;
-    });
     expect(announcements).toBe(0);
 
     // 6c: Landing from the west edge uses "edge of the modelled area", not "sample edge".
