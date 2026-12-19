@@ -13,7 +13,6 @@ import {
   type Material,
   type Texture,
 } from 'three';
-import { hash } from './random';
 
 /**
  * Bundled, deterministic procedural textures and materials for the Barrigada
@@ -24,24 +23,34 @@ import { hash } from './random';
 
 export interface TexturePair {
   readonly map: DataTexture;
-  readonly bumpMap: DataTexture;
+  readonly bumpMap: DataTexture | null;
 }
 
+export type StreetSurfaceMaterial = MeshStandardMaterial | MeshLambertMaterial;
+
 export interface StreetMaterials {
-  readonly terrainCorridor: MeshStandardMaterial;
+  readonly terrainCorridor: StreetSurfaceMaterial;
   readonly terrainIllustrative: MeshLambertMaterial;
   readonly skirt: MeshLambertMaterial;
-  readonly asphalt: MeshStandardMaterial;
-  readonly kerb: MeshStandardMaterial;
+  readonly asphalt: StreetSurfaceMaterial;
+  readonly kerb: StreetSurfaceMaterial;
   readonly paint: MeshLambertMaterial;
-  readonly buildings: MeshStandardMaterial;
-  readonly canopy: MeshStandardMaterial;
-  readonly bark: MeshStandardMaterial;
+  readonly buildings: StreetSurfaceMaterial;
+  readonly canopy: StreetSurfaceMaterial;
+  readonly bark: StreetSurfaceMaterial;
   /** Constant UV sampling a neutral flat texel so outside-corridor buildings stay illustrative. */
   readonly concreteFlatUv: readonly [number, number];
   readonly materials: readonly Material[];
   readonly textures: readonly Texture[];
   dispose(): void;
+}
+
+/** Fast deterministic integer hash in [0, 1) for procedural texture synthesis. */
+function hash(n: number): number {
+  let x = (n | 0) ^ 0x9e3779b9;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
 function clampByte(v: number): number {
@@ -58,17 +67,23 @@ function fade(t: number): number {
  * Stretch a pattern by giving v a smaller period, never by scaling v.
  */
 function tileNoise(u: number, v: number, period: number, seed: number, periodV = period): number {
-  const x = ((u % 1) + 1) % 1 * period;
-  const y = ((v % 1) + 1) % 1 * periodV;
+  const uu = u >= 0 && u < 1 ? u : ((u % 1) + 1) % 1;
+  const vv = v >= 0 && v < 1 ? v : ((v % 1) + 1) % 1;
+  const x = uu * period;
+  const y = vv * periodV;
   const x0 = Math.floor(x);
   const y0 = Math.floor(y);
-  const x1 = (x0 + 1) % period;
-  const y1 = (y0 + 1) % periodV;
+  const x1 = x0 + 1 < period ? x0 + 1 : 0;
+  const y1 = y0 + 1 < periodV ? y0 + 1 : 0;
   const tx = fade(x - x0);
   const ty = fade(y - y0);
-  const h = (ix: number, iy: number) => hash(ix * 1619 + iy * 31337 + seed * 1013);
-  const a = h(x0, y0) * (1 - tx) + h(x1, y0) * tx;
-  const b = h(x0, y1) * (1 - tx) + h(x1, y1) * tx;
+  const s = seed * 1013;
+  const y0k = y0 * 31337 + s;
+  const y1k = y1 * 31337 + s;
+  const x0k = x0 * 1619;
+  const x1k = x1 * 1619;
+  const a = hash(x0k + y0k) * (1 - tx) + hash(x1k + y0k) * tx;
+  const b = hash(x0k + y1k) * (1 - tx) + hash(x1k + y1k) * tx;
   return a * (1 - ty) + b * ty;
 }
 
@@ -120,10 +135,10 @@ function makeTexture(
  * without arbitrary tinting. Returns the UV of a clean neutral texel for
  * outside-corridor illustrative buildings.
  */
-function createConcreteTextures(anisotropy: number): TexturePair & { readonly flatUv: readonly [number, number] } {
+function createConcretePixels(needBump: boolean): GeneratedPixels & { readonly flatUv: readonly [number, number] } {
   const size = 256;
   const albedo = new Uint8Array(size * size * 4);
-  const bump = new Uint8Array(size * size * 4);
+  const bump = needBump ? new Uint8Array(size * size * 4) : null;
   let bestDist = Infinity;
   let bestU = 0.5;
   let bestV = 0.5;
@@ -161,11 +176,13 @@ function createConcreteTextures(anisotropy: number): TexturePair & { readonly fl
       albedo[idx + 2] = b;
       albedo[idx + 3] = 255;
 
-      const hVal = clampByte((0.5 + (grain - 0.5) * 0.52 + (fine - 0.5) * 0.28 - seam * 3.2 + pit * 3.0) * 255);
-      bump[idx] = hVal;
-      bump[idx + 1] = hVal;
-      bump[idx + 2] = hVal;
-      bump[idx + 3] = 255;
+      if (bump) {
+        const hVal = clampByte((0.5 + (grain - 0.5) * 0.52 + (fine - 0.5) * 0.28 - seam * 3.2 + pit * 3.0) * 255);
+        bump[idx] = hVal;
+        bump[idx + 1] = hVal;
+        bump[idx + 2] = hVal;
+        bump[idx + 3] = 255;
+      }
 
       const dist = Math.abs(r - 242) + Math.abs(g - 241) + Math.abs(b - 239);
       if (dist < bestDist) {
@@ -176,11 +193,7 @@ function createConcreteTextures(anisotropy: number): TexturePair & { readonly fl
     }
   }
 
-  return {
-    map: makeTexture(albedo, size, true, anisotropy),
-    bumpMap: makeTexture(bump, size, false, anisotropy),
-    flatUv: [bestU, bestV],
-  };
+  return { albedo, bump, size, flatUv: [bestU, bestV] };
 }
 
 /**
@@ -188,10 +201,10 @@ function createConcreteTextures(anisotropy: number): TexturePair & { readonly fl
  * coral-limestone aggregate flecks and subtle surface wear.
  * High-key normalized around ~0.82 so vertex colors control crown/edge blending.
  */
-function createAsphaltTextures(anisotropy: number): TexturePair {
+function createAsphaltPixels(needBump: boolean): GeneratedPixels {
   const size = 256;
   const albedo = new Uint8Array(size * size * 4);
-  const bump = new Uint8Array(size * size * 4);
+  const bump = needBump ? new Uint8Array(size * size * 4) : null;
 
   for (let y = 0; y < size; y += 1) {
     const v = y / size;
@@ -217,25 +230,24 @@ function createAsphaltTextures(anisotropy: number): TexturePair {
       albedo[idx + 2] = b;
       albedo[idx + 3] = 255;
 
-      const hVal = clampByte((0.5 + (pebble - 0.5) * 0.45 + (grit - 0.5) * 0.42 + coralFleck * 0.9 + darkPit) * 255);
-      bump[idx] = hVal;
-      bump[idx + 1] = hVal;
-      bump[idx + 2] = hVal;
-      bump[idx + 3] = 255;
+      if (bump) {
+        const hVal = clampByte((0.5 + (pebble - 0.5) * 0.45 + (grit - 0.5) * 0.42 + coralFleck * 0.9 + darkPit) * 255);
+        bump[idx] = hVal;
+        bump[idx + 1] = hVal;
+        bump[idx + 2] = hVal;
+        bump[idx + 3] = 255;
+      }
     }
   }
 
-  return {
-    map: makeTexture(albedo, size, true, anisotropy),
-    bumpMap: makeTexture(bump, size, false, anisotropy),
-  };
+  return { albedo, bump, size };
 }
 
 /** Weathered poured-concrete kerb & gutter texture with subtle expansion joints. */
-function createKerbTextures(anisotropy: number): TexturePair {
+function createKerbPixels(needBump: boolean): GeneratedPixels {
   const size = 128;
   const albedo = new Uint8Array(size * size * 4);
-  const bump = new Uint8Array(size * size * 4);
+  const bump = needBump ? new Uint8Array(size * size * 4) : null;
 
   for (let y = 0; y < size; y += 1) {
     const v = y / size;
@@ -252,25 +264,24 @@ function createKerbTextures(anisotropy: number): TexturePair {
       albedo[idx + 2] = clampByte((val - 0.025) * 255);
       albedo[idx + 3] = 255;
 
-      const hVal = clampByte((0.52 + (grain - 0.5) * 0.45 + (grit - 0.5) * 0.25 - joint * 2.4) * 255);
-      bump[idx] = hVal;
-      bump[idx + 1] = hVal;
-      bump[idx + 2] = hVal;
-      bump[idx + 3] = 255;
+      if (bump) {
+        const hVal = clampByte((0.52 + (grain - 0.5) * 0.45 + (grit - 0.5) * 0.25 - joint * 2.4) * 255);
+        bump[idx] = hVal;
+        bump[idx + 1] = hVal;
+        bump[idx + 2] = hVal;
+        bump[idx + 3] = 255;
+      }
     }
   }
 
-  return {
-    map: makeTexture(albedo, size, true, anisotropy),
-    bumpMap: makeTexture(bump, size, false, anisotropy),
-  };
+  return { albedo, bump, size };
 }
 
 /** Tropical roadside turf, grass tufts and warm red-brown soil flecks. */
-function createGroundTextures(anisotropy: number): TexturePair {
+function createGroundPixels(needBump: boolean): GeneratedPixels {
   const size = 256;
   const albedo = new Uint8Array(size * size * 4);
-  const bump = new Uint8Array(size * size * 4);
+  const bump = needBump ? new Uint8Array(size * size * 4) : null;
 
   for (let y = 0; y < size; y += 1) {
     const v = y / size;
@@ -292,18 +303,17 @@ function createGroundTextures(anisotropy: number): TexturePair {
       albedo[idx + 2] = b;
       albedo[idx + 3] = 255;
 
-      const hVal = clampByte((0.48 + (blades - 0.5) * 0.58 + (fine - 0.5) * 0.32 + (clumping - 0.5) * 0.18) * 255);
-      bump[idx] = hVal;
-      bump[idx + 1] = hVal;
-      bump[idx + 2] = hVal;
-      bump[idx + 3] = 255;
+      if (bump) {
+        const hVal = clampByte((0.48 + (blades - 0.5) * 0.58 + (fine - 0.5) * 0.32 + (clumping - 0.5) * 0.18) * 255);
+        bump[idx] = hVal;
+        bump[idx + 1] = hVal;
+        bump[idx + 2] = hVal;
+        bump[idx + 3] = 255;
+      }
     }
   }
 
-  return {
-    map: makeTexture(albedo, size, true, anisotropy),
-    bumpMap: makeTexture(bump, size, false, anisotropy),
-  };
+  return { albedo, bump, size };
 }
 
 /**
@@ -311,12 +321,12 @@ function createGroundTextures(anisotropy: number): TexturePair {
  * Stamps ~780 elliptical leaves with periodic wraparound so foliage surfaces
  * have crisp multi-tone leaf relief and recessed shadowed gaps at eye level.
  */
-function createFoliageTextures(anisotropy: number): TexturePair {
+function createFoliagePixels(needBump: boolean): GeneratedPixels {
   const size = 256;
   const rBuf = new Float32Array(size * size);
   const gBuf = new Float32Array(size * size);
   const bBuf = new Float32Array(size * size);
-  const hBuf = new Float32Array(size * size);
+  const hBuf = needBump ? new Float32Array(size * size) : null;
 
   // Deep shaded canopy interior base (inter-leaf shadow crevices).
   for (let i = 0; i < size * size; i += 1) {
@@ -326,7 +336,7 @@ function createFoliageTextures(anisotropy: number): TexturePair {
     rBuf[i] = 0.42 + n * 0.14;
     gBuf[i] = 0.52 + n * 0.16;
     bBuf[i] = 0.36 + n * 0.11;
-    hBuf[i] = 0.14 + n * 0.14;
+    if (hBuf) hBuf[i] = 0.14 + n * 0.14;
   }
 
   // Stamp layered leaves from deep shadow up to sunlit outer tips.
@@ -365,13 +375,13 @@ function createFoliageTextures(anisotropy: number): TexturePair {
         rBuf[idx] = rBuf[idx]! * (1 - alpha) + Math.min(1, leafR * tipLight + vein) * alpha;
         gBuf[idx] = gBuf[idx]! * (1 - alpha) + Math.min(1, leafG * tipLight + vein) * alpha;
         bBuf[idx] = bBuf[idx]! * (1 - alpha) + Math.min(1, leafB * tipLight + vein * 0.6) * alpha;
-        hBuf[idx] = Math.max(hBuf[idx]!, leafH * (0.68 + 0.32 * Math.sqrt(edge)) + vein * 0.4);
+        if (hBuf) hBuf[idx] = Math.max(hBuf[idx]!, leafH * (0.68 + 0.32 * Math.sqrt(edge)) + vein * 0.4);
       }
     }
   }
 
   const albedo = new Uint8Array(size * size * 4);
-  const bump = new Uint8Array(size * size * 4);
+  const bump = hBuf ? new Uint8Array(size * size * 4) : null;
   for (let i = 0; i < size * size; i += 1) {
     const idx = i * 4;
     albedo[idx] = clampByte(rBuf[i]! * 255);
@@ -379,24 +389,23 @@ function createFoliageTextures(anisotropy: number): TexturePair {
     albedo[idx + 2] = clampByte(bBuf[i]! * 255);
     albedo[idx + 3] = 255;
 
-    const hVal = clampByte(hBuf[i]! * 255);
-    bump[idx] = hVal;
-    bump[idx + 1] = hVal;
-    bump[idx + 2] = hVal;
-    bump[idx + 3] = 255;
+    if (bump && hBuf) {
+      const hVal = clampByte(hBuf[i]! * 255);
+      bump[idx] = hVal;
+      bump[idx + 1] = hVal;
+      bump[idx + 2] = hVal;
+      bump[idx + 3] = 255;
+    }
   }
 
-  return {
-    map: makeTexture(albedo, size, true, anisotropy),
-    bumpMap: makeTexture(bump, size, false, anisotropy),
-  };
+  return { albedo, bump, size };
 }
 
 /** Vertically fissured tropical bark texture for grounded canopy trunks. */
-function createBarkTextures(anisotropy: number): TexturePair {
+function createBarkPixels(needBump: boolean): GeneratedPixels {
   const size = 128;
   const albedo = new Uint8Array(size * size * 4);
-  const bump = new Uint8Array(size * size * 4);
+  const bump = needBump ? new Uint8Array(size * size * 4) : null;
 
   for (let y = 0; y < size; y += 1) {
     const v = y / size;
@@ -414,23 +423,28 @@ function createBarkTextures(anisotropy: number): TexturePair {
       albedo[idx + 2] = clampByte((val - 0.06) * 255);
       albedo[idx + 3] = 255;
 
-      const hVal = clampByte((0.5 + (ridge - 0.5) * 0.72 - furrow * 0.65 + (grain - 0.5) * 0.18) * 255);
-      bump[idx] = hVal;
-      bump[idx + 1] = hVal;
-      bump[idx + 2] = hVal;
-      bump[idx + 3] = 255;
+      if (bump) {
+        const hVal = clampByte((0.5 + (ridge - 0.5) * 0.72 - furrow * 0.65 + (grain - 0.5) * 0.18) * 255);
+        bump[idx] = hVal;
+        bump[idx + 1] = hVal;
+        bump[idx + 2] = hVal;
+        bump[idx + 3] = 255;
+      }
     }
   }
 
-  return {
-    map: makeTexture(albedo, size, true, anisotropy),
-    bumpMap: makeTexture(bump, size, false, anisotropy),
-  };
+  return { albedo, bump, size };
+}
+
+interface GeneratedPixels {
+  readonly albedo: Uint8Array;
+  readonly bump: Uint8Array | null;
+  readonly size: number;
 }
 
 interface CachedPixels {
   readonly albedo: Uint8Array;
-  readonly bump: Uint8Array;
+  bump: Uint8Array | null;
   readonly size: number;
   readonly extra: object;
 }
@@ -439,46 +453,89 @@ interface CachedPixels {
  * The procedural pixels are deterministic, so they are generated once per page
  * and shared. Each call still returns new texture objects, so disposing one
  * street scene never affects another and repeat visits skip the generation.
+ * Lite mode skips bump pixels until a full-quality scene requests them.
  */
 const pixelCache = new Map<string, CachedPixels>();
 
-function reusePixels<T extends TexturePair>(key: string, anisotropy: number, build: (anisotropy: number) => T): T {
-  const cached = pixelCache.get(key);
+function reusePixels<T extends GeneratedPixels>(
+  key: string,
+  anisotropy: number,
+  needBump: boolean,
+  build: (needBump: boolean) => T,
+): TexturePair & Omit<T, keyof GeneratedPixels> {
+  let cached = pixelCache.get(key);
   if (!cached) {
-    const built = build(anisotropy);
-    const { map, bumpMap, ...extra } = built;
-    pixelCache.set(key, {
-      albedo: map.image.data as Uint8Array,
-      bump: bumpMap.image.data as Uint8Array,
-      size: map.image.width,
-      extra,
-    });
-    return built;
+    const built = build(needBump);
+    const { albedo, bump, size, ...extra } = built;
+    cached = { albedo, bump, size, extra };
+    pixelCache.set(key, cached);
+  } else if (needBump && !cached.bump) {
+    const built = build(true);
+    cached.bump = built.bump;
   }
   return {
-    ...cached.extra,
+    ...(cached.extra as Omit<T, keyof GeneratedPixels>),
     map: makeTexture(cached.albedo, cached.size, true, anisotropy),
-    bumpMap: makeTexture(cached.bump, cached.size, false, anisotropy),
-  } as T;
+    bumpMap: needBump && cached.bump ? makeTexture(cached.bump, cached.size, false, anisotropy) : null,
+  };
+}
+
+interface SurfaceParams {
+  readonly map: DataTexture;
+  readonly bumpMap: DataTexture | null;
+  readonly bumpScale: number;
+  readonly roughness: number;
+  readonly side?: typeof DoubleSide;
+  readonly depthWrite?: boolean;
+  readonly polygonOffset?: boolean;
+  readonly polygonOffsetFactor?: number;
+  readonly polygonOffsetUnits?: number;
+}
+
+/**
+ * Full mode uses MeshStandardMaterial with bump maps for PBR micro-relief on
+ * hardware GPUs. Lite mode (software rendering and touch phones) keeps the same
+ * bundled albedo textures on MeshLambertMaterial without bump maps so frame
+ * times stay close to untextured geometry while preserving surface realism.
+ */
+function makeSurfaceMaterial(lite: boolean, params: SurfaceParams): StreetSurfaceMaterial {
+  const shared = {
+    vertexColors: true,
+    map: params.map,
+    ...(params.side !== undefined ? { side: params.side } : {}),
+    ...(params.depthWrite !== undefined ? { depthWrite: params.depthWrite } : {}),
+    ...(params.polygonOffset !== undefined ? { polygonOffset: params.polygonOffset } : {}),
+    ...(params.polygonOffsetFactor !== undefined ? { polygonOffsetFactor: params.polygonOffsetFactor } : {}),
+    ...(params.polygonOffsetUnits !== undefined ? { polygonOffsetUnits: params.polygonOffsetUnits } : {}),
+  };
+  if (lite) return new MeshLambertMaterial(shared);
+  return new MeshStandardMaterial({
+    ...shared,
+    bumpMap: params.bumpMap,
+    bumpScale: params.bumpScale,
+    roughness: params.roughness,
+    metalness: 0.0,
+  });
 }
 
 /** Builds the full set of bundled procedural materials for full or lite quality. */
 export function createStreetMaterials(lite: boolean): StreetMaterials {
-  const anisotropy = lite ? 2 : 4;
-  const concrete = reusePixels('concrete', anisotropy, createConcreteTextures);
-  const asphaltTex = reusePixels('asphalt', anisotropy, createAsphaltTextures);
-  const kerbTex = reusePixels('kerb', anisotropy, createKerbTextures);
-  const groundTex = reusePixels('ground', anisotropy, createGroundTextures);
-  const foliageTex = reusePixels('foliage', anisotropy, createFoliageTextures);
-  const barkTex = reusePixels('bark', anisotropy, createBarkTextures);
+  const anisotropy = lite ? 1 : 4;
+  const needBump = !lite;
+  const concrete = reusePixels('concrete', anisotropy, needBump, createConcretePixels);
+  const asphaltTex = reusePixels('asphalt', anisotropy, needBump, createAsphaltPixels);
+  const kerbTex = reusePixels('kerb', anisotropy, needBump, createKerbPixels);
+  const groundTex = reusePixels('ground', anisotropy, needBump, createGroundPixels);
+  const foliageTex = reusePixels('foliage', anisotropy, needBump, createFoliagePixels);
+  // In lite mode, thin canopy trunks stay vertex-colored so they share the
+  // existing instanced vegetation shader instead of compiling a dedicated one.
+  const barkTex = lite ? null : reusePixels('bark', anisotropy, true, createBarkPixels);
 
-  const terrainCorridor = new MeshStandardMaterial({
-    vertexColors: true,
+  const terrainCorridor = makeSurfaceMaterial(lite, {
     map: groundTex.map,
     bumpMap: groundTex.bumpMap,
-    bumpScale: lite ? 0.035 : 0.05,
+    bumpScale: 0.05,
     roughness: 0.94,
-    metalness: 0.0,
   });
 
   const terrainIllustrative = new MeshLambertMaterial({
@@ -491,29 +548,24 @@ export function createStreetMaterials(lite: boolean): StreetMaterials {
   });
 
   // Kerbs draw first without writing depth, so every road surface covers every
-  // kerb where roads overlap at junctions and splits.
-  const kerb = new MeshStandardMaterial({
-    vertexColors: true,
+  // kerb where roads overlap at junctions and splits. Upward-wound triangles
+  // let kerb and asphalt render FrontSide and share the main textured shader.
+  const kerb = makeSurfaceMaterial(lite, {
     map: kerbTex.map,
     bumpMap: kerbTex.bumpMap,
-    bumpScale: lite ? 0.025 : 0.035,
+    bumpScale: 0.035,
     roughness: 0.92,
-    metalness: 0.0,
-    side: DoubleSide,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
 
-  const asphalt = new MeshStandardMaterial({
-    vertexColors: true,
+  const asphalt = makeSurfaceMaterial(lite, {
     map: asphaltTex.map,
     bumpMap: asphaltTex.bumpMap,
-    bumpScale: lite ? 0.035 : 0.05,
+    bumpScale: 0.05,
     roughness: 0.88,
-    metalness: 0.0,
-    side: DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
@@ -521,47 +573,54 @@ export function createStreetMaterials(lite: boolean): StreetMaterials {
 
   const paint = new MeshLambertMaterial({
     color: '#ebe4d0',
-    side: DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -6,
     polygonOffsetUnits: -6,
   });
 
-  const buildings = new MeshStandardMaterial({
-    vertexColors: true,
+  const buildings = makeSurfaceMaterial(lite, {
     map: concrete.map,
     bumpMap: concrete.bumpMap,
-    bumpScale: lite ? 0.032 : 0.045,
+    bumpScale: 0.045,
     roughness: 0.92,
-    metalness: 0.0,
   });
 
-  const canopy = new MeshStandardMaterial({
-    vertexColors: true,
+  const canopy = makeSurfaceMaterial(lite, {
     map: foliageTex.map,
     bumpMap: foliageTex.bumpMap,
-    bumpScale: lite ? 0.12 : 0.16,
+    bumpScale: 0.16,
     roughness: 0.80,
-    metalness: 0.0,
   });
 
-  const bark = new MeshStandardMaterial({
-    vertexColors: true,
-    map: barkTex.map,
-    bumpMap: barkTex.bumpMap,
-    bumpScale: lite ? 0.06 : 0.08,
-    roughness: 0.94,
-    metalness: 0.0,
-  });
+  const bark: StreetSurfaceMaterial = barkTex
+    ? makeSurfaceMaterial(false, {
+      map: barkTex.map,
+      bumpMap: barkTex.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.94,
+    })
+    : new MeshLambertMaterial({
+      vertexColors: true,
+    });
 
   const textures: Texture[] = [
-    concrete.map, concrete.bumpMap,
-    asphaltTex.map, asphaltTex.bumpMap,
-    kerbTex.map, kerbTex.bumpMap,
-    groundTex.map, groundTex.bumpMap,
-    foliageTex.map, foliageTex.bumpMap,
-    barkTex.map, barkTex.bumpMap,
+    concrete.map,
+    asphaltTex.map,
+    kerbTex.map,
+    groundTex.map,
+    foliageTex.map,
   ];
+  if (barkTex) textures.push(barkTex.map);
+  for (const bump of [
+    concrete.bumpMap,
+    asphaltTex.bumpMap,
+    kerbTex.bumpMap,
+    groundTex.bumpMap,
+    foliageTex.bumpMap,
+    barkTex?.bumpMap ?? null,
+  ]) {
+    if (bump) textures.push(bump);
+  }
 
   const materials: Material[] = [
     terrainCorridor,

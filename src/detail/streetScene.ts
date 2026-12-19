@@ -307,7 +307,6 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
       streetMaterials.dispose();
       for (const mesh of veg.meshes) mesh.dispose();
       measuredCanopy?.trunkMesh?.dispose();
-      measuredCanopy?.clusterMesh?.dispose();
       sun.shadow.dispose();
       scene.clear();
     },

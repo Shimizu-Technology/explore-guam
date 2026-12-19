@@ -46,7 +46,8 @@ export interface MeasuredCanopyMeshes {
   readonly objects: readonly Object3D[];
   readonly canopyMesh: Mesh | null;
   readonly trunkMesh: InstancedMesh | null;
-  readonly clusterMesh: InstancedMesh | null;
+  readonly clusterMesh: Mesh | null;
+  readonly clusterCount: number;
   readonly geometries: readonly BufferGeometry[];
   readonly materials: readonly Material[];
   readonly trunks: readonly CanopyTrunk[];
@@ -648,7 +649,7 @@ export function buildMeasuredCanopyMeshes(
   const materials: Material[] = [];
   let canopyMesh: Mesh | null = null;
   let trunkMesh: InstancedMesh | null = null;
-  let clusterMesh: InstancedMesh | null = null;
+  let clusterMesh: Mesh | null = null;
 
   const canopyMat = customMaterials?.canopy ?? new MeshLambertMaterial({ vertexColors: true });
   const barkMat = customMaterials?.bark ?? new MeshLambertMaterial({ vertexColors: true });
@@ -657,7 +658,10 @@ export function buildMeasuredCanopyMeshes(
   if (pos.length > 0) {
     // Weld shared vertices within the same projection region so normals smooth
     // organically across adjacent foliage faces without smearing UVs across seams.
-    const vertMap = new Map<string, number>();
+    const posKey = (x: number, y: number, z: number) =>
+      ((Math.round(x * 100) + 65536) * 131072 + (Math.round(z * 100) + 65536)) * 65536
+      + (Math.round(y * 100) + 8192);
+    const vertMap = new Map<number, number>();
     const wPos: number[] = [];
     const wCol: number[] = [];
     const wUv: number[] = [];
@@ -668,7 +672,7 @@ export function buildMeasuredCanopyMeshes(
       const y = pos[i * 3 + 1]!;
       const z = pos[i * 3 + 2]!;
       const reg = regions[i]!;
-      const key = `${Math.round(x * 100)},${Math.round(y * 100)},${Math.round(z * 100)},${reg}`;
+      const key = posKey(x, y, z) * 4 + reg;
       let vi = vertMap.get(key);
       if (vi === undefined) {
         vi = wPos.length / 3;
@@ -688,10 +692,10 @@ export function buildMeasuredCanopyMeshes(
     // Average vertex normals across shared 3D positions so triplanar UV seams
     // never produce hard boxy lighting creases on curved crowns.
     const normAttr = geom.getAttribute('normal') as BufferAttribute;
-    const posSums = new Map<string, [number, number, number]>();
-    const vertPosKeys: string[] = new Array(wPos.length / 3);
+    const posSums = new Map<number, [number, number, number]>();
+    const vertPosKeys = new Float64Array(wPos.length / 3);
     for (let i = 0; i < vertPosKeys.length; i += 1) {
-      const pk = `${Math.round(wPos[i * 3]! * 100)},${Math.round(wPos[i * 3 + 1]! * 100)},${Math.round(wPos[i * 3 + 2]! * 100)}`;
+      const pk = posKey(wPos[i * 3]!, wPos[i * 3 + 1]!, wPos[i * 3 + 2]!);
       vertPosKeys[i] = pk;
       const acc = posSums.get(pk);
       if (acc) {
@@ -718,30 +722,71 @@ export function buildMeasuredCanopyMeshes(
   }
 
   if (clusterSeeds.length > 0) {
-    const cGeom = foliageClusterGeometry(lite);
-    clusterMesh = new InstancedMesh(cGeom, canopyMat, clusterSeeds.length);
-    clusterMesh.name = 'measured-canopy-clusters';
-    clusterMesh.castShadow = true;
-    clusterMesh.receiveShadow = false;
-    const m = new Matrix4();
-    const q = new Quaternion();
-    const up = new Vector3(0, 1, 0);
-    const p = new Vector3();
-    const s = new Vector3();
+    // Bake cluster puffs into one static mesh rather than an InstancedMesh:
+    // this eliminates per-frame instanced matrix/normal math in software WebGL
+    // and shares the non-instanced canopy shader program. The measured canopy
+    // hull underneath already casts the measured shadows.
+    const unit = foliageClusterGeometry(lite);
+    const uPos = unit.getAttribute('position');
+    const uNorm = unit.getAttribute('normal');
+    const uUv = unit.getAttribute('uv');
+    const uCol = unit.getAttribute('color');
+    const vc = uPos.count;
+    const totalVerts = clusterSeeds.length * vc;
+    const outPos = new Float32Array(totalVerts * 3);
+    const outNorm = new Float32Array(totalVerts * 3);
+    const outUv = new Float32Array(totalVerts * 2);
+    const outCol = new Float32Array(totalVerts * 3);
     const instCol = new Color();
-    clusterSeeds.forEach((cl, i) => {
-      const [x, y, z] = epsg8693ToLocal(cl.e, cl.n, cl.y, frame);
-      p.set(x, y, z);
-      q.setFromAxisAngle(up, cl.yaw);
-      m.compose(p, q, s.set(cl.rx, cl.ry, cl.rz));
-      clusterMesh!.setMatrixAt(i, m);
+    for (let i = 0; i < clusterSeeds.length; i += 1) {
+      const cl = clusterSeeds[i]!;
+      const [ox, oy, oz] = epsg8693ToLocal(cl.e, cl.n, cl.y, frame);
+      const cy = Math.cos(cl.yaw);
+      const sy = Math.sin(cl.yaw);
+      const invRx = 1 / cl.rx;
+      const invRy = 1 / cl.ry;
+      const invRz = 1 / cl.rz;
       const base = CLUSTER_PALETTE[Math.floor(cl.tint * CLUSTER_PALETTE.length) % CLUSTER_PALETTE.length]!;
       instCol.copy(base).multiplyScalar(cl.shade);
-      clusterMesh!.setColorAt(i, instCol);
-    });
-    clusterMesh.instanceMatrix.needsUpdate = true;
-    if (clusterMesh.instanceColor) clusterMesh.instanceColor.needsUpdate = true;
-    clusterMesh.computeBoundingSphere();
+      const baseV = i * vc;
+      for (let k = 0; k < vc; k += 1) {
+        const sx = uPos.getX(k) * cl.rx;
+        const sly = uPos.getY(k) * cl.ry;
+        const sz = uPos.getZ(k) * cl.rz;
+        const vi = baseV + k;
+        outPos[vi * 3] = ox + sx * cy + sz * sy;
+        outPos[vi * 3 + 1] = oy + sly;
+        outPos[vi * 3 + 2] = oz - sx * sy + sz * cy;
+
+        const nx0 = uNorm.getX(k) * invRx;
+        const ny0 = uNorm.getY(k) * invRy;
+        const nz0 = uNorm.getZ(k) * invRz;
+        const rnx = nx0 * cy + nz0 * sy;
+        const rnz = -nx0 * sy + nz0 * cy;
+        const nLen = Math.hypot(rnx, ny0, rnz) || 1;
+        outNorm[vi * 3] = rnx / nLen;
+        outNorm[vi * 3 + 1] = ny0 / nLen;
+        outNorm[vi * 3 + 2] = rnz / nLen;
+
+        outUv[vi * 2] = uUv.getX(k);
+        outUv[vi * 2 + 1] = uUv.getY(k);
+
+        outCol[vi * 3] = uCol.getX(k) * instCol.r;
+        outCol[vi * 3 + 1] = uCol.getY(k) * instCol.g;
+        outCol[vi * 3 + 2] = uCol.getZ(k) * instCol.b;
+      }
+    }
+    unit.dispose();
+    const cGeom = new BufferGeometry();
+    cGeom.setAttribute('position', new BufferAttribute(outPos, 3));
+    cGeom.setAttribute('normal', new BufferAttribute(outNorm, 3));
+    cGeom.setAttribute('uv', new BufferAttribute(outUv, 2));
+    cGeom.setAttribute('color', new BufferAttribute(outCol, 3));
+    cGeom.computeBoundingSphere();
+    clusterMesh = new Mesh(cGeom, canopyMat);
+    clusterMesh.name = 'measured-canopy-clusters';
+    clusterMesh.castShadow = false;
+    clusterMesh.receiveShadow = false;
     objects.push(clusterMesh);
     geometries.push(cGeom);
   }
@@ -775,5 +820,5 @@ export function buildMeasuredCanopyMeshes(
     geometries.push(tGeom);
   }
 
-  return { objects, canopyMesh, trunkMesh, clusterMesh, geometries, materials, trunks, shadeSpots };
+  return { objects, canopyMesh, trunkMesh, clusterMesh, clusterCount: clusterSeeds.length, geometries, materials, trunks, shadeSpots };
 }

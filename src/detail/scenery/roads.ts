@@ -104,9 +104,18 @@ export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonl
     for (let i = 2; i < vertices.length; i++) {
       const va = vertices[i - 1]!;
       const vb = vertices[i]!;
-      positions.push(...v0.p, ...va.p, ...vb.p);
-      uvs.push(v0.u, v0.v, va.u, va.v, vb.u, vb.v);
-      colors.push(...v0.col, ...va.col, ...vb.col);
+      // Wind every road triangle upward (+Y normal) so asphalt and kerbs can
+      // render FrontSide and share the textured terrain/building shader program.
+      const cross = (va.p[0] - v0.p[0]) * (vb.p[2] - v0.p[2]) - (va.p[2] - v0.p[2]) * (vb.p[0] - v0.p[0]);
+      if (-cross >= 0) {
+        positions.push(...v0.p, ...va.p, ...vb.p);
+        uvs.push(v0.u, v0.v, va.u, va.v, vb.u, vb.v);
+        colors.push(...v0.col, ...va.col, ...vb.col);
+      } else {
+        positions.push(...v0.p, ...vb.p, ...va.p);
+        uvs.push(v0.u, v0.v, vb.u, vb.v, va.u, va.v);
+        colors.push(...v0.col, ...vb.col, ...va.col);
+      }
     }
   }
 

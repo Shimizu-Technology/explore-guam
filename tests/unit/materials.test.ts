@@ -2,13 +2,12 @@ import {
   BufferGeometry,
   DataTexture,
   InstancedMesh,
-  Matrix4,
   Mesh,
+  MeshLambertMaterial,
   MeshStandardMaterial,
   NoColorSpace,
   RepeatWrapping,
   SRGBColorSpace,
-  Vector3,
 } from 'three';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { FlightModel } from '../../src/detail/flightModel';
@@ -86,15 +85,27 @@ describe('bundled procedural materials', () => {
   it('gives each scene its own textures while reusing the generated pixels', () => {
     const first = createStreetMaterials(false);
     const second = createStreetMaterials(true);
+    const third = createStreetMaterials(false);
     try {
-      expect(second.textures).toHaveLength(first.textures.length);
-      first.textures.forEach((tex, i) => {
-        const other = second.textures[i] as DataTexture;
-        expect(other).not.toBe(tex);
-        expect(other.image.data).toBe((tex as DataTexture).image.data);
+      expect(first.textures).toHaveLength(12);
+      expect(second.textures).toHaveLength(5);
+      expect(third.textures).toHaveLength(12);
+      // Lite reuses the same 5 core surface albedo pixel buffers with anisotropy 1 and skips bump & bark textures.
+      second.textures.forEach((other, i) => {
+        const tex = first.textures[i] as DataTexture;
+        expect(other === tex).toBe(false);
+        expect((other as DataTexture).image.data === tex.image.data).toBe(true);
         expect(other.colorSpace).toBe(tex.colorSpace);
-        expect(other.anisotropy).toBe(2);
+        expect(other.anisotropy).toBe(1);
         expect(tex.anisotropy).toBe(4);
+      });
+      // Another full scene reuses all 12 pixel buffers (6 albedo + 6 bump) with new DataTexture objects.
+      first.textures.forEach((tex, i) => {
+        const other = third.textures[i] as DataTexture;
+        expect(other === tex).toBe(false);
+        expect(other.image.data === (tex as DataTexture).image.data).toBe(true);
+        expect(other.colorSpace).toBe(tex.colorSpace);
+        expect(other.anisotropy).toBe(4);
       });
       expect(second.concreteFlatUv).toEqual(first.concreteFlatUv);
       const dispose = vi.fn();
@@ -103,19 +114,20 @@ describe('bundled procedural materials', () => {
       expect(dispose).not.toHaveBeenCalled();
     } finally {
       second.dispose();
+      third.dispose();
     }
   });
 
   it.each([false, true] as const)('builds tileable non-flat textures and disposes cleanly (lite=%s)', (lite) => {
     const mats = createStreetMaterials(lite);
     try {
-      expect(mats.textures.length).toBe(12);
+      expect(mats.textures.length).toBe(lite ? 5 : 12);
       for (const tex of mats.textures) {
         expect(tex).toBeInstanceOf(DataTexture);
         expect(tex.wrapS).toBe(RepeatWrapping);
         expect(tex.wrapT).toBe(RepeatWrapping);
         expect(tex.generateMipmaps).toBe(true);
-        expect(tex.anisotropy).toBe(lite ? 2 : 4);
+        expect(tex.anisotropy).toBe(lite ? 1 : 4);
         expect(textureVariance(tex as DataTexture)).toBeGreaterThan(8);
         // The wrap edges must be no sharper than the sharpest step inside the texture
         // (concrete has deliberate formwork joints every quarter, including the wrap row).
@@ -123,11 +135,24 @@ describe('bundled procedural materials', () => {
         expect(wrapRow, `${tex.uuid} top/bottom seam`).toBeLessThanOrEqual(innerRow * 1.1 + 1);
         expect(wrapCol, `${tex.uuid} left/right seam`).toBeLessThanOrEqual(innerCol * 1.1 + 1);
       }
-      for (const mat of [mats.buildings, mats.asphalt, mats.kerb, mats.terrainCorridor, mats.canopy, mats.bark]) {
-        expect(mat).toBeInstanceOf(MeshStandardMaterial);
+      for (const mat of [mats.buildings, mats.asphalt, mats.kerb, mats.terrainCorridor, mats.canopy]) {
+        expect(mat).toBeInstanceOf(lite ? MeshLambertMaterial : MeshStandardMaterial);
         expect(mat.map?.colorSpace).toBe(SRGBColorSpace);
-        expect(mat.bumpMap?.colorSpace).toBe(NoColorSpace);
-        expect(mat.bumpScale).toBeGreaterThan(0);
+        if (lite) {
+          expect(mat.bumpMap).toBeNull();
+        } else {
+          expect(mat.bumpMap?.colorSpace).toBe(NoColorSpace);
+          expect(mat.bumpScale).toBeGreaterThan(0);
+        }
+      }
+      expect(mats.bark).toBeInstanceOf(lite ? MeshLambertMaterial : MeshStandardMaterial);
+      if (lite) {
+        expect(mats.bark.map).toBeNull();
+        expect(mats.bark.bumpMap).toBeNull();
+      } else {
+        expect(mats.bark.map?.colorSpace).toBe(SRGBColorSpace);
+        expect(mats.bark.bumpMap?.colorSpace).toBe(NoColorSpace);
+        expect(mats.bark.bumpScale).toBeGreaterThan(0);
       }
       const [u, v] = mats.concreteFlatUv;
       expect(u).toBeGreaterThan(0);
@@ -146,8 +171,8 @@ describe('bundled procedural materials', () => {
     const bMesh = mesh(view, 'buildings');
     const uMesh = mesh(view, 'building-undersides');
     expect(Array.isArray(bMesh.material)).toBe(false);
-    expect(bMesh.material).toBeInstanceOf(MeshStandardMaterial);
-    expect((bMesh.material as MeshStandardMaterial).map).toBeInstanceOf(DataTexture);
+    expect(bMesh.material).toBeInstanceOf(quality === 'lite' ? MeshLambertMaterial : MeshStandardMaterial);
+    expect((bMesh.material as MeshStandardMaterial | MeshLambertMaterial).map).toBeInstanceOf(DataTexture);
     expect(bMesh.geometry.groups.length).toBe(manifest.buildings.length);
     expect(uMesh.geometry.groups.length).toBe(manifest.buildings.length);
 
@@ -184,48 +209,56 @@ describe('bundled procedural materials', () => {
 
   it.each(['full', 'lite'] as const)('textures roads, kerbs and ground with edge blending and cast shadows (%s)', (quality) => {
     const view = scenes[quality];
+    const lite = quality === 'lite';
     for (const name of ['roads', 'road-edges', 'ground']) {
       const m = mesh(view, name);
       expect(m.receiveShadow).toBe(true);
-      expect(m.material).toBeInstanceOf(MeshStandardMaterial);
-      const mat = m.material as MeshStandardMaterial;
+      expect(m.material).toBeInstanceOf(lite ? MeshLambertMaterial : MeshStandardMaterial);
+      const mat = m.material as MeshStandardMaterial | MeshLambertMaterial;
       expect(mat.map).toBeInstanceOf(DataTexture);
-      expect(mat.bumpMap).toBeInstanceOf(DataTexture);
+      if (lite) expect(mat.bumpMap).toBeNull();
+      else expect(mat.bumpMap).toBeInstanceOf(DataTexture);
       expect(m.geometry.getAttribute('uv')).toBeDefined();
       expect(m.geometry.getAttribute('color')).toBeDefined();
     }
     // Backdrop and apron stay untextured illustrative.
     for (const name of ['backdrop', 'apron']) {
       const m = mesh(view, name);
-      expect((m.material as MeshStandardMaterial).map).toBeNull();
+      expect((m.material as MeshLambertMaterial).map).toBeNull();
     }
   });
 
   it.each(['full', 'lite'] as const)('keeps dimensional corridor foliage clusters inside occupied cells, clear of roads/buildings, and >= 1 m below flight (%s)', { timeout: 60_000 }, (quality) => {
     const view = scenes[quality];
+    const lite = quality === 'lite';
     const canopy = manifest.canopy!;
     const decoded = decodeCanopyHeights(canopy);
     const group = view.scene.getObjectByName('measured-canopy-group')!;
     const canopyMesh = group.getObjectByName('measured-canopy') as Mesh;
     const trunkMesh = group.getObjectByName('measured-canopy-trunks') as InstancedMesh;
-    const clusterMesh = group.getObjectByName('measured-canopy-clusters') as InstancedMesh;
+    const clusterMesh = group.getObjectByName('measured-canopy-clusters') as Mesh;
 
     expect(canopyMesh.castShadow).toBe(true);
-    expect((canopyMesh.material as MeshStandardMaterial).map).toBeInstanceOf(DataTexture);
-    expect((canopyMesh.material as MeshStandardMaterial).bumpMap).toBeInstanceOf(DataTexture);
+    const canopyMat = canopyMesh.material as MeshStandardMaterial | MeshLambertMaterial;
+    expect(canopyMat.map).toBeInstanceOf(DataTexture);
+    if (lite) expect(canopyMat.bumpMap).toBeNull();
+    else expect(canopyMat.bumpMap).toBeInstanceOf(DataTexture);
     expect(canopyMesh.geometry.getAttribute('uv')).toBeDefined();
 
     expect(trunkMesh.castShadow).toBe(true);
-    expect((trunkMesh.material as MeshStandardMaterial).map).toBeInstanceOf(DataTexture);
+    if (lite) expect((trunkMesh.material as MeshLambertMaterial).map).toBeNull();
+    else expect((trunkMesh.material as MeshStandardMaterial).map).toBeInstanceOf(DataTexture);
     expect(trunkMesh.geometry.getAttribute('uv')).toBeDefined();
 
-    expect(clusterMesh).toBeInstanceOf(InstancedMesh);
-    expect(clusterMesh.castShadow).toBe(true);
-    expect(clusterMesh.count).toBeGreaterThan(quality === 'full' ? 500 : 200);
+    expect(clusterMesh).toBeInstanceOf(Mesh);
+    expect(clusterMesh).not.toBeInstanceOf(InstancedMesh);
+    expect(clusterMesh.castShadow).toBe(false);
 
     const geom = clusterMesh.geometry as BufferGeometry;
     const pos = geom.getAttribute('position');
     const uvs = geom.getAttribute('uv');
+    const vertsPerCluster = lite ? 60 : 240;
+    expect(pos.count / vertsPerCluster).toBeGreaterThan(lite ? 200 : 500);
     // No face may stretch across a wrap-around: each spans well under one texture repeat.
     for (let t = 0; t < uvs.count; t += 3) {
       for (const read of [(k: number) => uvs.getX(k), (k: number) => uvs.getY(k)]) {
@@ -233,44 +266,35 @@ describe('bundled procedural materials', () => {
         expect(Math.max(...values) - Math.min(...values), `cluster face ${t / 3}`).toBeLessThan(0.75);
       }
     }
-    // Faces carry their own UVs, so corners repeat; check each distinct corner once.
-    const seen = new Set<string>();
-    const corners: number[] = [];
-    for (let k = 0; k < pos.count; k += 1) {
-      const key = `${pos.getX(k)},${pos.getY(k)},${pos.getZ(k)}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        corners.push(k);
-      }
-    }
-    const mat = new Matrix4();
-    const v = new Vector3();
     const flight = new FlightModel(data);
     let minFlightGap = Infinity;
     let minRoadGap = Infinity;
     let minBuildingGap = Infinity;
     let minJunctionGap = Infinity;
+    // Deduplicate vertices shared across adjacent faces of each cluster puff.
+    const seen = new Set<string>();
+    for (let k = 0; k < pos.count; k += 1) {
+      const vx = pos.getX(k);
+      const vy = pos.getY(k);
+      const vz = pos.getZ(k);
+      const key = `${Math.round(vx * 1000)},${Math.round(vy * 1000)},${Math.round(vz * 1000)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const [e, n] = toEN(vx, vz);
+      const col = Math.floor((e - decoded.e0) / decoded.cell);
+      const row = Math.floor((n - decoded.n0) / decoded.cell);
+      expect(col >= 0 && col < decoded.cols && row >= 0 && row < decoded.rows).toBe(true);
+      expect(decoded.heights[row * decoded.cols + col]!, `cluster vertex ${k} in empty cell (${col}, ${row})`).toBeGreaterThan(0);
 
-    for (let i = 0; i < clusterMesh.count; i += 1) {
-      clusterMesh.getMatrixAt(i, mat);
-      for (const k of corners) {
-        v.set(pos.getX(k), pos.getY(k), pos.getZ(k)).applyMatrix4(mat);
-        const [e, n] = toEN(v.x, v.z);
-        const col = Math.floor((e - decoded.e0) / decoded.cell);
-        const row = Math.floor((n - decoded.n0) / decoded.cell);
-        expect(col >= 0 && col < decoded.cols && row >= 0 && row < decoded.rows).toBe(true);
-        expect(decoded.heights[row * decoded.cols + col]!, `cluster ${i} vertex in empty cell (${col}, ${row})`).toBeGreaterThan(0);
-
-        minFlightGap = Math.min(minFlightGap, flight.minAltitudeAt(e, n).minAlt - v.y);
-        minRoadGap = Math.min(minRoadGap, roadEdgeDistance(manifest, e, n));
-        for (const j of manifest.junctions) minJunctionGap = Math.min(minJunctionGap, Math.hypot(e - j.e, n - j.n));
-        for (const building of manifest.buildings) {
-          if (!building.ring.some(([bx, by]) => Math.abs(bx - e) < 50 && Math.abs(by - n) < 50)) continue;
-          const d = pointInRing(e, n, building.ring)
-            ? 0
-            : distanceToPath(e, n, [...building.ring, building.ring[0]!]);
-          minBuildingGap = Math.min(minBuildingGap, d);
-        }
+      minFlightGap = Math.min(minFlightGap, flight.minAltitudeAt(e, n).minAlt - vy);
+      minRoadGap = Math.min(minRoadGap, roadEdgeDistance(manifest, e, n));
+      for (const j of manifest.junctions) minJunctionGap = Math.min(minJunctionGap, Math.hypot(e - j.e, n - j.n));
+      for (const building of manifest.buildings) {
+        if (!building.ring.some(([bx, by]) => Math.abs(bx - e) < 50 && Math.abs(by - n) < 50)) continue;
+        const d = pointInRing(e, n, building.ring)
+          ? 0
+          : distanceToPath(e, n, [...building.ring, building.ring[0]!]);
+        minBuildingGap = Math.min(minBuildingGap, d);
       }
     }
 
