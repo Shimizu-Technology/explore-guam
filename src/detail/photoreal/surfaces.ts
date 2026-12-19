@@ -50,6 +50,11 @@ export const LAWN_GLSL = /* glsl */ `
     grass = mix(grass, grass * vec3(1.22, 1.06, 0.66), smoothstep(0.5, 0.82, macro2) * 0.75);
     grass = mix(grass, grass * vec3(0.72, 0.86, 0.66), smoothstep(0.58, 0.8, prFbm(wuv * 0.13 + 5.0)) * 0.8 * prResolve(wuv, 3.0));
     grass *= mix(1.0, mix(0.84, 1.1, prNoise(wuv * 0.8 + 2.0)), prResolve(wuv, 1.2));
+    // Yard-to-yard differences at ~40 m: some lawns watered and lush, others sun-dried straw.
+    float lot = prFbm(wuv * 0.022 + 31.0);
+    grass *= mix(vec3(1.32, 1.08, 0.55), vec3(0.82, 0.98, 0.88), smoothstep(0.28, 0.62, lot));
+    // Worn, thin patches where the soil shows through.
+    grass = mix(grass, grass * vec3(1.1, 0.92, 0.7) * 0.82, smoothstep(0.62, 0.82, prFbm(wuv * 0.09 + 11.0)) * 0.85);
     // Wet-season greens: the scans read olive next to Guam's lawns.
     float gl = dot(grass, vec3(0.3, 0.59, 0.11));
     return mix(vec3(gl), grass, 1.18) * vec3(0.93, 1.02, 0.86);
