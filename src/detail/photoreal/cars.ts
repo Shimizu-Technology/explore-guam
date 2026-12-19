@@ -128,7 +128,7 @@ export function buildCars(frame: Frame, spots: readonly ParkingSpot[]): CarLayer
       pos.set(s.e - frame.originE, s.g + 0.02, frame.originN - s.n);
       m.compose(pos, q, one);
       for (const mesh of meshes) mesh.setMatrixAt(i, m);
-      meshes[0]!.setColorAt(i, new Color(PAINTS[Math.floor(hash(i * 7 + ti, 3) * PAINTS.length) % PAINTS.length]!).convertSRGBToLinear());
+      meshes[0]!.setColorAt(i, new Color(PAINTS[Math.floor(hash(i * 7 + ti, 3) * PAINTS.length) % PAINTS.length]!));
     });
     for (const mesh of meshes) {
       mesh.castShadow = true;

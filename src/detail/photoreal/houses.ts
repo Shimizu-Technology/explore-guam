@@ -112,8 +112,8 @@ function insideRing(ring: readonly EN[], e: number, n: number): boolean {
  * Rooftop solar: rows of panels on low racks along the roof's long axis, tilted toward the
  * equator side; dark glass (G) over grey rails (M). Skipped where the array would overhang.
  */
-const PANEL = new Color('#0b1220').convertSRGBToLinear();
-const POST = new Color('#a3a7a8').convertSRGBToLinear();
+const PANEL = new Color('#0b1220');
+const POST = new Color('#a3a7a8');
 
 function solarArray(G: Builder, M: Builder, ring: readonly EN[], deck: number, cE: number, cN: number, seed: number, L: (e: number, n: number, h: number) => V3): void {
   let best = 0;
@@ -141,7 +141,7 @@ function solarArray(G: Builder, M: Builder, ring: readonly EN[], deck: number, c
     if (!insideRing(safe, e, n)) return;
   }
   const tilt = Math.tan((10 * Math.PI) / 180);
-  const rail = new Color('#8d9091').convertSRGBToLinear();
+  const rail = new Color('#8d9091');
   const z = (v: number) => deck + 0.18 + (H / 2 - v) * tilt;
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < cols; c += 1) {
@@ -272,14 +272,14 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
     const floor = Math.min(groundMax + 0.25, Math.max(groundMin + 0.15, top0 - storeyH - (twoStorey ? 3.1 : 0)));
     const top = Math.max(top0, floor + 2.7);
     S.topY = top;
-    const wall = new Color(pick(WALL_PAINTS, bi, 1)).convertSRGBToLinear();
-    const trim = new Color(pick(TRIM_PAINTS, bi, 2)).convertSRGBToLinear();
-    const splash = wall.clone().multiplyScalar(0.94).lerp(new Color('#b4afa4').convertSRGBToLinear(), 0.15);
+    const wall = new Color(pick(WALL_PAINTS, bi, 1));
+    const trim = new Color(pick(TRIM_PAINTS, bi, 2));
+    const splash = wall.clone().multiplyScalar(0.94).lerp(new Color('#b4afa4'), 0.15);
     const roofBright = fit ? 0.45 + fit.bright * 0.55 : 0.75;
     // Roof coat from the lidar return brightness: white elastomeric coatings read bright, bare and
     // mildewed slabs darker; a few painted roofs.
     const coat = fit && fit.bright > 0.62 ? '#efede7' : hash(bi, 44) < 0.1 ? pick(['#8fb1aa', '#a7b79a', '#b8846c', '#9fb0bf'], bi, 45) : '#cfcbc2';
-    const slab = new Color(coat).convertSRGBToLinear().multiplyScalar(roofBright);
+    const slab = new Color(coat).multiplyScalar(roofBright);
     const hasParapet = kind === 'flat' && hash(bi, 3) < 0.4;
     const jalousie = hash(bi, 47) < 0.45;
     const eyebrow = hash(bi, 48) < 0.6;
@@ -348,7 +348,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
       if (hash(bi, 7) < 0.38 && b.area > 60) {
         const te = cE + (hash(bi, 8) - 0.5) * 3;
         const tn = cN + (hash(bi, 9) - 0.5) * 3;
-        const tankCol = new Color(hash(bi, 10) < 0.6 ? '#1f2222' : '#d9d4c4').convertSRGBToLinear();
+        const tankCol = new Color(hash(bi, 10) < 0.6 ? '#1f2222' : '#d9d4c4');
         cylinder(M, L(te, tn, top + 0.06), 0.7 + hash(bi, 11) * 0.25, 1.5, tankCol, 12);
       } else if (hash(bi, 46) < 0.3 && b.area > 70) {
         solarArray(G, M, ring, top + 0.06, cE, cN, bi, L);
@@ -379,7 +379,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
       if (hash(bi, 7) < 0.38 && b.area > 60) {
         const te = cE + (hash(bi, 8) - 0.5) * 3;
         const tn = cN + (hash(bi, 9) - 0.5) * 3;
-        const tankCol = new Color(hash(bi, 10) < 0.6 ? '#1f2222' : '#d9d4c4').convertSRGBToLinear();
+        const tankCol = new Color(hash(bi, 10) < 0.6 ? '#1f2222' : '#d9d4c4');
         cylinder(M, L(te, tn, deck), 0.7 + hash(bi, 11) * 0.25, 1.5, tankCol, 12);
       } else if (hash(bi, 46) < 0.3 && b.area > 70) {
         solarArray(G, M, ring, deck, cE, cN, bi, L);
@@ -401,7 +401,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
       const vm = (v0 + v1) / 2;
       const hu = (u1 - u0) / 2;
       const hv = (v1 - v0) / 2;
-      const roofCol = new Color(pick(METAL_ROOFS, bi, 4)).convertSRGBToLinear().multiplyScalar(0.6 + roofBright * 0.5);
+      const roofCol = new Color(pick(METAL_ROOFS, bi, 4)).multiplyScalar(0.6 + roofBright * 0.5);
       const ridgeInset = kind === 'hip' ? Math.min(hv, hu) : 0;
       const um = (u0 + u1) / 2;
       const ra = um - (hu - ridgeInset);
@@ -460,9 +460,9 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           openings.push({ s0: s, s1: s + winW, y0: y, y1: y + winH, kind: 'win' });
         }
       }
-      const frameCol = new Color(hash(bi, 25) < 0.6 ? '#e9e7e2' : '#9aa0a3').convertSRGBToLinear();
-      const grilleCol = new Color(hash(bi, 26) < 0.5 ? '#f0eee8' : '#2a2b2b').convertSRGBToLinear();
-      const doorCol = new Color(pick(DOORS, bi, 27)).convertSRGBToLinear();
+      const frameCol = new Color(hash(bi, 25) < 0.6 ? '#e9e7e2' : '#9aa0a3');
+      const grilleCol = new Color(hash(bi, 26) < 0.5 ? '#f0eee8' : '#2a2b2b');
+      const doorCol = new Color(pick(DOORS, bi, 27));
       const gAt = (sv: number) => opts.groundAt(ed.a[0] + al.x * sv, ed.a[1] + al.y * sv);
       const valid = openings.filter((op) => op.kind !== 'win' || op.y0 >= Math.max(gAt(op.s0), gAt(op.s1)) + 0.1);
       // Wall above the splash band, sliced around every opening.
@@ -500,8 +500,8 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           // Glass tinted by what hangs behind it: dark room, or a curtain drawn across part of
           // the pane. Jalousie houses split the pane into louvres that catch the sky unevenly.
           const wh = hash(bi * 97 + ei, Math.floor(op.s0 * 3));
-          const curtain = new Color(pick(CURTAINS, bi * 5 + ei, Math.floor(op.s0))).convertSRGBToLinear().multiplyScalar(0.11);
-          const room = new Color('#0d0f10').convertSRGBToLinear();
+          const curtain = new Color(pick(CURTAINS, bi * 5 + ei, Math.floor(op.s0))).multiplyScalar(0.11);
+          const room = new Color('#0d0f10');
           const cover = wh < 0.35 ? 1 : wh < 0.75 ? 0.35 + hash(bi, ei + 50) * 0.3 : 0;
           const split = op.s0 + (op.s1 - op.s0) * cover;
           const pane = (s0: number, s1: number, y0: number, y1: number, c: Color) => {
@@ -548,14 +548,14 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           M.poly([at(op.s0, -depth, op.y0), at(op.s1, -depth, op.y0), at(op.s1, -depth, op.y1), at(op.s0, -depth, op.y1)], o, doorCol);
           // Step down to the yard.
           const gs = Math.min(g0, g1);
-          if (floor - gs > 0.12) M.box(at((op.s0 + op.s1) / 2, 0.45, 0), [al.x, 0, -al.y], o, 0.75, 0.45, gs - 0.2, floor - 0.02, new Color('#b9b4aa').convertSRGBToLinear());
+          if (floor - gs > 0.12) M.box(at((op.s0 + op.s1) / 2, 0.45, 0), [al.x, 0, -al.y], o, 0.75, 0.45, gs - 0.2, floor - 0.02, new Color('#b9b4aa'));
         } else {
           // Roll-up door: horizontal slats via alternating shades.
           const slats = 14;
           for (let k = 0; k < slats; k += 1) {
             const y0 = op.y0 + ((op.y1 - op.y0) * k) / slats;
             const y1 = op.y0 + ((op.y1 - op.y0) * (k + 1)) / slats;
-            const c = new Color('#cfd1cf').convertSRGBToLinear().multiplyScalar(k % 2 ? 0.86 : 1);
+            const c = new Color('#cfd1cf').multiplyScalar(k % 2 ? 0.86 : 1);
             M.poly([at(op.s0, -depth, y0), at(op.s1, -depth, y0), at(op.s1, -depth, y1), at(op.s0, -depth, y1)], o, c);
           }
           // Driveway apron slab in front.
@@ -567,7 +567,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           if (hash(bi, 41) < 0.6 && roadClearance(pe + ed.out.x * 2.6, pn + ed.out.y * 2.6) > 0.4) {
             parking.push({ e: pe, n: pn, g: opts.groundAt(pe, pn), dirE: -ed.out.x, dirN: -ed.out.y });
           }
-          S.poly([at(op.s0 - 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 5.5, gs + 0.06), at(op.s0 - 0.3, 5.5, gs + 0.06)], [0, 1, 0], new Color('#c9c5bb').convertSRGBToLinear(), [0, 0, 0, 0]);
+          S.poly([at(op.s0 - 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 5.5, gs + 0.06), at(op.s0 - 0.3, 5.5, gs + 0.06)], [0, 1, 0], new Color('#c9c5bb'), [0, 0, 0, 0]);
         }
       }
       // Carport: the slab carried out over the driveway on square columns.
@@ -601,7 +601,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
             parking.push({ e: ce, n: cn, g: opts.groundAt(ce, cn), dirE: -ed.out.x, dirN: -ed.out.y });
           }
           // Concrete pad under it and out toward the street.
-          const pad = new Color('#bdb8ae').convertSRGBToLinear();
+          const pad = new Color('#bdb8ae');
           const gp = Math.min(gA, gB, floor);
           S.poly([at(s0, 0, floor - 0.02), at(s0 + w, 0, floor - 0.02), at(s0 + w, depth, Math.max(gp, Math.min(gA, gB)) + 0.04), at(s0, depth, Math.max(gp, Math.min(gA, gB)) + 0.04)], [0, 1, 0], pad, [0, 0, 0, 0]);
         }
@@ -610,8 +610,8 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
       if (!isFront && ed.len > 3 && hash(bi * 13 + ei, 30) < 0.22) {
         const s = ed.len * (0.3 + hash(bi, ei) * 0.4);
         const gy = opts.groundAt(ed.a[0] + al.x * s, ed.a[1] + al.y * s);
-        M.box(at(s, 0.35, 0), [al.x, 0, -al.y], o, 0.42, 0.17, gy, gy + 0.62, new Color('#d7d8d3').convertSRGBToLinear(), true);
-        M.poly([at(s - 0.3, 0.522, gy + 0.08), at(s + 0.3, 0.522, gy + 0.08), at(s + 0.3, 0.522, gy + 0.54), at(s - 0.3, 0.522, gy + 0.54)], o, new Color('#4a4d4d').convertSRGBToLinear());
+        M.box(at(s, 0.35, 0), [al.x, 0, -al.y], o, 0.42, 0.17, gy, gy + 0.62, new Color('#d7d8d3'), true);
+        M.poly([at(s - 0.3, 0.522, gy + 0.08), at(s + 0.3, 0.522, gy + 0.08), at(s + 0.3, 0.522, gy + 0.54), at(s - 0.3, 0.522, gy + 0.54)], o, new Color('#4a4d4d'));
       }
     });
 
@@ -638,7 +638,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
         const gaps = [...drive, ...(drive.length ? [] : [gate])];
         const P = (sv: number): EN => [fe.a[0] + fe.along.x * sv + fe.out.x * off, fe.a[1] + fe.along.y * sv + fe.out.y * off];
         const fo: V3 = [fe.out.x, 0, -fe.out.y];
-        const fcol = block ? (hash(bi, 64) < 0.5 ? wall : new Color('#b8b4aa').convertSRGBToLinear()) : wall;
+        const fcol = block ? (hash(bi, 64) < 0.5 ? wall : new Color('#b8b4aa')) : wall;
         for (let sv = s0; sv < s1 - 0.01; sv += 1) {
           const sb = Math.min(s1, sv + 1);
           const smid = (sv + sb) / 2;
