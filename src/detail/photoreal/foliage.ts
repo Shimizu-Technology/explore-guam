@@ -21,6 +21,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import type { PhotorealData, PbrSet } from './assets';
+import { NOISE_GLSL } from './surfaces';
 
 const E0 = 264000;
 const N0 = 1491750;
@@ -119,8 +120,27 @@ export function foliageMaterial(atlas: Texture): MeshStandardMaterial {
         vTint *= mix(vec3(0.95, 1.0, 1.08), vec3(1.08, 1.02, 0.85), patchH);
       `);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vTint;\nuniform vec3 prSunView;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vTint;\nuniform vec3 prSunView;\n${NOISE_GLSL}`)
       .replace('#include <map_fragment>', `#include <map_fragment>\n diffuseColor.rgb *= vTint;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        #ifdef USE_MAP
+        {
+          // Individual leaves sit at different angles: tilt the card normal by a leaf-scale field
+          // over the atlas, plus a bump from the leaf texture's own shading (veins and edges).
+          vec2 lc = vMapUv * 2048.0 / 30.0;
+          vec2 j = vec2(prNoise(lc), prNoise(lc + 17.3)) * 2.0 - 1.0;
+          float res = prResolve(lc, 1.0);
+          vec2 px = vec2(1.0 / 2048.0, 0.0);
+          float l0 = dot(texture2D(map, vMapUv).rgb, vec3(0.33));
+          float lx = dot(texture2D(map, vMapUv + px.xy * 2.0).rgb, vec3(0.33));
+          float ly = dot(texture2D(map, vMapUv + px.yx * 2.0).rgb, vec3(0.33));
+          vec2 bump = vec2(lx - l0, ly - l0) * 6.0;
+          normal = normalize(normal + vec3((j * 0.9 + bump) * res, 0.0));
+        }
+        #endif`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        // Matte leaf cuticle: the full Fresnel sky sheen washes cards to blue-grey.
+        reflectedLight.indirectSpecular *= 0.35;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // Light through the leaves when looking toward the sun.
         float prBack = pow(max(dot(normalize(vViewPosition), -prSunView), 0.0), 3.0);
