@@ -212,7 +212,7 @@ export interface CarLayer {
 export function buildCars(frame: Frame, spots: readonly ParkingSpot[]): CarLayer {
   const group = new Group();
   group.name = 'photoreal-cars';
-  const paint = new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 9, side: DoubleSide });
+  const paint = new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.5, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.06, side: DoubleSide });
   const lamp = new MeshStandardMaterial({ vertexColors: true, roughness: 0.15, metalness: 0.1, envMapIntensity: 10 });
   const glass = new MeshStandardMaterial({ color: '#0c1114', roughness: 0.05, metalness: 0.2, envMapIntensity: 13 });
   const tyre = new MeshStandardMaterial({ color: '#151515', roughness: 0.9 });

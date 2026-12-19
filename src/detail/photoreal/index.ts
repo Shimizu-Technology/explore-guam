@@ -3,6 +3,7 @@ import {
   ACESFilmicToneMapping,
   NeutralToneMapping,
   Color,
+  CubeCamera,
   DepthTexture,
   DirectionalLight,
   FloatType,
@@ -18,10 +19,12 @@ import {
   Scene,
   Vector2,
   Vector3,
+  WebGLCubeRenderTarget,
   WebGLRenderTarget,
   type Material,
   type PerspectiveCamera,
   type Texture,
+  type WebGLProgramParametersWithUniforms,
   type WebGLRenderer,
 } from 'three';
 import { PerspectiveCamera as PerspectiveCameraCtor } from 'three';
@@ -144,13 +147,14 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   // (the horizon is left as is so it still meets the fog colour).
   u.prSkyGain = { value: tune('skyGain', 0.5) };
   u.prSkySat = { value: tune('skySat', 1.7) };
+  u.prSkyScale = { value: 1 };
   sky.material.fragmentShader = sky.material.fragmentShader
-    .replace('void main() {', 'uniform float prSkyGain;\nuniform float prSkySat;\nvoid main() {')
+    .replace('void main() {', 'uniform float prSkyGain;\nuniform float prSkySat;\nuniform float prSkyScale;\nvoid main() {')
     .replace('gl_FragColor = vec4( texColor, 1.0 );', `
       float prUp = smoothstep(0.0, 0.28, direction.y);
       float prL = dot(texColor, vec3(0.2126, 0.7152, 0.0722));
       texColor = mix(texColor, max(mix(vec3(prL), texColor, prSkySat), 0.0) * prSkyGain * vec3(0.9, 0.96, 1.1), prUp);
-      gl_FragColor = vec4( texColor, 1.0 );`);
+      gl_FragColor = vec4( texColor * prSkyScale, 1.0 );`);
   scene.add(sky);
   scene.background = null;
   const haze = new Color('#b9c9d6');
@@ -226,6 +230,69 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   disposables.push(sceneRt, postRt, gtao, output);
 
   const shadowCentre = new Vector3(Infinity, 0, 0);
+
+  // --- reflection probe -----------------------------------------------------------------
+  // Glass and car paint mirror the street around the viewer, not just the sky: a small cube
+  // capture of the scene at eye height, refreshed as the viewer moves. (With scene.environment
+  // alone, three replaces each material's envMapIntensity by the scene's small intensity.)
+  const probeRt = new WebGLCubeRenderTarget(lite ? 64 : 128, { type: HalfFloatType });
+  const probe = new CubeCamera(0.3, 3000, probeRt);
+  const probeAt = new Vector3(Infinity, 0, 0);
+  const probeEvery = lite ? 30 : 18;
+  const probeMaterials: Material[] = [];
+  disposables.push(probeRt);
+  const useProbe = (root: { traverse(cb: (o: unknown) => void): void }, names?: readonly string[]) => {
+    root.traverse((o) => {
+      if (!(o instanceof Mesh) || (names && !names.includes(o.name))) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (!('envMap' in m) || probeMaterials.includes(m)) continue;
+        (m as MeshStandardMaterial).envMap = probeRt.texture;
+        // Clearcoated paint under carports and trees: the capture cannot see what shades the car.
+        (m as MeshStandardMaterial).envMapIntensity = 'clearcoat' in m ? tune('probePaint', 1) : 1;
+        // Debug hook (t_probeDiffuse) for the capture's share of diffuse fill.
+        const prev = m.onBeforeCompile.bind(m);
+        m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, r: WebGLRenderer) => {
+          prev(shader, r);
+          shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
+            '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= ' + tune('probeDiffuse', 1).toFixed(3) + ';');
+        };
+        const key = m.customProgramCacheKey.bind(m);
+        m.customProgramCacheKey = () => key() + '-probe';
+        m.needsUpdate = true;
+        probeMaterials.push(m);
+      }
+    });
+  };
+  const updateProbe = (camera: PerspectiveCamera) => {
+    if (!probeMaterials.length) return;
+    camera.getWorldPosition(camPos);
+    const g = groundAt(camPos.x + frame.originE, frame.originN - camPos.z);
+    const at = new Vector3(camPos.x, Math.min(camPos.y, g + 1.6), camPos.z);
+    if (at.distanceTo(probeAt) < probeEvery) return;
+    probeAt.copy(at);
+    probe.position.copy(at);
+    probe.updateMatrixWorld();
+    const hidden = [grass?.mesh].filter((o): o is Mesh => !!o && o.visible);
+    for (const o of hidden) o.visible = false;
+    sky.position.copy(at);
+    // The drawn sky is far brighter than sunlit ground (tone mapping folds it down on screen):
+    // captured as is, it floods reflections and fill. Scale it (and the horizon haze that matches
+    // it) to the level the scene's own sky light uses, and drop the sun disc, a near-point of huge
+    // radiance that direct sunlight already covers.
+    const disc = u.showSunDisc?.value as number | undefined;
+    if (u.showSunDisc) u.showSunDisc.value = 0;
+    const skyScale = tune('probeSky', 0.12);
+    u.prSkyScale!.value = skyScale;
+    const fogColor = (scene.fog as FogExp2).color;
+    fogColor.multiplyScalar(skyScale);
+    probe.update(renderer, scene);
+    fogColor.multiplyScalar(1 / skyScale);
+    u.prSkyScale!.value = 1;
+    if (u.showSunDisc) u.showSunDisc.value = disc;
+    for (const o of hidden) o.visible = true;
+    probeRt.texture.needsPMREMUpdate = true;
+  };
+
   // --- content ------------------------------------------------------------------------
   let foliage: FoliageLayer | null = null;
   let grass: GrassLayer | null = null;
@@ -275,6 +342,8 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     disposables.push(houses);
     const cars = buildCars(frame, houses.parking);
     scene.add(cars.group);
+    useProbe(cars.group);
+    for (const m of houses.meshes) useProbe(m, ['pr-house-glass']);
     disposables.push(cars);
     const props = buildProps(frame, dataset.manifest.roads, houses.pads, groundAt);
     scene.add(props.group);
@@ -358,6 +427,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
       foliage?.update(camera);
       grass?.update(camera);
       updateShadow(camera);
+      updateProbe(camera);
       sky.position.copy(camera.position);
       FOLIAGE_UNIFORMS.prSunView.value.copy(PR_SUN_DIR).transformDirection(camera.matrixWorldInverse);
       gtao.camera = camera;
