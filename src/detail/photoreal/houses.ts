@@ -481,15 +481,27 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
       const rows = twoStorey ? [floor + 0.95, floor + 3.95] : [floor + 0.95];
       const winW = 1.3 + hash(bi, 22) * 0.8;
       const winH = 1.25 + hash(bi, 23) * 0.35;
-      const pitch = winW + 1.6 + hash(bi, 24) * 1.6;
+      // Island houses are well windowed for cross-ventilation: about a window per 3 m of wall.
+      const pitch = winW + 0.9 + hash(bi, 24) * 1.2;
       for (let s = 0.9; s + winW < ed.len - 0.7; s += pitch) {
         const clash = openings.some((op) => op.kind !== 'win' && s < op.s1 + 0.5 && s + winW > op.s0 - 0.5);
         if (clash) continue;
-        if (hash(bi * 31 + ei, Math.floor(s)) < 0.18) continue;
+        if (hash(bi * 31 + ei, Math.floor(s)) < 0.1) continue;
         for (const y of rows) {
           if (y + winH > top - Math.max(parapetH, 0.22) - 0.3) continue;
           openings.push({ s0: s, s1: s + winW, y0: y, y1: y + winH, kind: 'win' });
         }
+      }
+      // Split air-conditioner condenser on a side wall: on brackets, with a drain stain below.
+      const cs = ed.len - 1.3;
+      if (!isFront && ed.len > 3 && hash(bi * 7 + ei, 72) < 0.35 && !openings.some((q) => cs + 0.6 > q.s0 && cs - 0.6 < q.s1)) {
+        const cy = floor + 0.35 + (hash(bi, 73) < 0.5 ? 1.3 : 0);
+        const cCol = new Color('#e4e2dc');
+        M.box(at(cs, 0.2, 0), [al.x, 0, -al.y], o, 0.42, 0.15, cy, cy + 0.58, cCol, false);
+        M.poly([at(cs - 0.36, 0.352, cy + 0.06), at(cs + 0.1, 0.352, cy + 0.06), at(cs + 0.1, 0.352, cy + 0.52), at(cs - 0.36, 0.352, cy + 0.52)], o, new Color('#3a3d3e'));
+        for (const ds of [-0.3, 0.3]) M.box(at(cs + ds, 0.2, 0), [al.x, 0, -al.y], o, 0.02, 0.2, cy - 0.05, cy, new Color('#5d5f5e'), false);
+        // Refrigerant line running up the wall into the house.
+        M.box(at(cs + 0.5, 0.04, 0), [al.x, 0, -al.y], o, 0.035, 0.035, cy + 0.2, Math.min(top - 0.4, cy + 1.6), new Color('#d7d3c8'), false);
       }
       const frameCol = new Color(hash(bi, 25) < 0.6 ? '#e9e7e2' : '#9aa0a3');
       const grilleCol = new Color(hash(bi, 26) < 0.5 ? '#f0eee8' : '#2a2b2b');
@@ -575,8 +587,25 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
               M.poly([at(op.s0, go + 0.005, y - 0.018), at(op.s1, go + 0.005, y - 0.018), at(op.s1, go + 0.005, y + 0.018), at(op.s0, go + 0.005, y + 0.018)], o, grilleCol);
             }
           }
+          // Window air-conditioner set into the bottom of the opening, jutting out over the yard.
+          if (hash(bi * 13 + ei, Math.floor(op.s0 * 2)) < 0.26) {
+            const sAc = op.s0 + 0.12 + (op.s1 - op.s0 - 0.9) * hash(bi, ei + 70);
+            const acCol = new Color(hash(bi, 71) < 0.5 ? '#d8d4c8' : '#c4c2bb');
+            M.box(at(sAc + 0.33, 0.1, 0), [al.x, 0, -al.y], o, 0.33, 0.26, op.y0 + 0.02, op.y0 + 0.44, acCol, false);
+            // Intake louvres on the outer face, and a rust drip down the wall below.
+            M.poly([at(sAc + 0.06, 0.365, op.y0 + 0.08), at(sAc + 0.6, 0.365, op.y0 + 0.08), at(sAc + 0.6, 0.365, op.y0 + 0.38), at(sAc + 0.06, 0.365, op.y0 + 0.38)], o, acCol.clone().multiplyScalar(0.55));
+            M.poly([at(sAc + 0.3, 0.004, Math.max(floor, op.y0 - 0.9)), at(sAc + 0.4, 0.004, Math.max(floor, op.y0 - 0.9)), at(sAc + 0.38, 0.004, op.y0 - 0.06), at(sAc + 0.32, 0.004, op.y0 - 0.06)], o, wall.clone().multiplyScalar(0.62).lerp(new Color('#6b4a2c'), 0.25));
+          }
         } else if (op.kind === 'door') {
           M.poly([at(op.s0, -depth, op.y0), at(op.s1, -depth, op.y0), at(op.s1, -depth, op.y1), at(op.s0, -depth, op.y1)], o, doorCol);
+          // Porch light beside the door, and the power meter box on the same wall.
+          M.box(at(op.s1 + 0.25, 0.06, 0), [al.x, 0, -al.y], o, 0.07, 0.06, op.y1 - 0.1, op.y1 + 0.16, new Color('#2b2a28'), false);
+          M.poly([at(op.s1 + 0.2, 0.125, op.y1 - 0.06), at(op.s1 + 0.3, 0.125, op.y1 - 0.06), at(op.s1 + 0.3, 0.125, op.y1 + 0.1), at(op.s1 + 0.2, 0.125, op.y1 + 0.1)], o, new Color('#e8e0c8'));
+          const sm = op.s0 - 0.75;
+          if (sm > 0.3 && !openings.some((q) => q !== op && sm + 0.2 > q.s0 && sm - 0.2 < q.s1)) {
+            M.box(at(sm, 0.08, 0), [al.x, 0, -al.y], o, 0.16, 0.08, floor + 1.25, floor + 1.7, new Color('#8e918f'), false);
+            M.poly([at(sm - 0.08, 0.165, floor + 1.45), at(sm + 0.08, 0.165, floor + 1.45), at(sm + 0.08, 0.165, floor + 1.62), at(sm - 0.08, 0.165, floor + 1.62)], o, new Color('#1c2022'));
+          }
           // Step down to the yard.
           const gs = Math.min(g0, g1);
           if (floor - gs > 0.12) M.box(at((op.s0 + op.s1) / 2, 0.45, 0), [al.x, 0, -al.y], o, 0.75, 0.45, gs - 0.2, floor - 0.02, new Color('#b9b4aa'));
