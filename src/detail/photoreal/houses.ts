@@ -29,7 +29,10 @@ type V3 = [number, number, number];
 
 // Guam house paints: whites, creams, sands, pastels.
 // Mostly white and cream, with the pastel yellows, peaches, mints and tans common on island homes.
-const WALL_PAINTS = ['#f4f2ec', '#f1ebdc', '#efe6d2', '#f3ead6', '#efe2d2', '#f6f4ef', '#ece6da', '#f7f6f2', '#eeeadf', '#ead9b0', '#e2c9a6', '#d3dfd2', '#d8e2e6', '#ecd0bb', '#dccfbd', '#e7dcc0', '#c9d6c4', '#f0dfb8'];
+// About half the street is white or cream; the rest island pastels: sand, butter, peach, mint,
+// sage, powder blue and the odd terracotta.
+const WALL_PAINTS = ['#f4f2ec', '#f1ebdc', '#efe6d2', '#f3ead6', '#f6f4ef', '#ece6da', '#f7f6f2', '#eeeadf', '#f0e6cf',
+  '#e8d3a0', '#e2c9a6', '#d9c09a', '#f0e2a8', '#e9c4b0', '#ecd0bb', '#cfe0cf', '#c7d3b8', '#bcd2dc', '#d3dfd2', '#d8b89a'];
 const TRIM_PAINTS = ['#f6f4ef', '#d9d2c3', '#8f8a7e', '#6e7b71', '#7d6b5a', '#f2efe6'];
 const METAL_ROOFS = ['#7a3a2e', '#3f5d4c', '#4e6577', '#8c8b86', '#a85d3e'];
 const CURTAINS = ['#e9e2d0', '#f1ede4', '#d8c9a8', '#c9d3d8', '#e3c7b0', '#bfcab5', '#f3f0ea'];
