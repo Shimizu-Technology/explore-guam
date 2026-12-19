@@ -112,8 +112,8 @@ export function foliageMaterial(atlas: Texture): MeshStandardMaterial {
         float h2 = fract(h1 * 7.13 + instPos.y * 0.37);
         float sh = instParam.y;
         vec3 deep = vec3(0.36, 0.47, 0.27);
-        vec3 lit = vec3(0.5, 0.62, 0.3);
-        vTint = mix(deep, lit, clamp(sh * 0.55 + h1 * 0.2 + 0.15, 0.0, 1.0));
+        vec3 lit = vec3(0.43, 0.56, 0.27);
+        vTint = mix(deep, lit, clamp(sh * 0.5 + h1 * 0.25 + 0.1, 0.0, 1.0));
         vTint *= mix(0.9, 1.06, h2);
         // Patchwise species tint (some yellower, some bluer) at ~12 m scale.
         float patchH = fract(sin(dot(floor(instPos.xz / 12.0), vec2(127.1, 311.7))) * 43758.5453);
