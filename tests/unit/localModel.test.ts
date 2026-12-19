@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { computeSha256Hex, outlineReferences } from '../../src/detail/detailData';
 import { roofContains } from '../../src/detail/localRoof';
 import {
+  describeLocalModelLocation,
   LOCAL_MODEL_FORMAT,
   LOCAL_MODEL_SCHEMA_VERSION,
   MAX_LOCAL_MODEL_BYTES,
@@ -165,7 +166,11 @@ describe('Local exterior model parser and validator', () => {
     const huge = new Uint8Array(MAX_LOCAL_MODEL_BYTES + 16).fill(0x20);
     const hugeRes = parseAndBuildLocalModel(huge, { dataset: datasetWithDigest });
     expect(hugeRes.ok).toBe(false);
-    if (!hugeRes.ok) expect(hugeRes.code).toBe('oversized-file');
+    if (!hugeRes.ok) {
+      expect(hugeRes.code).toBe('oversized-file');
+      expect(hugeRes.message).toMatch(/over 256 KB/i);
+      expect(hugeRes.message).toMatch(/Explore Guam local exterior/i);
+    }
   });
 
   it('rejects accidental wrong files, binary headers, invalid UTF-8, and malformed JSON', () => {
@@ -183,7 +188,11 @@ describe('Local exterior model parser and validator', () => {
     for (const raw of samples) {
       const res = parseAndBuildLocalModel(raw, { dataset: datasetWithDigest });
       expect(res.ok).toBe(false);
-      if (!res.ok) expect(res.code).toBe('invalid-format');
+      if (!res.ok) {
+        expect(res.code).toBe('invalid-format');
+        expect(res.message).toMatch(/JSON/i);
+        expect(res.message).toMatch(/Explore Guam local exterior/i);
+      }
     }
   });
 
@@ -554,5 +563,12 @@ describe('Local exterior model parser and validator', () => {
     const roadRes = parseAndBuildLocalModel(encodeJson(valid), { dataset: roadDataset });
     expect(roadRes.ok).toBe(false);
     if (!roadRes.ok) expect(roadRes.code).toBe('road-intrusion');
+  });
+
+  it('describes rough distance and compass direction relative to the visitor without coordinates or IDs', () => {
+    const ring: EN[] = [[100, 100], [110, 100], [110, 110], [100, 110]]; // centroid (105, 105)
+    expect(describeLocalModelLocation(ring, { e: 20, n: 20 })).toBe('about 120 m north-east of you');
+    expect(describeLocalModelLocation(ring, { e: 105, n: 255 })).toBe('about 150 m south of you');
+    expect(describeLocalModelLocation(ring, { e: 102, n: 103 })).toBe('within 10 m of you');
   });
 });

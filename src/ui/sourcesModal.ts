@@ -65,6 +65,9 @@ export function renderSourcesModalMarkup(): string {
             Choose a local exterior model file from this device to compare it in place on this street.
             The file stays in this tab only — nothing is uploaded, saved or shared.
           </p>
+          <p class="modeled-copy" data-testid="local-model-format-hint">
+            Use a JSON file up to 256 KB in the Explore Guam local exterior format, made for one building within 30 m of Lirio Avenue.
+          </p>
           <ul class="local-model-notes">
             <li><strong>Local to this tab:</strong> removed when you choose Remove, leave this street, reload or lose 3D graphics.</li>
             <li><strong>Estimated geometry:</strong> exterior comparison is illustrative and leaves street collisions and flight clearances unchanged.</li>

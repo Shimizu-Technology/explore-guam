@@ -229,7 +229,8 @@ test.describe('p1.08 Walk Lirio in two actions', () => {
     if (isTouch(testInfo)) await page.getByTestId('sources-close-btn').tap();
     else await page.keyboard.press('Escape');
     await expect(page.getByTestId('sources-dialog')).toBeHidden();
-    await expect(sourcesBtn).toBeFocused();
+    if (isTouch(testInfo)) await expect(page.getByTestId('street-viewport')).toBeFocused();
+    else await expect(sourcesBtn).toBeFocused();
 
     expect(blocked).toEqual([]);
     expect(errors).toEqual([]);

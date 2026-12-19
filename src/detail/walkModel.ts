@@ -10,6 +10,7 @@ export const RUN_SPEED_MPS = 9;
 export const TURN_RATE_DPS = 90;
 export const LOOK_RATE_DPS = 60;
 export const PITCH_LIMIT_DEG = 60;
+export const WALK_DEFAULT_PITCH_DEG = -4;
 /** The walker stays this far inside the sample edge. */
 export const EDGE_MARGIN_M = 0.5;
 const SUBSTEP_M = 0.2;
@@ -241,7 +242,7 @@ export class WalkModel {
       const ns = b.ring.map((p) => p[1]);
       return { ring: b.ring, minE: Math.min(...es), maxE: Math.max(...es), minN: Math.min(...ns), maxN: Math.max(...ns) };
     });
-    this.start = { e: start.e, n: start.n, heading: wrapHeading(start.heading), pitch: -4 };
+    this.start = { e: start.e, n: start.n, heading: wrapHeading(start.heading), pitch: WALK_DEFAULT_PITCH_DEG };
     this.pose = this.start;
   }
 
@@ -348,7 +349,28 @@ export class WalkModel {
     return this.move(de, dn);
   }
 
-  /** Moves by (de, dn) metres with sliding collisions and edge limits. */
+  /** Finds the closest building boundary segment within WALKER_RADIUS_M of (e, n). */
+  private closestBlockingSegment(e: number, n: number): { a: EN; b: EN; contact: EN } | null {
+    const r = WALKER_RADIUS_M;
+    let bestDist = r;
+    let best: { a: EN; b: EN; contact: EN } | null = null;
+    for (const s of this.solids) {
+      if (e < s.minE - r || e > s.maxE + r || n < s.minN - r || n > s.maxN + r) continue;
+      for (let i = 0, j = s.ring.length - 1; i < s.ring.length; j = i, i += 1) {
+        const a = s.ring[j]!;
+        const b = s.ring[i]!;
+        const contact = closestPointOnSegment(e, n, a, b);
+        const d = Math.hypot(e - contact[0], n - contact[1]);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { a, b, contact };
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Moves by (de, dn) metres with wall-tangent sliding collisions and edge limits. */
   move(de: number, dn: number): StepResult {
     const limits = new Set<Edge>();
     let blocked = false;
@@ -360,25 +382,79 @@ export class WalkModel {
     const startE = e;
     const startN = n;
     const b = this.bounds;
+    const minE = b.minE + EDGE_MARGIN_M;
+    const maxE = b.maxE - EDGE_MARGIN_M;
+    const minN = b.minN + EDGE_MARGIN_M;
+    const maxN = b.maxN - EDGE_MARGIN_M;
+
+    const clampPoint = (ce: number, cn: number, recordLimits: boolean): [number, number] => {
+      let x = ce;
+      let y = cn;
+      if (x < minE) { x = minE; if (recordLimits) limits.add('west'); }
+      if (x > maxE) { x = maxE; if (recordLimits) limits.add('east'); }
+      if (y < minN) { y = minN; if (recordLimits) limits.add('south'); }
+      if (y > maxN) { y = maxN; if (recordLimits) limits.add('north'); }
+      return [x, y];
+    };
+
     for (let i = 0; i < steps; i += 1) {
-      let te = e + se;
-      let tn = n + sn;
-      if (te < b.minE + EDGE_MARGIN_M) { te = b.minE + EDGE_MARGIN_M; limits.add('west'); }
-      if (te > b.maxE - EDGE_MARGIN_M) { te = b.maxE - EDGE_MARGIN_M; limits.add('east'); }
-      if (tn < b.minN + EDGE_MARGIN_M) { tn = b.minN + EDGE_MARGIN_M; limits.add('south'); }
-      if (tn > b.maxN - EDGE_MARGIN_M) { tn = b.maxN - EDGE_MARGIN_M; limits.add('north'); }
+      const [te, tn] = clampPoint(e + se, n + sn, true);
       if (this.isFree(te, tn)) {
         e = te;
         n = tn;
-      } else if (this.isFree(te, n)) {
-        e = te;
-        blocked = true;
-      } else if (this.isFree(e, tn)) {
-        n = tn;
-        blocked = true;
-      } else {
-        blocked = true;
-        break;
+        continue;
+      }
+
+      blocked = true;
+      const stepE = te - e;
+      const stepN = tn - n;
+      if (Math.hypot(stepE, stepN) < 1e-9) break;
+
+      const hit = this.closestBlockingSegment(te, tn);
+      let slid = false;
+      if (hit) {
+        const tangents: [number, number][] = [];
+        // Contact normal from the current free point: exact wall tangent on flat walls,
+        // and exact clearance-circle tangent around convex corners.
+        const cp = closestPointOnSegment(e, n, hit.a, hit.b);
+        for (const [nx, ny] of [
+          [e - cp[0], n - cp[1]],
+          [te - hit.contact[0], tn - hit.contact[1]],
+        ] as const) {
+          const nl = Math.hypot(nx, ny);
+          if (nl > 1e-9) tangents.push([-ny / nl, nx / nl]);
+        }
+        const ex = hit.b[0] - hit.a[0];
+        const ey = hit.b[1] - hit.a[1];
+        const el = Math.hypot(ex, ey);
+        if (el > 1e-9) tangents.push([ex / el, ey / el]);
+
+        for (const scale of [1, 0.5]) {
+          for (const [tx, ty] of tangents) {
+            const proj = (stepE * tx + stepN * ty) * scale;
+            if (Math.abs(proj) < 1e-6) continue;
+            const [ce, cn] = clampPoint(e + proj * tx, n + proj * ty, false);
+            if (Math.hypot(ce - e, cn - n) < 1e-6) continue;
+            if (this.isFree(ce, cn) && this.insideWalkable(ce, cn)) {
+              clampPoint(e + proj * tx, n + proj * ty, true);
+              e = ce;
+              n = cn;
+              slid = true;
+              break;
+            }
+          }
+          if (slid) break;
+        }
+      }
+
+      if (!slid) {
+        if (Math.abs(stepE) > 1e-6 && this.isFree(te, n) && this.insideWalkable(te, n)) {
+          e = te;
+        } else if (Math.abs(stepN) > 1e-6 && this.isFree(e, tn) && this.insideWalkable(e, tn)) {
+          n = tn;
+        } else {
+          break;
+        }
       }
     }
     this.pose = { ...this.pose, e, n };

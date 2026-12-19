@@ -484,7 +484,8 @@ test.describe('p1.04 Fly above the roofs and land facing the same way', () => {
     if (isTouch(testInfo)) await page.getByTestId('sources-close-btn').tap();
     else await page.keyboard.press('Escape');
     await expect(page.getByTestId('sources-dialog')).toBeHidden();
-    await expect(sourcesBtn).toBeFocused();
+    if (isTouch(testInfo)) await expect(page.getByTestId('street-viewport')).toBeFocused();
+    else await expect(sourcesBtn).toBeFocused();
     await expect(street).toHaveAttribute('data-mode', 'fly');
 
     // Landscape resize (844x390) keeps all 5 controls and altitude visible without overflow.

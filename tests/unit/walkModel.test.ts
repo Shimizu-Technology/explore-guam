@@ -338,6 +338,87 @@ describe('Collisions, edges and reset', () => {
     // Walk pose stays at the start street.
     expect(model.nearestRoad()?.label).toBe('N Sabana Barrigada Drive');
   });
+
+  it('slides smoothly along an angled wall and around an angled corner without entering the solid or leaving bounds', () => {
+    // 10 m × 6 m rectangle rotated 30° inside a flat 100 m × 100 m test patch.
+    const cx = 50;
+    const cy = 50;
+    const rad = (30 * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const localCorners: readonly EN[] = [[-5, -3], [5, -3], [5, 3], [-5, 3]];
+    const ring: EN[] = localCorners.map(([x, y]) => [cx + x * cos - y * sin, cy + x * sin + y * cos]);
+    const synth = {
+      ground: { minE: 0, minN: 0, step: 1, cols: 101, rows: 101, heights: new Float32Array(101 * 101).fill(100) },
+      manifest: {
+        bounds: { minE: 0, maxE: 100, minN: 0, maxN: 100 },
+        roads: [],
+        start: { e: 10, n: 10, heading: 0 },
+        buildings: [{ id: 'angled-1', ring, base: 100, top: 106, storeys: 1, area: 60, centreInside: true }],
+      },
+    };
+    const model = new WalkModel(synth);
+
+    // 1. Run into the angled NW wall heading SSE (160°): axis-only sliding sticks, tangent sliding glides along the wall.
+    expect(model.teleport(46, 56, 160)).toBe(true);
+    let sawBlock = false;
+    let movedAfterBlock = 0;
+    for (let i = 0; i < 60; i += 1) {
+      const res = model.step({ ...idleInput(), forward: 1, run: true }, DT);
+      if (res.blocked) {
+        sawBlock = true;
+        movedAfterBlock += res.moved;
+      }
+      const p = model.getPose();
+      expect(model.isFree(p.e, p.n)).toBe(true);
+      expect(model.insideWalkable(p.e, p.n)).toBe(true);
+      expect(pointInRing(p.e, p.n, ring)).toBe(false);
+    }
+    expect(sawBlock).toBe(true);
+    expect(movedAfterBlock).toBeGreaterThan(2);
+
+    // 2. Run straight into an angled corner slightly off-center (glides around the corner, never stuck for 3 s).
+    const corner = ring[3]!;
+    expect(model.teleport(corner[0] - 0.15, corner[1] + 2.0, 180)).toBe(true);
+    let cornerBlocked = false;
+    for (let i = 0; i < 60; i += 1) {
+      const res = model.step({ ...idleInput(), forward: 1, run: true }, DT);
+      if (res.blocked) cornerBlocked = true;
+      const p = model.getPose();
+      expect(model.isFree(p.e, p.n)).toBe(true);
+      expect(model.insideWalkable(p.e, p.n)).toBe(true);
+      expect(pointInRing(p.e, p.n, ring)).toBe(false);
+    }
+    expect(cornerBlocked).toBe(true);
+    expect(model.getPose().n).toBeLessThan(corner[1] - 2);
+  });
+
+  it('glides past angled buildings when running south on the left verge of Lirio past south Flores Rosa Loop', () => {
+    for (const [heading, steps, targetN] of [[170, 60, 1491925], [175, 60, 1491925], [180, 280, 1491880]] as const) {
+      const model = new WalkModel(data);
+      expect(model.teleport(J_FLORES_S[0] + 3, J_FLORES_S[1], heading)).toBe(true);
+      let stalledSteps = 0;
+      let maxStalledSteps = 0;
+      for (let i = 0; i < steps; i += 1) {
+        const res = model.step({ ...idleInput(), forward: 1, run: true }, DT);
+        const p = model.getPose();
+        expect(model.isFree(p.e, p.n)).toBe(true);
+        expect(model.insideWalkable(p.e, p.n)).toBe(true);
+        for (const bl of data.manifest.buildings) {
+          expect(pointInRing(p.e, p.n, bl.ring)).toBe(false);
+        }
+        if (res.moved < 0.01) {
+          stalledSteps += 1;
+          maxStalledSteps = Math.max(maxStalledSteps, stalledSteps);
+        } else {
+          stalledSteps = 0;
+        }
+      }
+      // Never stuck dead on the angled building wall/corner and progresses smoothly south past it.
+      expect(maxStalledSteps).toBeLessThan(10);
+      expect(model.getPose().n).toBeLessThan(targetN);
+    }
+  });
 });
 
 describe('Entry start resolution (Walk Lirio)', () => {

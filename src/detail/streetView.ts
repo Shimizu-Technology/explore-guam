@@ -2,6 +2,7 @@ import { PerspectiveCamera } from 'three';
 import { createSharedWebGLRenderer, epsg8693ToLocal } from '../graphics/threeRenderer';
 import { rendererName } from '../graphics/webgl2';
 import type { StreetEntryChoice } from '../state/mapSession';
+import { escapeHtml } from '../ui/escapeHtml';
 import {
   FLIGHT_CLIMB_MPS,
   FLIGHT_SPEED_MPS,
@@ -15,6 +16,7 @@ import {
 } from './flightModel';
 import { iconFly, iconWalk } from './icons';
 import {
+  describeLocalModelLocation,
   localModelErrorMessage,
   parseAndBuildLocalModel,
   validateLocalModelFileSize,
@@ -59,6 +61,7 @@ export interface StreetViewHandle {
   applyLocalModel(rawBytes: ArrayBuffer | Uint8Array): LocalModelResult;
   removeLocalModel(): boolean;
   hasLocalModel(): boolean;
+  localModelLocation(): string | null;
   dispose(): void;
 }
 
@@ -104,7 +107,7 @@ function isEdge(limit: FlightLimit): limit is Edge {
   return limit === 'north' || limit === 'south' || limit === 'east' || limit === 'west';
 }
 
-function formatLimitMessage(limits: readonly FlightLimit[], ceiling: number): string {
+function formatLimitMessage(limits: readonly FlightLimit[], ceiling: number, agl: number): string {
   const edges = limits.filter(isEdge);
   const hasCeiling = limits.includes('ceiling');
   if (edges.length && hasCeiling) {
@@ -114,7 +117,7 @@ function formatLimitMessage(limits: readonly FlightLimit[], ceiling: number): st
     return `Edge of the Barrigada Heights sample (${edges.map((e) => EDGE_LABEL[e]).join(' and ')}). Turn back to keep exploring.`;
   }
   if (hasCeiling) {
-    return `Flight ceiling reached (${Math.round(ceiling)} m elevation). Descend to keep exploring.`;
+    return `Flight ceiling reached (${Math.max(0, Math.round(agl))} m above ground; ${Math.round(ceiling)} m above sea level). Descend to keep exploring.`;
   }
   if (limits.includes('roof')) {
     return 'Minimum safe height above rooftops. Climb or move over a street to descend.';
@@ -134,7 +137,7 @@ function formatLandingNotice(landing: LandingTarget): string {
     return `Moved ${dist} m from a rooftop to ${landing.roadLabel}, keeping your heading.`;
   }
   if (landing.reason === 'edge') {
-    return `Moved ${dist} m inside the sample edge to ${landing.roadLabel}, keeping your heading.`;
+    return `Moved ${dist} m inside the edge of the modelled area to ${landing.roadLabel}, keeping your heading.`;
   }
   if (landing.reason === 'fallback') {
     return `Returned to ${landing.roadLabel} to land safely, keeping your heading.`;
@@ -201,6 +204,8 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   let disposed = false;
   let dragging: { id: number; x: number; y: number } | null = null;
   let lastAttrs = '';
+  let lastLocationKey = '';
+  let activeLocalModelBuildingIndex: number | null = null;
 
   const resize = () => {
     const w = viewport.clientWidth || 1;
@@ -268,15 +273,16 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     street.sky.position.set(x, 0, z);
   };
 
-  const showLimit = (limits: readonly FlightLimit[], now: number) => {
+  const showLimit = (limits: readonly FlightLimit[], now: number, agl = 0) => {
     if (limits.length) {
       lastLimitAt = now;
-      const key = limits.join(',');
+      const limitTag = limits.join(',');
+      const key = limits.includes('ceiling') ? `${limitTag}:${Math.max(0, Math.round(agl))}` : limitTag;
       if (key !== lastLimitKey) {
         lastLimitKey = key;
-        hud.limit.textContent = formatLimitMessage(limits, flight.ceiling);
+        hud.limit.textContent = formatLimitMessage(limits, flight.ceiling, agl);
         hud.limit.classList.add('street-limit--on');
-        hud.layer.dataset.limit = key;
+        hud.layer.dataset.limit = limitTag;
       }
     } else if (lastLimitKey && now - lastLimitAt > LIMIT_HOLD_MS) {
       lastLimitKey = '';
@@ -297,10 +303,17 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     const road = walk.nearestRoadAt(pose.e, pose.n, roadRadius);
     const junction = dataset.manifest.junctions.find((j) => Math.hypot(j.e - pose.e, j.n - pose.n) < JUNCTION_RADIUS_M);
     const baseLabel = junction ? junction.label : road ? road.label : 'Between streets';
-    const label = mode === 'fly'
-      ? `${baseLabel === 'Between streets' ? 'Barrigada Heights' : baseLabel} · ${Math.max(0, Math.round(agl))} m`
-      : baseLabel;
-    if (hud.location.textContent !== label) hud.location.textContent = label;
+    const roadText = mode === 'fly' && baseLabel === 'Between streets' ? 'Barrigada Heights' : baseLabel;
+    const heightText = mode === 'fly' ? ` · ${Math.max(0, Math.round(agl))} m above ground` : '';
+    const locationKey = `${mode}|${roadText}${heightText}`;
+    if (locationKey !== lastLocationKey) {
+      lastLocationKey = locationKey;
+      if (mode === 'fly') {
+        hud.location.innerHTML = `<span class="street-location-road">${escapeHtml(roadText)}</span><span class="street-location-height">${escapeHtml(heightText)}</span>`;
+      } else {
+        hud.location.textContent = roadText;
+      }
+    }
     needle?.setAttribute('transform', `rotate(${(-pose.heading).toFixed(1)} 20 20)`);
     northLabel?.setAttribute('transform', `rotate(${pose.heading.toFixed(1)} 20 8)`);
     const facing = `Facing ${compassWord(pose.heading)}, ${Math.round(pose.heading)} degrees from north`;
@@ -433,7 +446,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
           if (input.forward || input.strafe || input.turn || input.look || input.ascend) {
             const result = flight.step(input, dt);
             moving = result.moved > 0 || !!input.turn || !!input.look;
-            showLimit(result.limits, now);
+            showLimit(result.limits, now, flight.agl());
             dirty = true;
           } else {
             showLimit([], now);
@@ -532,13 +545,13 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
           { ...idleFlightInput(), forward: move === 'forward' ? 1 : -1 },
           PAD_TAP_FLY_M / FLIGHT_SPEED_MPS,
         );
-        showLimit(step.limits, performance.now());
+        showLimit(step.limits, performance.now(), flight.agl());
       } else if (move === 'ascend' || move === 'descend') {
         const step = flight.step(
           { ...idleFlightInput(), ascend: move === 'ascend' ? 1 : -1 },
           PAD_TAP_ALT_M / FLIGHT_CLIMB_MPS,
         );
-        showLimit(step.limits, performance.now());
+        showLimit(step.limits, performance.now(), flight.agl());
       } else if (move === 'turn-left' || move === 'turn-right') {
         flight.look(move === 'turn-left' ? -PAD_TAP_TURN_DEG : PAD_TAP_TURN_DEG, 0);
       }
@@ -559,19 +572,35 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     const move = btn.dataset.move!;
     const holdable = move === 'forward' || move === 'back' || move === 'turn-left' || move === 'turn-right'
       || move === 'ascend' || move === 'descend';
+    let pointerPress = false;
     const down = (event: PointerEvent) => {
-      if (paused || !holdable || event.button !== 0) return;
-      event.preventDefault();
-      capture(btn, event.pointerId);
-      padHeld.set(event.pointerId, { move, btn, sampled: false });
-      btn.classList.add('pad-btn--held');
-      applyPad();
+      if (paused || event.button !== 0) return;
+      pointerPress = true;
+      if (holdable) {
+        event.preventDefault();
+        capture(btn, event.pointerId);
+        padHeld.set(event.pointerId, { move, btn, sampled: false });
+        btn.classList.add('pad-btn--held');
+        applyPad();
+      } else if (event.pointerType === 'mouse') {
+        // Keep keyboard focus off pointer-clicked buttons so Space still climbs in Fly mode.
+        event.preventDefault();
+      }
+      if (
+        document.activeElement instanceof HTMLElement &&
+        hud.layer.contains(document.activeElement) &&
+        document.activeElement !== viewport
+      ) {
+        viewport.focus({ preventScroll: true });
+      }
     };
     const click = (event: MouseEvent) => {
+      const fromPointer = event.detail > 0 || pointerPress;
+      pointerPress = false;
       if (paused) return;
       if (holdable) {
         // Pointer movement is handled on press/release. Keyboard clicks have no click count.
-        if (event.detail === 0) stepOnce(move);
+        if (!fromPointer) stepOnce(move);
         return;
       }
       if (move === 'turn-around') {
@@ -582,15 +611,22 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
         padRun = !padRun;
         btn.setAttribute('aria-pressed', String(padRun));
       }
+      if (fromPointer) viewport.focus({ preventScroll: true });
       dirty = true;
     };
+    const keydown = () => { pointerPress = false; };
+    const blur = () => { pointerPress = false; };
     const context = (event: Event) => event.preventDefault();
     btn.addEventListener('pointerdown', down);
     btn.addEventListener('click', click);
+    btn.addEventListener('keydown', keydown);
+    btn.addEventListener('blur', blur);
     btn.addEventListener('contextmenu', context);
     padCleanups.push(() => {
       btn.removeEventListener('pointerdown', down);
       btn.removeEventListener('click', click);
+      btn.removeEventListener('keydown', keydown);
+      btn.removeEventListener('blur', blur);
       btn.removeEventListener('contextmenu', context);
       btn.classList.remove('pad-btn--held');
       if (btn.dataset.move === 'run') btn.setAttribute('aria-pressed', 'false');
@@ -658,6 +694,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       });
       if (!result.ok) return result;
       localModels.apply(result.model);
+      activeLocalModelBuildingIndex = result.model.buildingIndex;
       hud.layer.dataset.localModel = 'active';
       renderer.shadowMap.needsUpdate = true;
       dirty = false;
@@ -668,6 +705,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     removeLocalModel(): boolean {
       if (disposed) return false;
       const removed = localModels.remove();
+      activeLocalModelBuildingIndex = null;
       hud.layer.dataset.localModel = 'none';
       if (removed) {
         const now = performance.now();
@@ -681,9 +719,17 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     hasLocalModel(): boolean {
       return !disposed && localModels.isActive();
     },
+    localModelLocation(): string | null {
+      if (disposed || !localModels.isActive() || activeLocalModelBuildingIndex === null) return null;
+      const building = dataset.manifest.buildings[activeLocalModelBuildingIndex];
+      if (!building) return null;
+      const { pose } = cameraFrame(performance.now());
+      return describeLocalModelLocation(building.ring, pose);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
+      activeLocalModelBuildingIndex = null;
       cancelAnimationFrame(raf);
       transition = null;
       stopAll();

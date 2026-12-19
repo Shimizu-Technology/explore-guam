@@ -148,7 +148,7 @@ export function mountStreetViewHost(
         <span class="hints-walk hints-keys">W or ↑ walk · S or ↓ back · ← → turn · A D step · R F look · Shift run · drag to look · Esc island</span>
         <span class="hints-walk hints-touch">Hold an arrow to walk · drag the view to look</span>
         <span class="hints-fly hints-keys">W or ↑ fly · S or ↓ back · ← → turn · A D strafe · Space / PgUp climb · C / PgDn descend · R F look · Shift fast · drag to look · Esc island</span>
-        <span class="hints-fly hints-touch">Hold arrows to steer · Climb / Descend for height · drag the view to look</span>
+        <span class="hints-fly hints-touch">Hold left up/down buttons for height · right arrows to steer · drag the view to look</span>
       </p>
       <div class="street-controls-bottom">
         <div class="street-altitude" data-testid="street-altitude" role="group" aria-label="Flight altitude" hidden>
@@ -190,6 +190,7 @@ export function mountStreetViewHost(
   let importGeneration = 0;
   let wasStreetView = false;
   let wasSourcesOpen = false;
+  let streetSourcesOpenedByPointer = false;
   let localModelReadGen = 0;
   let localModelStatus: 'inactive' | 'checking' | 'active' | 'error' = 'inactive';
   let localModelMessage = 'No local model loaded.';
@@ -212,6 +213,16 @@ export function mountStreetViewHost(
     localModelReadGen += 1;
     clearLocalInput();
   };
+
+  const activeLocalModelMessage = (handle: StreetViewHandle | null): string => {
+    const location = handle?.localModelLocation();
+    return location
+      ? `Local exterior model active in this tab — ${location}.`
+      : 'Local exterior model active in this tab.';
+  };
+
+  const withRetainedNote = (message: string, hasPrevious: boolean): string =>
+    hasPrevious ? `${message} The previous model is still shown.` : message;
 
   const syncLocalModelUi = () => {
     if (!localSection || !localInput || !localChooseBtn || !localChooseLabel || !localRemoveBtn || !localStatusEl) {
@@ -434,48 +445,102 @@ export function mountStreetViewHost(
     for (const el of atlasParts) el.inert = false;
   };
 
-  // One same-document entry per visit. Never put coordinates or a pose in history.
+  // Same-document history entries for Street view and Sources. Never put coordinates or a pose in history.
   const readHistoryEntry = (): StreetEntryChoice | null => {
     const entry = window.history.state?.exploreGuam;
     return isStreetEntryChoice(entry) ? entry : null;
   };
   const isStreetEntry = () => readHistoryEntry() !== null;
-  // Reload always starts at the island, even when the browser retained a walk entry.
-  if (!controller.getState().streetView && isStreetEntry()) window.history.replaceState(null, '');
-  const pushStreetEntry = () => window.history.pushState({ exploreGuam: controller.getState().streetEntry }, '');
-  let returningToIsland = false;
-  const onHistoryChange = () => {
+  const isSourcesEntry = () => Boolean(window.history.state?.exploreGuamSources);
+  // Reload always starts at the island with Sources closed, even when the browser retained an entry.
+  if (!controller.getState().streetView && !controller.getState().sourcesOpen && (isStreetEntry() || isSourcesEntry())) {
+    window.history.replaceState(null, '');
+  }
+
+  let pendingBacks = 0;
+  let syncingFromPopstate = false;
+
+  const syncHistoryToState = () => {
+    if (syncingFromPopstate || pendingBacks > 0) return;
     const state = controller.getState();
-    if (returningToIsland) {
-      returningToIsland = false;
-      // A newer Walk can open before the browser finishes the previous exit.
-      if (state.streetView && !isStreetEntry()) pushStreetEntry();
+    const dEntry: StreetEntryChoice | null = state.streetView ? state.streetEntry : null;
+    const dSources = state.sourcesOpen;
+    const hEntry = readHistoryEntry();
+    const hSources = isSourcesEntry();
+
+    if (hEntry === dEntry && hSources === dSources) return;
+
+    // Pop any Sources entry that should no longer be on top, or when underlying view changed.
+    if (hSources && (!dSources || hEntry !== dEntry)) {
+      pendingBacks += 1;
+      window.history.back();
       return;
     }
-    const historyEntry = readHistoryEntry();
-    if ((historyEntry !== null) === state.streetView) return;
-    if (state.sourcesOpen) controller.closeSources();
-    if (!historyEntry) {
-      goIsland();
-    } else if (state.dataset && state.graphicsStatus === 'webgl2') {
-      controller.selectTarget(state.dataset.pilotTarget.id);
-      controller.enterStreetView(historyEntry);
+    // Pop any Street entry when back on the island.
+    if (hEntry !== null && dEntry === null) {
+      pendingBacks += 1;
+      window.history.back();
+      return;
+    }
+    // Push or update the Street entry if needed.
+    if (hEntry === null && dEntry !== null) {
+      window.history.pushState({ exploreGuam: dEntry }, '');
+    } else if (hEntry !== null && dEntry !== null && hEntry !== dEntry) {
+      window.history.replaceState({ exploreGuam: dEntry }, '');
+    }
+    // Push the Sources entry on top if needed.
+    if (dSources && !hSources) {
+      window.history.pushState(
+        dEntry ? { exploreGuam: dEntry, exploreGuamSources: true } : { exploreGuamSources: true },
+        '',
+      );
+    }
+  };
+
+  const onHistoryChange = () => {
+    if (pendingBacks > 0) {
+      pendingBacks -= 1;
+      if (pendingBacks === 0) syncHistoryToState();
+      return;
+    }
+    const state = controller.getState();
+    const hEntry = readHistoryEntry();
+    const hSources = isSourcesEntry();
+
+    syncingFromPopstate = true;
+    try {
+      if (hEntry === null && state.streetView) {
+        if (state.sourcesOpen && !hSources) controller.closeSources();
+        goIsland();
+      } else if (hEntry !== null && !state.streetView) {
+        if (state.dataset && state.graphicsStatus === 'webgl2') {
+          if (state.sourcesOpen) controller.closeSources();
+          controller.selectTarget(state.dataset.pilotTarget.id);
+          controller.enterStreetView(hEntry);
+        }
+      }
+      const after = controller.getState();
+      if (!hSources && after.sourcesOpen) {
+        controller.closeSources();
+      } else if (hSources && !after.sourcesOpen && (hEntry !== null) === after.streetView) {
+        controller.openSources();
+      }
+    } finally {
+      syncingFromPopstate = false;
     }
   };
   window.addEventListener('popstate', onHistoryChange);
 
   const onMapState = (state: MapSessionState) => {
+    const streetChanged = state.streetView !== wasStreetView;
+    const sourcesChanged = state.sourcesOpen !== wasSourcesOpen;
+
     if (state.streetView && !wasStreetView) {
       wasStreetView = true;
-      if (!returningToIsland && !isStreetEntry()) pushStreetEntry();
       open();
     } else if (!state.streetView && wasStreetView) {
       wasStreetView = false;
-      // Island and Escape consume the same entry as browser Back.
-      if (!returningToIsland && isStreetEntry()) {
-        returningToIsland = true;
-        window.history.back();
-      }
+      streetSourcesOpenedByPointer = false;
       const hadFocus = layer.contains(document.activeElement);
       close();
       if (hadFocus || document.activeElement === document.body) {
@@ -486,7 +551,7 @@ export function mountStreetViewHost(
         });
       }
     }
-    if (state.streetView && state.sourcesOpen !== wasSourcesOpen) {
+    if (state.streetView && sourcesChanged) {
       layer.inert = state.sourcesOpen;
       view?.setPaused(state.sourcesOpen);
       if (!state.sourcesOpen) {
@@ -495,12 +560,22 @@ export function mountStreetViewHost(
         if (localModelStatus === 'checking' || localModelStatus === 'error') {
           const active = view?.hasLocalModel() ?? false;
           localModelStatus = active ? 'active' : 'inactive';
-          localModelMessage = active ? 'Local exterior model active in this tab.' : 'No local model loaded.';
+          localModelMessage = active ? activeLocalModelMessage(view) : 'No local model loaded.';
         }
         syncLocalModelUi();
-        // Closing Sources returns to the control that opened it, inside street view.
-        sourcesBtn.focus();
+        // Return focus to street view when opened by pointer so Space still climbs;
+        // keyboard-opened Sources returns focus to its button.
+        if (streetSourcesOpenedByPointer) {
+          viewport.focus({ preventScroll: true });
+        } else {
+          sourcesBtn.focus();
+        }
+        streetSourcesOpenedByPointer = false;
       } else {
+        if (view?.hasLocalModel()) {
+          localModelStatus = 'active';
+          localModelMessage = activeLocalModelMessage(view);
+        }
         syncLocalModelUi();
       }
     }
@@ -509,18 +584,37 @@ export function mountStreetViewHost(
       syncLocalModelUi();
     }
     wasSourcesOpen = state.sourcesOpen;
+    if (streetChanged || sourcesChanged) {
+      syncHistoryToState();
+    }
+  };
+
+  const trackPointerClick = (
+    button: HTMLButtonElement,
+    handler: (fromPointer: boolean) => void,
+  ) => {
+    let sawPointerDown = false;
+    button.addEventListener('pointerdown', () => { sawPointerDown = true; });
+    button.addEventListener('keydown', () => { sawPointerDown = false; });
+    button.addEventListener('blur', () => { sawPointerDown = false; });
+    button.addEventListener('click', (event) => {
+      const fromPointer = event.detail > 0 || sawPointerDown;
+      sawPointerDown = false;
+      handler(fromPointer);
+    });
   };
 
   for (const [button, mode] of [[walkBtn, 'walk'], [flyBtn, 'fly']] as const) {
-    button.addEventListener('click', (event) => {
+    trackPointerClick(button, (fromPointer) => {
       if (!view || button.getAttribute('aria-disabled') === 'true') return;
       view.setMode(mode);
       // After a pointer selection Space should climb. Keyboard users keep button focus.
-      if (event.detail > 0) viewport.focus({ preventScroll: true });
+      if (fromPointer) viewport.focus({ preventScroll: true });
     });
   }
-  resetBtn.addEventListener('click', () => {
+  trackPointerClick(resetBtn, (fromPointer) => {
     view?.reset();
+    if (fromPointer) viewport.focus({ preventScroll: true });
   });
   fallbackStartBtn.addEventListener('click', () => {
     view?.reset();
@@ -530,7 +624,10 @@ export function mountStreetViewHost(
     view?.dismissNotice();
     viewport.focus({ preventScroll: true });
   });
-  sourcesBtn.addEventListener('click', () => controller.openSources());
+  trackPointerClick(sourcesBtn, (fromPointer) => {
+    streetSourcesOpenedByPointer = fromPointer;
+    controller.openSources();
+  });
   islandBtn.addEventListener('click', goIsland);
 
   const onLocalChooseClick = () => {
@@ -539,7 +636,7 @@ export function mountStreetViewHost(
     if (localModelStatus === 'checking') {
       const active = view?.hasLocalModel();
       localModelStatus = active ? 'active' : 'inactive';
-      localModelMessage = active ? 'Local exterior model active in this tab.' : 'No local model loaded.';
+      localModelMessage = active ? activeLocalModelMessage(view) : 'No local model loaded.';
       syncLocalModelUi();
     }
     localInput.click();
@@ -558,7 +655,7 @@ export function mountStreetViewHost(
     if (sizeError) {
       localModelReadGen += 1;
       localModelStatus = 'error';
-      localModelMessage = sizeError;
+      localModelMessage = withRetainedNote(sizeError, targetView.hasLocalModel());
       syncLocalModelUi();
       return;
     }
@@ -576,12 +673,17 @@ export function mountStreetViewHost(
       if (!stillCurrent()) return;
       const result = targetView.applyLocalModel(rawBytes);
       localModelStatus = result.ok ? 'active' : 'error';
-      localModelMessage = result.ok ? 'Local exterior model active in this tab.' : result.message;
+      localModelMessage = result.ok
+        ? activeLocalModelMessage(targetView)
+        : withRetainedNote(result.message, targetView.hasLocalModel());
       syncLocalModelUi();
     }).catch(() => {
       if (!stillCurrent()) return;
       localModelStatus = 'error';
-      localModelMessage = 'We couldn’t read that file. Try choosing it again.';
+      localModelMessage = withRetainedNote(
+        'We couldn’t read that file. Try choosing it again.',
+        targetView.hasLocalModel(),
+      );
       syncLocalModelUi();
     });
   };

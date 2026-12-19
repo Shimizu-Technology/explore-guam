@@ -150,7 +150,8 @@ test.describe('p1.03 Barrigada Heights street view', () => {
     if (touch) await page.getByTestId('sources-close-btn').tap();
     else await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await expect(sourcesBtn).toBeFocused();
+    if (touch) await expect(page.getByTestId('street-viewport')).toBeFocused();
+    else await expect(sourcesBtn).toBeFocused();
     await expect(street).toHaveAttribute('data-state', 'ready');
 
     // Island returns to the full overview; reload also starts there.

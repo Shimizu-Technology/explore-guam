@@ -920,9 +920,9 @@ body {
 /* Reserved multi-line status slot so repeat taps never shift the buttons above (UI-07). */
 .local-model-status {
   margin: 0;
-  /* Three lines of text (line-height 1.4) plus 16px padding and 2px border (border-box). The longest
-     errors wrap to three lines at 390 px in wider fonts, and the box must not grow when they appear. */
-  min-height: calc(4.2em + 18px);
+  /* Four lines of text (line-height 1.4) plus 16px padding and 2px border (border-box). The longest
+     errors with a retained-model note wrap to four lines at 390 px, and the box must not grow. */
+  min-height: calc(5.6em + 18px);
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   background: rgba(20, 38, 48, 0.05);

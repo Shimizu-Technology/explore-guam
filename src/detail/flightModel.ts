@@ -11,6 +11,7 @@ import {
   LOOK_RATE_DPS,
   pointInRing,
   TURN_RATE_DPS,
+  WALK_DEFAULT_PITCH_DEG,
   wrapHeading,
   type Edge,
   type WalkInput,
@@ -114,8 +115,8 @@ export const idleFlightInput = (): FlightInput => ({
   ascend: 0,
 });
 
-function landingPitch(pitch: number): number {
-  return Math.max(-FLIGHT_LAND_PITCH_LIMIT_DEG, Math.min(FLIGHT_LAND_PITCH_LIMIT_DEG, pitch));
+function landingPitch(): number {
+  return WALK_DEFAULT_PITCH_DEG;
 }
 
 interface FlightSolid {
@@ -576,7 +577,7 @@ export class FlightModel {
    */
   planLanding(walk: WalkModel, fromPose: Pick<FlightPose, 'e' | 'n' | 'heading' | 'pitch'> = this.pose): LandingTarget {
     const heading = wrapHeading(fromPose.heading);
-    const pitch = landingPitch(fromPose.pitch);
+    const pitch = landingPitch();
     const { e, n } = fromPose;
 
     const directRoad = this.roadUnder(e, n);
@@ -682,7 +683,7 @@ export class FlightModel {
       ground: startGround,
       eye: startGround + EYE_HEIGHT_M,
       heading: wrapHeading(from.heading),
-      pitch: landingPitch(from.pitch),
+      pitch: landingPitch(),
       roadLabel: this.roadUnder(start.e, start.n)?.label ?? 'the starting street',
       repositioned: true,
       distance: Math.hypot(start.e - from.e, start.n - from.n),

@@ -310,6 +310,40 @@ describe('FlightModel safe street landing', () => {
     expect(landing.eye - landing.ground).toBeCloseTo(EYE_HEIGHT_M, 5);
   });
 
+  it('restores the default walking pitch (-4 deg) when landing into Walk, keeping position and heading', () => {
+    const lirioStart = resolveStreetStart(data, 'walk-lirio');
+    const walk = new WalkModel(data, lirioStart);
+    const flight = new FlightModel(data, lirioStart);
+    const walkStart = walk.getPose();
+    expect(walkStart.pitch).toBe(-4);
+
+    // Direct Walk -> Fly -> Walk without touching the view.
+    const lifted = flight.takeoffFrom(walkStart);
+    expect(lifted.pitch).toBe(-18);
+    const directLanding = flight.planLanding(walk);
+    expect(directLanding.pitch).toBe(-4);
+    expect(directLanding.e).toBeCloseTo(walkStart.e, 5);
+    expect(directLanding.n).toBeCloseTo(walkStart.n, 5);
+    expect(directLanding.heading).toBeCloseTo(walkStart.heading, 5);
+    flight.completeLanding(walk, directLanding);
+    expect(walk.getPose().pitch).toBe(-4);
+
+    // Landing from a steep downward flight pitch over a building also restores -4 deg.
+    const target = data.manifest.buildings.find((bl) => bl.centreInside && bl.area > 150)!;
+    const ce = target.ring.reduce((s, p) => s + p[0], 0) / target.ring.length;
+    const cn = target.ring.reduce((s, p) => s + p[1], 0) / target.ring.length;
+    expect(flight.setPose(ce, cn, target.top + 20, 215, -55)).toBe(true);
+    const roofLanding = flight.planLanding(walk);
+    expect(roofLanding.pitch).toBe(-4);
+    expect(roofLanding.heading).toBeCloseTo(215, 5);
+
+    // Fallback landing also restores -4 deg.
+    const fallback = flight.completeLanding(walk, { ...roofLanding, e: 0, pitch: -25 });
+    expect(fallback.reason).toBe('fallback');
+    expect(fallback.pitch).toBe(-4);
+    expect(walk.getPose().pitch).toBe(-4);
+  });
+
   it('lands on the nearest safe street when over a building, preserving heading', () => {
     const walk = new WalkModel(data);
     const flight = new FlightModel(data);
