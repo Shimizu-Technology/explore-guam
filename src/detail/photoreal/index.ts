@@ -341,7 +341,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     const outside = new MeshStandardMaterial({ vertexColors: true, color: '#5d6d45', roughness: 1 });
     // Vertex colours carry the street's crown, wheel-track, shoulder and gutter shading; the
     // scale lifts them back to the measured asphalt albedo.
-    const asphalt = worldMaterial(t.asphalt, { scale: 3.2, tint: '#ffffff', vertexColors: true, vertexScale: 1.7, wear: true, road: 'asphalt', roughness: 1, key: 'asphalt', normalStrength: 0.8 });
+    const asphalt = worldMaterial(t.asphalt, { scale: 3.2, tint: '#f6f0e4', vertexColors: true, vertexScale: 2.0, wear: true, road: 'asphalt', roughness: 1, key: 'asphalt', normalStrength: 0.8 });
     const kerb = worldMaterial(t.concrete, { scale: 1.6, tint: '#ffffff', vertexColors: true, vertexScale: 0.62, wear: true, road: 'kerb', key: 'kerb' });
     const buildings = buildingMaterial(t.plaster, t.roof);
     disposables.push(ground, areaGround, data.areaCover, outside, asphalt, kerb, buildings, data.cover as Texture, atlas);

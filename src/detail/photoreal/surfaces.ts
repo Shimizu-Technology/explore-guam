@@ -193,10 +193,11 @@ const WEAR_GLSL = /* glsl */ `
     vec2 ci = floor(pr), f = fract(pr);
     vec2 lo = vec2(prHash(ci + 3.1), prHash(ci + 5.7)) * 0.45;
     vec2 hi = lo + 0.22 + vec2(prHash(ci + 1.3), prHash(ci + 9.2)) * 0.35;
-    float edgeSoft = 0.015;
+    float edgeSoft = 0.015 + 0.04 * prNoise(wp * 1.3);
     float inPatch = step(0.8, prHash(ci)) * smoothstep(lo.x - edgeSoft, lo.x, f.x) * smoothstep(hi.x + edgeSoft, hi.x, f.x)
       * smoothstep(lo.y - edgeSoft, lo.y, f.y) * smoothstep(hi.y + edgeSoft, hi.y, f.y);
-    diffuseColor.rgb *= mix(1.0, 0.68, inPatch);
+    // Patches age too: most are only a little darker than the road around them.
+    diffuseColor.rgb *= mix(1.0, mix(0.72, 0.9, prHash(ci + 7.7)), inPatch);
     // Crack network: thin Voronoi borders, clustered where the pavement is old.
     vec2 cp = (wp + vec2(prNoise(wp * 0.7), prNoise(wp * 0.7 + 9.0)) * 0.9) / 1.1;
     vec2 cc = floor(cp);
