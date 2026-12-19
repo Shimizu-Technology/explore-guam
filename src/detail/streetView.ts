@@ -668,7 +668,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   hud.layer.dataset.rendered = 'true';
   if (wantPhotoreal) {
     hud.layer.dataset.photoreal = 'loading';
-    photoreal = attachPhotoreal(street.scene, renderer, dataset, { onInvalidate: () => { dirty = true; } });
+    photoreal = attachPhotoreal(street.scene, renderer, dataset, { lite: quality !== 'full', onInvalidate: () => { dirty = true; } });
     photoreal.ready.then(
       () => {
         if (disposed) return;

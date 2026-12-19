@@ -76,6 +76,11 @@ export interface PhotorealOptions {
   readonly signal?: AbortSignal;
   /** Debug: render straight to the canvas without the HDR post chain. */
   readonly direct?: boolean;
+  /**
+   * Phone tier: 2048 shadows, 2x MSAA, no GTAO, 0.8 render scale, a smaller grass ring and nearer
+   * foliage level-of-detail switches.
+   */
+  readonly lite?: boolean;
   /** Debug: lighting overrides (envI, sunI, exposure, ao, fog). */
   readonly tune?: Readonly<Record<string, number>>;
 }
@@ -90,6 +95,8 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   const groundAt = (e: number, n: number) => drawnHeight(dataset.ground, GROUND_STRIDE, e, n);
   const backdropAt = (e: number, n: number) => drawnHeight(dataset.backdrop, 1, e, n) - BACKDROP_SINK_M;
   const tune = (k: string, d: number) => opts.tune?.[k] ?? d;
+  const lite = opts.lite === true;
+  const renderScale = lite ? 0.8 : 1;
   const disposables: { dispose(): void }[] = [];
   const replaced = new Map<Mesh, Material | Material[]>();
 
@@ -164,7 +171,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   if (sun) {
     sun.color.set('#fff3e0');
     sun.intensity = tune('sunI', 4.6);
-    sun.shadow.mapSize.set(4096, 4096);
+    sun.shadow.mapSize.setScalar(lite ? 2048 : 4096);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
     sun.shadow.bias = -0.0004;
@@ -173,8 +180,8 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   }
 
   // --- render targets and post --------------------------------------------------------
-  const size = renderer.getDrawingBufferSize(new Vector2());
-  const sceneRt = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: 4 });
+  const size = renderer.getDrawingBufferSize(new Vector2()).multiplyScalar(renderScale).floor();
+  const sceneRt = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: lite ? 2 : 4 });
   sceneRt.depthTexture = new DepthTexture(size.x, size.y, FloatType);
   const postRt = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType });
   const gtao = new GTAOPass(scene, new PerspectiveCameraCtor(62, size.x / size.y, 0.1, 3000), size.x, size.y, { depthTexture: sceneRt.depthTexture });
@@ -268,12 +275,12 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     const areaFoliage = buildAreaFoliage(data.areaFoliage, frame, backdropAt, foliageMaterial(atlas), foliageDepthMaterial(atlas));
     scene.add(areaFoliage);
     disposables.push(areaFoliage.geometry);
-    foliage = buildFoliage(data, frame, atlas);
+    foliage = buildFoliage(data, frame, atlas, lite ? [60, 170] : [95, 260]);
     scene.add(foliage.group);
     const utility = buildUtility(wires, frame, groundAt, t.concrete);
     scene.add(utility.group);
     disposables.push(utility);
-    grass = buildGrass(frame, data.cover, t, { bounds: data.meta.bounds, groundAt, roads: dataset.manifest.roads, buildings: dataset.manifest.buildings, pads: houses.pads });
+    grass = buildGrass(frame, data.cover, t, { bounds: data.meta.bounds, groundAt, roads: dataset.manifest.roads, buildings: dataset.manifest.buildings, pads: houses.pads, ...(lite ? { radius: 10, cell: 0.3 } : {}) });
     scene.add(grass.mesh);
     disposables.push(grass);
     const trunks = buildTrunks(data, frame, t.bark);
@@ -319,9 +326,9 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     }
     renderer.setRenderTarget(sceneRt);
     renderer.render(scene, camera);
-    gtao.render(renderer, postRt, sceneRt, 0, false);
+    if (!lite) gtao.render(renderer, postRt, sceneRt, 0, false);
     output.renderToScreen = false;
-    output.render(renderer, ldrRt, postRt, 0, false);
+    output.render(renderer, ldrRt, lite ? sceneRt : postRt, 0, false);
     grade.render(renderer, null as unknown as WebGLRenderTarget, ldrRt, 0, false);
     renderer.setRenderTarget(null);
   };
@@ -353,8 +360,8 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
       }
     },
     resize(width, height, pixelRatio) {
-      const w = Math.max(1, Math.floor(width * pixelRatio));
-      const h = Math.max(1, Math.floor(height * pixelRatio));
+      const w = Math.max(1, Math.floor(width * pixelRatio * renderScale));
+      const h = Math.max(1, Math.floor(height * pixelRatio * renderScale));
       sceneRt.setSize(w, h);
       postRt.setSize(w, h);
       ldrRt.setSize(w, h);

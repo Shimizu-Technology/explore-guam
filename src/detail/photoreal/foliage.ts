@@ -178,7 +178,8 @@ export function foliageDepthMaterial(atlas: Texture): MeshDepthMaterial {
 }
 
 /** Instanced leaf-cluster cards at every lidar foliage voxel, tiled with three levels of detail. */
-export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture): FoliageLayer {
+/** `lodAt`: distances (m) where tiles switch to the middle and far level of detail. */
+export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, lodAt: readonly [number, number] = [95, 260]): FoliageLayer {
   const { meta } = data;
   const group = new Group();
   group.name = 'photoreal-foliage';
@@ -271,7 +272,7 @@ export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture):
         const ref = list.find(Boolean);
         if (ref) {
           const d = Math.hypot(camPos.x - ref.centre.x, (camPos.y - ref.centre.y) * 0.6, camPos.z - ref.centre.z);
-          chosen = d < 95 ? 0 : d < 260 ? 1 : 2;
+          chosen = d < lodAt[0] ? 0 : d < lodAt[1] ? 1 : 2;
           while (chosen < list.length - 1 && !list[chosen]) chosen += 1;
         }
         list.forEach((lod, i) => {
