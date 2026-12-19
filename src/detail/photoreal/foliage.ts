@@ -311,37 +311,53 @@ export function buildAreaFoliage(buf: ArrayBuffer, frame: Frame, groundAt: (e: n
   const AE0 = 263500;
   const AN0 = 1491250;
   const view = new DataView(buf);
-  const n = buf.byteLength / 8;
-  const pos = new Float32Array(n * 3);
-  const param = new Uint8Array(n * 4);
-  const nrm = new Int8Array(n * 3);
+  const records = buf.byteLength / 8;
+  // Records sit on a 3 m grid: jitter each one and give small (scrub) crowns a second, smaller
+  // card beside them so sparse brush reads as clumps instead of evenly spaced dots.
+  const cap = records * 2;
+  const pos = new Float32Array(cap * 3);
+  const param = new Uint8Array(cap * 4);
+  const nrm = new Int8Array(cap * 3);
   let seed = 12345;
-  for (let i = 0; i < n; i += 1) {
-    const o = i * 8;
-    const e = AE0 + view.getUint16(o, true) / 20;
-    const nn = AN0 + view.getUint16(o + 2, true) / 20;
-    const h = view.getUint16(o + 4, true) / 100;
-    const size = view.getUint8(o + 6) / 10;
-    pos[i * 3] = e - frame.originE;
-    pos[i * 3 + 1] = groundAt(e, nn) + h;
-    pos[i * 3 + 2] = frame.originN - nn;
+  const rnd = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
-    param[i * 4] = Math.min(255, Math.round(size * 20));
-    param[i * 4 + 1] = view.getUint8(o + 7);
-    param[i * 4 + 2] = [0, 1, 3, 2][seed >>> 30]!;
-    param[i * 4 + 3] = (seed >>> 16) & 255;
-    nrm[i * 3 + 1] = 110;
-    nrm[i * 3] = ((seed >>> 8) & 63) - 32;
-    nrm[i * 3 + 2] = ((seed >>> 2) & 63) - 32;
+    return seed / 4294967296;
+  };
+  let n = 0;
+  const emit = (e: number, nn: number, h: number, size: number, shade: number) => {
+    pos[n * 3] = e - frame.originE;
+    pos[n * 3 + 1] = groundAt(e, nn) + h;
+    pos[n * 3 + 2] = frame.originN - nn;
+    param[n * 4] = Math.min(255, Math.round(size * 20));
+    param[n * 4 + 1] = shade;
+    param[n * 4 + 2] = [0, 1, 3, 2][Math.floor(rnd() * 4)]!;
+    param[n * 4 + 3] = Math.floor(rnd() * 256);
+    nrm[n * 3 + 1] = 110;
+    nrm[n * 3] = Math.floor(rnd() * 64) - 32;
+    nrm[n * 3 + 2] = Math.floor(rnd() * 64) - 32;
+    n += 1;
+  };
+  for (let i = 0; i < records; i += 1) {
+    const o = i * 8;
+    const e = AE0 + view.getUint16(o, true) / 20 + (rnd() - 0.5) * 1.6;
+    const nn = AN0 + view.getUint16(o + 2, true) / 20 + (rnd() - 0.5) * 1.6;
+    const h = view.getUint16(o + 4, true) / 100;
+    const size = (view.getUint8(o + 6) / 10) * (0.8 + rnd() * 0.4);
+    const shade = view.getUint8(o + 7);
+    emit(e, nn, h, size, shade);
+    if (size < 4.2 && rnd() < 0.75) {
+      const a = rnd() * Math.PI * 2, r = 1.1 + rnd() * 0.8;
+      emit(e + Math.cos(a) * r, nn + Math.sin(a) * r, h * (0.6 + rnd() * 0.3), size * (0.65 + rnd() * 0.25), Math.max(0, shade - 40));
+    }
   }
   const geom = new InstancedBufferGeometry();
   geom.setAttribute('position', new Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
   geom.setAttribute('uv', new Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
   geom.setAttribute('normal', new Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
   geom.setIndex([0, 1, 2, 0, 2, 3]);
-  geom.setAttribute('instPos', new InstancedBufferAttribute(pos, 3));
-  geom.setAttribute('instParam', new InstancedBufferAttribute(param, 4, true));
-  geom.setAttribute('instNormal', new InstancedBufferAttribute(nrm, 3, true));
+  geom.setAttribute('instPos', new InstancedBufferAttribute(pos.subarray(0, n * 3), 3));
+  geom.setAttribute('instParam', new InstancedBufferAttribute(param.subarray(0, n * 4), 4, true));
+  geom.setAttribute('instNormal', new InstancedBufferAttribute(nrm.subarray(0, n * 3), 3, true));
   geom.instanceCount = n;
   geom.boundingSphere = new Sphere(new Vector3(0, 150, 0), 1400);
   const mesh = new Mesh(geom, mat);

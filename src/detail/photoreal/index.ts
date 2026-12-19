@@ -106,7 +106,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   sky.frustumCulled = false;
   const u = sky.material.uniforms;
   u.turbidity!.value = tune('turbidity', 2.8);
-  u.rayleigh!.value = tune('rayleigh', 1.7);
+  u.rayleigh!.value = tune('rayleigh', 2.0);
   u.mieCoefficient!.value = 0.0045;
   u.mieDirectionalG!.value = 0.82;
   u.sunPosition!.value.copy(PR_SUN_DIR).multiplyScalar(1000);
@@ -123,8 +123,8 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   const haze = new Color('#b9c9d6');
   // Aerial perspective: the haze carries the horizon sky's radiance (above 1 in the HDR target),
   // so distant terrain melts into the sky instead of greying out under it.
-  scene.fog = new FogExp2(haze.getHex(), tune('fog', 0.00125));
-  scene.fog.color.multiplyScalar(tune('fogBright', 2.2));
+  scene.fog = new FogExp2(haze.getHex(), tune('fog', 0.0005));
+  scene.fog.color.multiplyScalar(tune('fogBright', 3.0));
 
   const pmrem = new PMREMGenerator(renderer);
   const envScene = new Scene();
@@ -145,13 +145,13 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   disposables.push(groundDome.geometry, groundDome.material);
   const envRt = pmrem.fromScene(envScene, 0.02, 0.1, 1000);
   scene.environment = envRt.texture;
-  scene.environmentIntensity = tune('envI', 0.07);
+  scene.environmentIntensity = tune('envI', 0.06);
   disposables.push(envRt, pmrem, envSky.geometry, envSky.material);
 
   const sun = scene.getObjectByName('sun') as DirectionalLight | undefined;
   if (sun) {
     sun.color.set('#fff3e0');
-    sun.intensity = tune('sunI', 3.2);
+    sun.intensity = tune('sunI', 4.6);
     sun.shadow.mapSize.set(4096, 4096);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
@@ -185,7 +185,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   grade.renderToScreen = true;
   disposables.push(ldrRt, grade);
   renderer.toneMapping = [AgXToneMapping, NeutralToneMapping, ACESFilmicToneMapping][tune('tm', 0)] ?? AgXToneMapping;
-  renderer.toneMappingExposure = tune('exposure', 1.12);
+  renderer.toneMappingExposure = tune('exposure', 1.0);
   disposables.push(sceneRt, postRt, gtao, output);
 
   const shadowCentre = new Vector3(Infinity, 0, 0);

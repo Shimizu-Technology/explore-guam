@@ -97,11 +97,16 @@ export function groundMaterial(frame: Frame, cover: Texture, bounds: CoverBounds
         vec3 litter = mix(prTex(tLitter, wuv / 2.2).rgb, prTex(tMoss, wuv / 2.8).rgb, 0.35 + 0.3 * macro2);
         vec3 dirt = prTex(tDirt, wuv / 2.4).rgb;
         vec3 conc = prTex(tConc, wuv / 3.5).rgb * vec3(0.93, 0.92, 0.89);
-        prWCanopy = smoothstep(0.12, 0.65, cov.r);
+        // Litter only under closed canopy; scattered crowns in an open field stand in grass.
+        prWCanopy = smoothstep(0.3, 0.8, cov.r);
         prWPave = smoothstep(0.25, 0.75, cov.g) * (1.0 - prWCanopy);
         prWShrub = cov.a;
         vec3 col = grass;
         col = mix(col, dirt, smoothstep(0.6, 0.95, macro2) * 0.35 * (1.0 - prWCanopy));
+        // Rank weedy cover (tall grass, vines) where the lidar saw low vegetation.
+        col = mix(col, col * vec3(0.7, 0.82, 0.6), smoothstep(0.2, 0.7, prWShrub) * 0.6 * (1.0 - prWCanopy));
+        // Shaded understory between scattered crowns: darker, cooler grass.
+        col = mix(col, col * vec3(0.66, 0.76, 0.6), smoothstep(0.06, 0.3, cov.r) * (1.0 - prWCanopy));
         col = mix(col, litter, prWCanopy);
         col = mix(col, conc, prWPave);
         col *= mix(0.82, 1.18, cov.b);
