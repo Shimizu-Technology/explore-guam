@@ -306,7 +306,8 @@ describe('bundled procedural materials', () => {
 
   it('discloses bundled procedural finishes, neutral corridor treatment and illustrative surroundings in Sources', () => {
     expect(MODELED_FEATURES_NOTICE).toContain('neutral textured concrete finishes without arbitrary building colors, gates, tanks, solar panels');
-    expect(MODELED_FEATURES_NOTICE).toContain('Bundled procedural concrete, asphalt, kerb, grass, bark and leaf textures');
+    expect(MODELED_FEATURES_NOTICE).toContain('Bundled procedural concrete, asphalt, kerb, grass and leaf textures');
+    expect(MODELED_FEATURES_NOTICE).toContain('phones and software graphics show the same colour textures without them');
     expect(MODELED_FEATURES_NOTICE).toContain('rather than corridor concrete finishes');
   });
 });
