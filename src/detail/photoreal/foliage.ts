@@ -49,7 +49,9 @@ const BILLBOARD_VERTEX = /* glsl */ `
   vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   float fSize = instParam.x * 14.0;
   float fAng = instParam.w * 6.2831853;
-  vec2 corner = mat2(cos(fAng), sin(fAng), -sin(fAng), cos(fAng)) * position.xy;
+  // Uneven card proportions (up to 1.6:1) so crown outlines break up instead of repeating circles.
+  float fStretch = 0.78 + 0.44 * fract(instParam.w * 7.31);
+  vec2 corner = mat2(cos(fAng), sin(fAng), -sin(fAng), cos(fAng)) * (position.xy * vec2(fStretch, 1.0 / fStretch));
   vec3 transformed = instPos + (camRight * corner.x + camUp * corner.y) * fSize;
 `;
 
