@@ -80,7 +80,8 @@ function patchCommon(shader: WebGLProgramParametersWithUniforms): void {
       attribute vec3 instPos;
       attribute vec4 instParam;
       attribute vec3 instNormal;
-      varying vec3 vTint;`)
+      varying vec3 vTint;
+      varying vec4 vFlower;`)
     .replace('#include <begin_vertex>', BILLBOARD_VERTEX)
     .replace('#include <uv_vertex>', `#include <uv_vertex>\n${ATLAS_UV}`);
 }
@@ -118,10 +119,24 @@ export function foliageMaterial(atlas: Texture): MeshStandardMaterial {
         // Patchwise species tint (some yellower, some bluer) at ~12 m scale.
         float patchH = fract(sin(dot(floor(instPos.xz / 12.0), vec2(127.1, 311.7))) * 43758.5453);
         vTint *= mix(vec3(0.95, 1.0, 1.08), vec3(1.08, 1.02, 0.85), patchH);
+        // A few flowering patches: bougainvillea magenta or flame-tree red-orange.
+        float fp = fract(sin(dot(floor(instPos.xz / 9.0), vec2(269.5, 183.3))) * 43758.5453);
+        float fc = fract(fp * 91.7);
+        vFlower = vec4(0.0);
+        if (fp < 0.06 && h2 < 0.75) vFlower = fc < 0.55 ? vec4(0.5, 0.03, 0.2, 0.52) : vec4(0.55, 0.1, 0.02, 0.6);
       `);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vTint;\nuniform vec3 prSunView;\n${NOISE_GLSL}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>\n diffuseColor.rgb *= vTint;`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vTint;\nvarying vec4 vFlower;\nuniform vec3 prSunView;\n${NOISE_GLSL}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        diffuseColor.rgb *= vTint;
+        #ifdef USE_MAP
+        if (vFlower.w > 0.0) {
+          // Blossom clusters over the leaves, shaded by the leaf texture's own light and dark.
+          float fl = prNoise(vMapUv * 2048.0 / 16.0 + vFlower.w * 37.0) * 0.7 + prNoise(vMapUv * 2048.0 / 5.0) * 0.3;
+          float lum = dot(sampledDiffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vFlower.rgb * (0.45 + lum * 4.0), smoothstep(vFlower.w, vFlower.w + 0.08, fl));
+        }
+        #endif`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifdef USE_MAP
         {
@@ -140,7 +155,12 @@ export function foliageMaterial(atlas: Texture): MeshStandardMaterial {
         #endif`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         // Matte leaf cuticle: the full Fresnel sky sheen washes cards to blue-grey.
-        reflectedLight.indirectSpecular *= 0.35;`)
+        reflectedLight.indirectSpecular *= 0.35;
+        // Inside a crown most of the sky is hidden by other leaves: the open-sky irradiance
+        // bleaches up-facing cards to a pale wash.
+        reflectedLight.indirectDiffuse *= 0.6;
+        // Rough-leaf sun specular at grazing angles turns whole cards white.
+        reflectedLight.directSpecular *= 0.15;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // Light through the leaves when looking toward the sun.
         float prBack = pow(max(dot(normalize(vViewPosition), -prSunView), 0.0), 3.0);
