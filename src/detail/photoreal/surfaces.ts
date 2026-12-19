@@ -55,9 +55,13 @@ export const LAWN_GLSL = /* glsl */ `
     grass *= mix(vec3(1.32, 1.08, 0.55), vec3(0.82, 0.98, 0.88), smoothstep(0.28, 0.62, lot));
     // Worn, thin patches where the soil shows through.
     grass = mix(grass, grass * vec3(1.1, 0.92, 0.7) * 0.82, smoothstep(0.62, 0.82, prFbm(wuv * 0.09 + 11.0)) * 0.85);
-    // Wet-season greens: the scans read olive next to Guam's lawns.
+    // Early dry season: lawns hold their green but go olive and straw-flecked, with a fine
+    // mottle of seed heads, clover and bare thatch at the scale of a step.
     float gl = dot(grass, vec3(0.3, 0.59, 0.11));
-    return mix(vec3(gl), grass, 1.18) * vec3(0.93, 1.02, 0.86);
+    vec3 lawn = mix(vec3(gl), grass, 1.02) * vec3(0.97, 1.0, 0.84);
+    float fleck = prNoise(wuv * 3.1 + 5.0) * prNoise(wuv * 0.7 + 2.0);
+    lawn = mix(lawn, lawn * vec3(1.28, 1.12, 0.72), smoothstep(0.35, 0.6, fleck) * 0.55 * prResolve(wuv, 0.4));
+    return lawn;
   }
 `;
 
