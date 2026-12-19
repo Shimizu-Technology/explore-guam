@@ -208,10 +208,10 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   let lastLocationKey = '';
   let activeLocalModelBuildingIndex: number | null = null;
 
-  // Photoreal layer (lidar foliage, PBR surfaces, physical sky, GTAO): on by default on desktop
-  // GPUs; `?photoreal=1` forces it on touch devices, `?photoreal=0` turns it off.
+  // Photoreal layer (lidar foliage, PBR surfaces, physical sky, GTAO): on by default on every
+  // hardware GPU (phones get the lite tier); `?photoreal=0` turns it off.
   const photorealParam = new URLSearchParams(window.location.search).get('photoreal');
-  const wantPhotoreal = !hud.software && (photorealParam === '1' || (photorealParam !== '0' && quality === 'full'));
+  const wantPhotoreal = !hud.software && photorealParam !== '0';
   let photoreal: PhotorealLayer | null = null;
   let photorealLive = false;
   const draw = () => {
@@ -668,18 +668,23 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   hud.layer.dataset.rendered = 'true';
   if (wantPhotoreal) {
     hud.layer.dataset.photoreal = 'loading';
+    hud.noticeText.textContent = 'Loading the photo-real street…';
+    hud.notice.hidden = false;
     photoreal = attachPhotoreal(street.scene, renderer, dataset, { lite: quality !== 'full', onInvalidate: () => { dirty = true; } });
     photoreal.ready.then(
       () => {
         if (disposed) return;
         photorealLive = true;
         hud.layer.dataset.photoreal = 'on';
+        if (hud.noticeText.textContent?.startsWith('Loading the photo-real')) dismissNotice();
         resize();
       },
       (error: unknown) => {
         if (disposed) return;
         console.warn('Photoreal layer failed; keeping the standard street scene.', error);
         hud.layer.dataset.photoreal = 'failed';
+        hud.noticeText.textContent = `Photo-real view could not load on this device (${error instanceof Error ? error.message : String(error)}). Showing the plain street.`;
+        hud.notice.hidden = false;
         photoreal?.dispose();
         photoreal = null;
         dirty = true;
