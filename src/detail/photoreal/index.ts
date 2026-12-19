@@ -118,6 +118,17 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     u.cloudElevation!.value = tune('cloudElevation', 0.62);
     u.time!.value = 40;
   }
+  // The physical sky tone-maps to a pale wash overhead; deepen and saturate it above the horizon
+  // (the horizon is left as is so it still meets the fog colour).
+  u.prSkyGain = { value: tune('skyGain', 0.5) };
+  u.prSkySat = { value: tune('skySat', 1.7) };
+  sky.material.fragmentShader = sky.material.fragmentShader
+    .replace('void main() {', 'uniform float prSkyGain;\nuniform float prSkySat;\nvoid main() {')
+    .replace('gl_FragColor = vec4( texColor, 1.0 );', `
+      float prUp = smoothstep(0.0, 0.28, direction.y);
+      float prL = dot(texColor, vec3(0.2126, 0.7152, 0.0722));
+      texColor = mix(texColor, max(mix(vec3(prL), texColor, prSkySat), 0.0) * prSkyGain * vec3(0.9, 0.96, 1.1), prUp);
+      gl_FragColor = vec4( texColor, 1.0 );`);
   scene.add(sky);
   scene.background = null;
   const haze = new Color('#b9c9d6');
