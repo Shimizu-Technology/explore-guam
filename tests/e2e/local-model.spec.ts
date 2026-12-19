@@ -151,7 +151,7 @@ test.describe('p1.13 local exterior model comparison', () => {
 
     const status = page.getByTestId('local-model-status');
     await expect(status).toHaveAttribute('data-status', 'active');
-    await expect(status).toHaveText('Local exterior model active in this tab.');
+    await expect(status).toHaveText(/^Local exterior model active in this tab — (about \d+ m (north|south|east|west|north-east|south-east|south-west|north-west) of you|within 10 m of you)\.$/);
     await expect(section).not.toContainText('private-fixture-name-never-shown');
     await expect(street).toHaveAttribute('data-local-model', 'active');
 

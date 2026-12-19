@@ -384,7 +384,7 @@ export function mountExploreGuamApp(
         software: state.softwareGraphics,
         onOpenAtlas: () => {
           controller.clearSelection();
-          controller.useStaticFallback('You switched to the 2D map.');
+          controller.useStaticFallback('');
         },
         onSelectTarget: () => activatePilotTarget(dataset),
         // Let renderStage capture keyboard focus before it disposes the lost context.
@@ -502,11 +502,15 @@ export function mountExploreGuamApp(
       const count = state.graphicsRetryCount;
       const choseMap = state.choseStaticMap;
       const retrySummary = count ? `Checked ${count} ${count === 1 ? 'time' : 'times'}` : 'Showing the 2D map';
+      const helpText = choseMap
+        ? state.graphicsReason
+        : `${state.graphicsReason} Try enabling hardware acceleration in your browser, then retry.`;
+      const helpMarkup = helpText ? `<p class="graphics-help">${escapeHtml(helpText)}</p>` : '';
       cards.push(`
         <section class="floating-card fallback-card" data-testid="webgl-fallback-card"
           aria-labelledby="fallback-card-title">
           <h2 class="floating-card-title" id="fallback-card-title">${choseMap ? '2D map' : '3D unavailable'}</h2>
-          <p class="graphics-help">${escapeHtml(state.graphicsReason)}${choseMap ? '' : ' Try enabling hardware acceleration in your browser, then retry.'}</p>
+          ${helpMarkup}
           <p class="fallback-status-slot" data-testid="fallback-status-slot">${escapeHtml(retrySummary)}</p>
           <button type="button" class="control-btn control-btn--primary" data-testid="retry-graphics-btn">
             ${iconRefresh()}
@@ -551,7 +555,9 @@ export function mountExploreGuamApp(
       backdropEl.hidden = true;
       const returnTarget = lastFocusedBeforeModal ?? sourcesBtn;
       lastFocusedBeforeModal = null;
-      returnTarget.focus();
+      if (!state.streetView) {
+        returnTarget.focus();
+      }
     }
   }
 

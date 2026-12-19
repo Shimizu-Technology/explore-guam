@@ -229,7 +229,8 @@ test.describe('p1.08 Walk Lirio in two actions', () => {
     if (isTouch(testInfo)) await page.getByTestId('sources-close-btn').tap();
     else await page.keyboard.press('Escape');
     await expect(page.getByTestId('sources-dialog')).toBeHidden();
-    await expect(sourcesBtn).toBeFocused();
+    if (isTouch(testInfo)) await expect(page.getByTestId('street-viewport')).toBeFocused();
+    else await expect(sourcesBtn).toBeFocused();
 
     expect(blocked).toEqual([]);
     expect(errors).toEqual([]);
@@ -246,7 +247,8 @@ test.describe('p1.08 Walk Lirio in two actions', () => {
     await enterLirio(page, testInfo, 'persistent');
     // History stores only entry choice, never pose/coordinates, and leaves URL unchanged.
     const historyState = await page.evaluate(() => window.history.state);
-    expect(historyState).toEqual({ exploreGuam: 'walk-lirio' });
+    // Besides the choice, only a random per-load token (letters and digits, no numbers with meaning).
+    expect(historyState).toEqual({ exploreGuam: 'walk-lirio', exploreGuamLoad: expect.stringMatching(/^[a-z0-9]{4,16}$/) });
     expect(page.url()).toBe(homeUrl);
 
     // Switch to Fly (instant under reduced motion) and move away.

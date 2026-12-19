@@ -11,6 +11,7 @@ import {
   LOOK_RATE_DPS,
   pointInRing,
   TURN_RATE_DPS,
+  WALK_DEFAULT_PITCH_DEG,
   wrapHeading,
   type Edge,
   type WalkInput,
@@ -38,7 +39,6 @@ export const FLIGHT_LIFTOFF_AGL_M = 18.0;
 export const FLIGHT_LIFTOFF_PITCH_DEG = -18;
 export const FLIGHT_MIN_PITCH_DEG = -80;
 export const FLIGHT_MAX_PITCH_DEG = 60;
-export const FLIGHT_LAND_PITCH_LIMIT_DEG = 30;
 /** Headroom above the tallest roof/ridge used to compute the finite sample ceiling. */
 export const FLIGHT_CEILING_ROOF_HEADROOM_M = 60;
 export const FLIGHT_CEILING_GROUND_HEADROOM_M = 65;
@@ -114,8 +114,8 @@ export const idleFlightInput = (): FlightInput => ({
   ascend: 0,
 });
 
-function landingPitch(pitch: number): number {
-  return Math.max(-FLIGHT_LAND_PITCH_LIMIT_DEG, Math.min(FLIGHT_LAND_PITCH_LIMIT_DEG, pitch));
+function landingPitch(): number {
+  return WALK_DEFAULT_PITCH_DEG;
 }
 
 interface FlightSolid {
@@ -576,7 +576,7 @@ export class FlightModel {
    */
   planLanding(walk: WalkModel, fromPose: Pick<FlightPose, 'e' | 'n' | 'heading' | 'pitch'> = this.pose): LandingTarget {
     const heading = wrapHeading(fromPose.heading);
-    const pitch = landingPitch(fromPose.pitch);
+    const pitch = landingPitch();
     const { e, n } = fromPose;
 
     const directRoad = this.roadUnder(e, n);
@@ -682,7 +682,7 @@ export class FlightModel {
       ground: startGround,
       eye: startGround + EYE_HEIGHT_M,
       heading: wrapHeading(from.heading),
-      pitch: landingPitch(from.pitch),
+      pitch: landingPitch(),
       roadLabel: this.roadUnder(start.e, start.n)?.label ?? 'the starting street',
       repositioned: true,
       distance: Math.hypot(start.e - from.e, start.n - from.n),

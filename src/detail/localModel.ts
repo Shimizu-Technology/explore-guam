@@ -60,11 +60,11 @@ export type LocalModelErrorCode =
   | 'read-failed';
 
 const ERROR_MESSAGES: Record<LocalModelErrorCode, string> = {
-  'empty-file': 'The selected file is empty. Choose a local exterior model file.',
-  'oversized-file': 'That file is too large for a local exterior model. Choose a smaller model file.',
-  'invalid-format': 'That file isn’t a supported local exterior model. Choose a valid JSON model file.',
+  'empty-file': 'That file is empty. Choose a JSON file in the Explore Guam local exterior format.',
+  'oversized-file': 'That file is over 256 KB. Choose a JSON file up to 256 KB in the Explore Guam local exterior format.',
+  'invalid-format': 'That file isn’t a JSON file in the Explore Guam local exterior format.',
   'unsafe-content': 'That file includes unsupported links or script-like content and couldn’t be used.',
-  'invalid-schema': 'That file doesn’t match the local exterior model format.',
+  'invalid-schema': 'That file doesn’t match the Explore Guam local exterior JSON format.',
   'stale-manifest': 'That model doesn’t match this version of the street map.',
   'no-footprint-match': 'That model doesn’t match a building outline on this street.',
   'ambiguous-footprint': 'That model matches more than one building outline and couldn’t be placed safely.',
@@ -162,6 +162,38 @@ function fail(code: LocalModelErrorCode): LocalModelResult {
 
 export function localModelErrorMessage(code: LocalModelErrorCode): string {
   return ERROR_MESSAGES[code];
+}
+
+const COMPASS_DIRECTIONS = [
+  'north',
+  'north-east',
+  'east',
+  'south-east',
+  'south',
+  'south-west',
+  'west',
+  'north-west',
+] as const;
+
+/**
+ * Describes roughly where a loaded local model sits relative to the visitor,
+ * rounded to 10 m and an 8-point compass direction (never an ID, address or coordinate).
+ */
+export function describeLocalModelLocation(
+  ring: readonly EN[],
+  visitor: { readonly e: number; readonly n: number },
+): string {
+  if (ring.length === 0) return 'nearby';
+  const ce = ring.reduce((sum, p) => sum + p[0], 0) / ring.length;
+  const cn = ring.reduce((sum, p) => sum + p[1], 0) / ring.length;
+  const de = ce - visitor.e;
+  const dn = cn - visitor.n;
+  const dist = Math.hypot(de, dn);
+  if (dist < 10) return 'within 10 m of you';
+  const rounded = Math.round(dist / 10) * 10;
+  const bearing = ((Math.atan2(de, dn) * 180) / Math.PI + 360) % 360;
+  const dir = COMPASS_DIRECTIONS[Math.round(bearing / 45) % 8]!;
+  return `about ${rounded} m ${dir} of you`;
 }
 
 /** Pre-read file size guard so oversized or empty files are rejected before allocating memory. */

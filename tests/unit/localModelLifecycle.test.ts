@@ -47,6 +47,7 @@ function makeFakeView() {
       return was;
     }),
     hasLocalModel: vi.fn(() => active),
+    localModelLocation: vi.fn(() => (active ? 'about 120 m north-east of you' : null)),
     dispose: vi.fn(() => {
       active = false;
     }),
@@ -218,6 +219,65 @@ describe('Local exterior model UI visibility and race lifecycle', () => {
     await flushMicrotasks();
     expect(fake.handle.applyLocalModel).toHaveBeenCalledTimes(2);
     expect(fake.handle.hasLocalModel()).toBe(false);
+
+    unmount();
+  });
+
+  it('states that the previous model is still shown when a replacement file is rejected', async () => {
+    const shell = document.createElement('div');
+    shell.innerHTML = renderSourcesModalMarkup();
+    document.body.appendChild(shell);
+
+    const controller = makeController();
+    await controller.initialize();
+    const fake = makeFakeView();
+
+    const unmount = mountStreetViewHost(shell, controller, {
+      loadDetail: async () => shipped,
+      importView: async () => fake.mod,
+    });
+
+    controller.selectTarget('barrigada-heights');
+    controller.enterStreetView('walk');
+    await flushMicrotasks();
+    controller.openSources();
+
+    const input = shell.querySelector<HTMLInputElement>('[data-testid="local-model-input"]')!;
+    const statusEl = shell.querySelector<HTMLElement>('[data-testid="local-model-status"]')!;
+
+    // Apply initial valid model
+    const first = createDeferredFile('first.json');
+    dispatchFileSelection(input, first.file);
+    first.resolve(new ArrayBuffer(16));
+    await flushMicrotasks();
+    expect(fake.handle.hasLocalModel()).toBe(true);
+
+    // 1. Oversized replacement rejected before reading
+    const huge = createDeferredFile('huge.json', 300 * 1024);
+    dispatchFileSelection(input, huge.file);
+    expect(statusEl.dataset.status).toBe('error');
+    expect(statusEl.textContent).toMatch(/previous model is still shown/i);
+
+    // 2. Invalid replacement rejected after reading
+    vi.mocked(fake.handle.applyLocalModel).mockReturnValueOnce({
+      ok: false,
+      code: 'invalid-format',
+      message: 'Bad format.',
+    });
+    const invalid = createDeferredFile('invalid.json');
+    dispatchFileSelection(input, invalid.file);
+    invalid.resolve(new ArrayBuffer(16));
+    await flushMicrotasks();
+    expect(statusEl.dataset.status).toBe('error');
+    expect(statusEl.textContent).toMatch(/previous model is still shown/i);
+
+    // 3. Unreadable replacement rejected
+    const unreadable = createDeferredFile('unreadable.json');
+    dispatchFileSelection(input, unreadable.file);
+    unreadable.reject(new Error('disk error'));
+    await flushMicrotasks();
+    expect(statusEl.dataset.status).toBe('error');
+    expect(statusEl.textContent).toMatch(/previous model is still shown/i);
 
     unmount();
   });
