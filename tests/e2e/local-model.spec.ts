@@ -296,6 +296,8 @@ test.describe('p1.13 local exterior model comparison', () => {
   });
 
   test('clears on Back/Forward, reload, graphics loss/retry, and isolates across two tabs', async ({ browser }, testInfo) => {
+    // Two tabs each enter the street several times; software rendering on CI can take over 30 s.
+    test.setTimeout(120_000);
     const context = await browser.newContext(
       isTouch(testInfo)
         ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
