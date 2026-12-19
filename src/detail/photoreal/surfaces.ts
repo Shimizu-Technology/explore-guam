@@ -9,7 +9,14 @@ const WORLD_VARYING_VS = /* glsl */ `
 `;
 
 export const NOISE_GLSL = /* glsl */ `
-  float prHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  // Sine-free hash (Hoskins): fract(sin(large)) bands badly at kilometre-scale world coordinates.
+  float prHash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+  // 1 where a feature of the given world period is resolved on screen, fading to 0 as it aliases.
+  float prResolve(vec2 wuv, float period) { return clamp(1.5 - 1.5 * length(fwidth(wuv)) / period, 0.0, 1.0); }
   float prNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     vec2 u = f * f * (3.0 - 2.0 * f);
@@ -41,8 +48,8 @@ export const LAWN_GLSL = /* glsl */ `
     float macro2 = prFbm(wuv * 0.21 + 17.0);
     vec3 grass = mix(prTex(tGrass, wuv / 2.6).rgb, prTex(tGrass2, wuv / 3.1).rgb, smoothstep(0.35, 0.75, macro));
     grass = mix(grass, grass * vec3(1.22, 1.06, 0.66), smoothstep(0.5, 0.82, macro2) * 0.75);
-    grass = mix(grass, grass * vec3(0.72, 0.86, 0.66), smoothstep(0.58, 0.8, prFbm(wuv * 0.13 + 5.0)) * 0.8);
-    grass *= mix(0.84, 1.1, prNoise(wuv * 0.8 + 2.0));
+    grass = mix(grass, grass * vec3(0.72, 0.86, 0.66), smoothstep(0.58, 0.8, prFbm(wuv * 0.13 + 5.0)) * 0.8 * prResolve(wuv, 3.0));
+    grass *= mix(1.0, mix(0.84, 1.1, prNoise(wuv * 0.8 + 2.0)), prResolve(wuv, 1.2));
     // Wet-season greens: the scans read olive next to Guam's lawns.
     float gl = dot(grass, vec3(0.3, 0.59, 0.11));
     return mix(vec3(gl), grass, 1.18) * vec3(0.93, 1.02, 0.86);
@@ -110,7 +117,7 @@ export function groundMaterial(frame: Frame, cover: Texture, bounds: CoverBounds
           vec3 nC = prNormal(prTex(nConc, wuv / 3.5).xyz);
           vec3 tn = mix(mix(nG, nL, prWCanopy), nC, prWPave);
           vec3 wn = inverseTransformDirection(normal, viewMatrix);
-          wn = normalize(wn + vec3(tn.x, 0.0, -tn.y) * 0.9);
+          wn = normalize(wn + vec3(tn.x, 0.0, -tn.y) * 0.9 * prResolve(wuv, 0.6));
           normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
         }
       `);
@@ -175,7 +182,7 @@ export function worldMaterial(set: PbrSet, opts: { scale: number; tint?: string;
         {
           vec3 tn = prNormal(prTex(tNrm, wuv).xyz);
           vec3 wn = inverseTransformDirection(normal, viewMatrix);
-          wn = normalize(wn + vec3(tn.x, 0.0, -tn.y) * ${(opts.normalStrength ?? 1).toFixed(2)});
+          wn = normalize(wn + vec3(tn.x, 0.0, -tn.y) * ${(opts.normalStrength ?? 1).toFixed(2)} * prResolve(wuv * ${opts.scale.toFixed(2)}, 0.6));
           normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
         }
       `);

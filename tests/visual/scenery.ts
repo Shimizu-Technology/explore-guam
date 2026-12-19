@@ -55,6 +55,13 @@ async function main(): Promise<void> {
     await photoreal.ready;
     photoreal.resize(innerWidth, innerHeight, 1);
   }
+  // Debug: hide named objects (comma list) to isolate artefacts.
+  for (const name of (q.get('hide') ?? '').split(',').filter(Boolean)) street.scene.traverse((o) => { if (o.name === name) o.visible = false; });
+  if (q.get('names') === '1') {
+    const names: string[] = [];
+    street.scene.traverse((o) => { if (o.name && o.visible) names.push(`${o.name}:${o.type}`); });
+    console.warn('scene objects', names.join(' '));
+  }
   const draw = () => (photoreal ? photoreal.render(camera) : renderer.render(street.scene, camera));
   camera.updateMatrixWorld();
   const t1 = performance.now();

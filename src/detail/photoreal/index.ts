@@ -52,6 +52,7 @@ import { buildingMaterial, groundMaterial, worldMaterial } from './surfaces';
 import { buildHouses, type RoofFit } from './houses';
 import { buildUtility, type WireData } from './utility';
 import { buildGrass, type GrassLayer } from './grass';
+import { buildCars } from './cars';
 import { MeshStandardMaterial } from 'three';
 import { BACKDROP_SINK_M, drawnHeight, GROUND_STRIDE } from '../scenery/landscape';
 import type { DetailDataset } from '../types';
@@ -118,7 +119,10 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   scene.add(sky);
   scene.background = null;
   const haze = new Color('#b9c9d6');
+  // Aerial perspective: the haze carries the horizon sky's radiance (above 1 in the HDR target),
+  // so distant terrain melts into the sky instead of greying out under it.
   scene.fog = new FogExp2(haze.getHex(), tune('fog', 0.00125));
+  scene.fog.color.multiplyScalar(tune('fogBright', 2.2));
 
   const pmrem = new PMREMGenerator(renderer);
   const envScene = new Scene();
@@ -164,6 +168,12 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   gtao.blendIntensity = tune('ao', 0.9);
   gtao.updateGtaoMaterial({ radius: 1.4, distanceExponent: 1.5, thickness: 2.0, scale: 1.0, samples: 16, distanceFallOff: 1.0 });
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  // Fade AO out with distance: normals rebuilt from far-field depth band into moiré rings.
+  gtao.gtaoMaterial.fragmentShader = gtao.gtaoMaterial.fragmentShader.replace(
+    'ao = pow(ao, scale);',
+    'ao = pow(ao, scale);\n      ao = mix(ao, 1.0, smoothstep(90.0, 220.0, -viewPos.z));',
+  );
+  gtao.gtaoMaterial.needsUpdate = true;
   const output = new OutputPass();
   const ldrRt = new WebGLRenderTarget(size.x, size.y);
   const grade = new ShaderPass(GradeShader);
@@ -222,6 +232,9 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     const houses = buildHouses(frame, dataset.manifest.buildings, roofs, buildings, { groundAt, roads: dataset.manifest.roads });
     for (const m of houses.meshes) scene.add(m);
     disposables.push(houses);
+    const cars = buildCars(frame, houses.parking);
+    scene.add(cars.group);
+    disposables.push(cars);
     // Lidar building blocks around the sample, on the drawn backdrop.
     const blockBuildings = data.areaBlocks.map((bk, i) => {
       const ca = Math.cos(bk.a), sa = Math.sin(bk.a);
@@ -279,6 +292,21 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     renderer.shadowMap.needsUpdate = true;
   };
 
+  const renderFrame = (camera: PerspectiveCamera) => {
+    if (opts.direct) {
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+      return;
+    }
+    renderer.setRenderTarget(sceneRt);
+    renderer.render(scene, camera);
+    gtao.render(renderer, postRt, sceneRt, 0, false);
+    output.renderToScreen = false;
+    output.render(renderer, ldrRt, postRt, 0, false);
+    grade.render(renderer, null as unknown as WebGLRenderTarget, ldrRt, 0, false);
+    renderer.setRenderTarget(null);
+  };
+
   return {
     ready,
     render(camera) {
@@ -288,18 +316,22 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
       sky.position.copy(camera.position);
       FOLIAGE_UNIFORMS.prSunView.value.copy(PR_SUN_DIR).transformDirection(camera.matrixWorldInverse);
       gtao.camera = camera;
-      if (opts.direct) {
-        renderer.setRenderTarget(null);
-        renderer.render(scene, camera);
-        return;
+      // Depth precision: pull the near plane out with height above the ground (aerial views).
+      const near0 = camera.near;
+      const agl = camera.position.y - groundAt(camera.position.x + frame.originE, frame.originN - camera.position.z);
+      const near = Math.min(4, Math.max(near0, agl * 0.015));
+      if (near !== near0) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
       }
-      renderer.setRenderTarget(sceneRt);
-      renderer.render(scene, camera);
-      gtao.render(renderer, postRt, sceneRt, 0, false);
-      output.renderToScreen = false;
-      output.render(renderer, ldrRt, postRt, 0, false);
-      grade.render(renderer, null as unknown as WebGLRenderTarget, ldrRt, 0, false);
-      renderer.setRenderTarget(null);
+      try {
+        renderFrame(camera);
+      } finally {
+        if (near !== near0) {
+          camera.near = near0;
+          camera.updateProjectionMatrix();
+        }
+      }
     },
     resize(width, height, pixelRatio) {
       const w = Math.max(1, Math.floor(width * pixelRatio));

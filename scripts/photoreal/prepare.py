@@ -4,7 +4,7 @@ Inputs: the two pinned COPC tiles (see docs/SURVEY_CHECK.md), rasters.npz from r
 and public/data/barrigada-detail.json (building outlines, roads).
 Outputs in --out:
   foliage.bin   Float32 records [e-E0, n-N0, z, size, shade, kind] per foliage voxel
-  trunks.bin    Float32 records [e-E0, n-N0, groundZ, height, radius] per detected tree
+  wood.bin      Float32 segments [e0-E0, n0-N0, z0, e1-E0, n1-N0, z1, r0]: trunks and limbs
   cover.png     RGBA 0.5 m ground map: R forest floor, G smooth paving, B tone (128 neutral), A shrub
   meta.json     bounds, counts, input digests
 """
@@ -228,21 +228,43 @@ keep0 = ~interior
 # Shade: brighter leaves where intensity is high (sunlit, healthy) relative to height band.
 ish = np.clip((im - np.percentile(im, 5)) / (np.percentile(im, 95) - np.percentile(im, 5)), 0, 1)
 
-def lod(sel, cell):
-    e, n, z = ve[sel], vn[sel], vz[sel]
+# Shrub skirts: low foliage whose underside the lidar missed (or the solid-low filter took)
+# is filled down toward the ground, off roads and buildings, so shrubs and hedges don't hover.
+rimg = Image.new('L', (W, H), 0)
+dri = ImageDraw.Draw(rimg)
+for rd in man['roads']:
+    dri.line([((e - E0) / RES, (n - N0) / RES) for e, n in rd['path']], fill=255, width=int(round((rd['width'] + 1.2) / RES)))
+nofill = bgrow | (np.asarray(rimg) > 0)
+low = keep0 & (vh > 1.0) & (vh < 3.2)
+under = present(key - 1)
+_, rr_, cc_ = gz(ve, vn)
+src = np.nonzero(low & ~under & ~nofill[rr_, cc_])[0]
+steps = np.floor((vh[src] - 0.45) / VOX).astype(int)
+rep = np.repeat(src, steps)
+k_ = np.concatenate([np.arange(1, s_ + 1) for s_ in steps]) if len(steps) else np.zeros(0, int)
+fill = dict(e=ve[rep], n=vn[rep], z=vz[rep] - k_ * VOX, h=vh[rep] - k_ * VOX,
+            shade=ish[rep] * np.clip(1 - 0.12 * k_, 0.5, 1), nrm=nrm[rep] * np.array([1, 1, 0.4]))
+fill['nrm'] /= np.maximum(np.linalg.norm(fill['nrm'], axis=1, keepdims=True), 1e-6)
+print('shrub skirt voxels', len(rep))
+F = dict(e=np.concatenate([ve[keep0], fill['e']]), n=np.concatenate([vn[keep0], fill['n']]),
+         z=np.concatenate([vz[keep0], fill['z']]), h=np.concatenate([vh[keep0], fill['h']]),
+         shade=np.concatenate([ish[keep0], fill['shade']]), nrm=np.concatenate([nrm[keep0], fill['nrm']]))
+
+def lod(F, cell):
+    e, n, z = F['e'], F['n'], F['z']
     k = (np.floor((e - E0) / cell).astype(np.int64) * 2000 + np.floor((n - N0) / cell).astype(np.int64)) * 1000 + np.floor(z / cell).astype(np.int64)
     uk, inv, cnt = np.unique(k, return_inverse=True, return_counts=True)
     def mean(x):
         return np.bincount(inv, weights=x) / cnt
-    nn = np.stack([mean(nrm[sel, 0]), mean(nrm[sel, 1]), mean(nrm[sel, 2])], 1)
+    nn = np.stack([mean(F['nrm'][:, 0]), mean(F['nrm'][:, 1]), mean(F['nrm'][:, 2])], 1)
     nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-6)
-    return dict(e=mean(e), n=mean(n), z=mean(z), h=mean(vh[sel]), shade=mean(ish[sel]), nrm=nn, cnt=cnt)
+    return dict(e=mean(e), n=mean(n), z=mean(z), h=mean(F['h']), shade=mean(F['shade']), nrm=nn, cnt=cnt)
 
 levels = [
-    dict(ve=ve[keep0], vn=vn[keep0], vz=vz[keep0], h=vh[keep0], shade=ish[keep0], nrm=nrm[keep0], cnt=np.ones(keep0.sum()), size=1.35),
+    dict(ve=F['e'], vn=F['n'], vz=F['z'], h=F['h'], shade=F['shade'], nrm=F['nrm'], cnt=np.ones(len(F['e'])), size=1.35),
 ]
-l1 = lod(keep0, 1.4); l1['size'] = 2.5
-l2 = lod(keep0, 2.8); l2['size'] = 4.6
+l1 = lod(F, 1.4); l1['size'] = 2.5
+l2 = lod(F, 2.8); l2['size'] = 4.6
 for L in (l1, l2):
     L['ve'], L['vn'], L['vz'] = L.pop('e'), L.pop('n'), L.pop('z')
 levels += [l1, l2]
@@ -312,10 +334,95 @@ crown_ok = np.array([np.sum((avh[idx] > 0.45 * h_) & (avh[idx] < h_ + 1.0)) >= 3
                      for idx, h_ in zip(kd.query_ball_point(np.stack([te, tn], 1), 2.6), th)], bool)
 print('trunks without crown dropped', int((~crown_ok).sum()))
 te, tn, th, tg = te[crown_ok], tn[crown_ok], th[crown_ok], tg[crown_ok]
-tr = np.zeros(len(te), dtype=[('e', '<f4'), ('n', '<f4'), ('g', '<f4'), ('h', '<f4'), ('r', '<f4')])
-tr['e'] = te - E0; tr['n'] = tn - N0; tr['g'] = tg; tr['h'] = th * rng.uniform(0.55, 0.75, len(te)); tr['r'] = 0.05 + th * rng.uniform(0.009, 0.016, len(te))
-tr.tofile(os.path.join(a.out, 'trunks.bin'))
-print('trunks', len(te))
+# Where a trunk may stand: not in a building, not on a road or its kerb (1 m grid).
+tk = Image.new('L', (W // 2, H // 2), 255)
+dk = ImageDraw.Draw(tk)
+for b in man['buildings']:
+    dk.polygon([((e - E0), (n - N0)) for e, n in b['ring']], fill=0)
+for rd in man['roads']:
+    pts = [((e - E0), (n - N0)) for e, n in rd['path']]
+    dk.line(pts, fill=0, width=int(round(rd['width'] + 1.6)))
+    for x_, y_ in pts:
+        rr = (rd['width'] + 1.6) / 2
+        dk.ellipse([x_ - rr, y_ - rr, x_ + rr, y_ + rr], fill=0)
+trunkable = np.asarray(tk) > 0
+ok_t = trunkable[np.clip((tn - N0).astype(int), 0, H // 2 - 1), np.clip((te - E0).astype(int), 0, W // 2 - 1)]
+te, tn, th, tg = te[ok_t], tn[ok_t], th[ok_t], tg[ok_t]
+# Every crown cluster gets at least one trunk: label the 1 m canopy and add one under each
+# unsupported cluster, at the trunkable cell nearest its foliage centre of mass.
+canopy1 = (chm > 2.5) & (occ2 > 0)
+lab, nlab = ndimage.label(canopy1, structure=np.ones((3, 3)))
+has = np.zeros(nlab + 1, bool)
+has[lab[np.clip((tn - N0).astype(int), 0, H // 2 - 1), np.clip((te - E0).astype(int), 0, W // 2 - 1)]] = True
+areas = np.bincount(lab.ravel(), minlength=nlab + 1)
+slices = ndimage.find_objects(lab)
+add_e, add_n, add_h = [], [], []
+for ci in range(1, nlab + 1):
+    if has[ci] or areas[ci] < 5 or slices[ci - 1] is None:
+        continue
+    sl = slices[ci - 1]
+    sub = (lab[sl] == ci)
+    w8 = occ2[sl] * sub
+    yy, xx = np.nonzero(sub & trunkable[sl])
+    if len(yy) == 0:
+        continue
+    cy0, cx0 = ndimage.center_of_mass(w8)
+    k_ = np.argmin((yy - cy0) ** 2 + (xx - cx0) ** 2)
+    if (yy[k_] - cy0) ** 2 + (xx[k_] - cx0) ** 2 > 9:
+        continue  # crown hangs over a road or roof from a tree we cannot place
+    add_e.append(E0 + sl[1].start + xx[k_] + 0.5); add_n.append(N0 + sl[0].start + yy[k_] + 0.5)
+    add_h.append(float(chm[sl][sub].max()))
+if add_e:
+    ae, an_, ah = np.array(add_e), np.array(add_n), np.array(add_h)
+    ag, _, _ = gz(ae, an_)
+    te = np.concatenate([te, ae]); tn = np.concatenate([tn, an_]); th = np.concatenate([th, ah]); tg = np.concatenate([tg, ag])
+print('trunks added under unsupported crowns', len(add_e))
+# Wood segments [e0, n0, z0, e1, n1, z1, r0] (e, n relative to E0, N0): a slightly leaning trunk
+# into the crown and 3–6 limbs reaching out toward crown voxels.
+segs = []
+for e_, n_, h_, g_ in zip(te, tn, th, tg):
+    r0 = 0.05 + h_ * rng.uniform(0.009, 0.016)
+    top = g_ + h_ * rng.uniform(0.5, 0.68)
+    lean = rng.normal(0, 0.03, 2) * h_
+    te1, tn1 = e_ + lean[0], n_ + lean[1]
+    segs.append([e_ - E0, n_ - N0, g_ - 0.4, te1 - E0, tn1 - N0, top, r0])
+    idx = kd.query_ball_point([te1, tn1], min(5.0, 1.5 + h_ * 0.35))
+    if not idx:
+        continue
+    idx = np.array(idx)
+    hz = avh[idx]
+    cand = idx[(hz > (top - g_) * 0.9) & (hz < h_ * 0.9)]
+    if len(cand) == 0:
+        continue
+    pts = np.stack([kd.data[cand, 0], kd.data[cand, 1], g_ + avh[cand]], 1)
+    az = np.arctan2(pts[:, 1] - tn1, pts[:, 0] - te1)
+    nb = int(rng.integers(3, 7))
+    for bi_ in range(nb):
+        lo_, hi_ = -np.pi + bi_ * 2 * np.pi / nb, -np.pi + (bi_ + 1) * 2 * np.pi / nb
+        sel = np.nonzero((az >= lo_) & (az < hi_))[0]
+        if len(sel) == 0:
+            continue
+        # Farthest of a few random picks: limbs reach toward the crown edge.
+        pick = rng.choice(sel, min(4, len(sel)), replace=False)
+        d2 = (pts[pick, 0] - te1) ** 2 + (pts[pick, 1] - tn1) ** 2
+        q = pts[pick[np.argmax(d2)]]
+        zs = top - rng.uniform(0.2, 1.2)
+        st = np.array([te1, tn1, zs])
+        end = st + (q - st) * 0.8
+        L_ = float(np.linalg.norm(end - st))
+        # Two bent pieces (rising elbow, slight sideways kink), thinning outward, plus a fork.
+        side = np.array([-(end - st)[1], (end - st)[0], 0.0])
+        side /= max(np.linalg.norm(side), 1e-6)
+        mid = st + (end - st) * rng.uniform(0.4, 0.55) + np.array([0, 0, L_ * rng.uniform(0.08, 0.2)]) + side * L_ * rng.normal(0, 0.08)
+        rb = r0 * rng.uniform(0.4, 0.6)
+        segs.append([st[0] - E0, st[1] - N0, st[2], mid[0] - E0, mid[1] - N0, mid[2], rb])
+        segs.append([mid[0] - E0, mid[1] - N0, mid[2], end[0] - E0, end[1] - N0, end[2], rb * 0.62])
+        if L_ > 1.5:
+            fk = mid + (end - st) * 0.35 + side * L_ * rng.choice([-1, 1]) * rng.uniform(0.2, 0.35) + np.array([0, 0, L_ * 0.15])
+            segs.append([mid[0] - E0, mid[1] - N0, mid[2], fk[0] - E0, fk[1] - N0, fk[2], rb * 0.45])
+segs = np.array(segs, np.float32)
+segs.tofile(os.path.join(a.out, 'wood.bin'))
+print('trunks', len(te), 'wood segments', len(segs))
 
 # ---------------------------------------------------------------- ground cover map
 ndsm = R['dsm'] - ground
@@ -336,7 +443,7 @@ img = np.stack([np.clip(canopy * 255, 0, 255), smooth * 255, tone8, np.clip(shru
 Image.fromarray(np.flipud(img), 'RGBA').save(os.path.join(a.out, 'cover.png'), optimize=True)
 
 meta = dict(version=1, bounds=dict(minE=E0, maxE=E1, minN=N0, maxN=N1), res=RES, tile=TILE, tilesE=TX, tilesN=TY,
-            foliageRecordBytes=12, foliage=fol_meta, trunks=int(len(te)),
+            foliageRecordBytes=12, foliage=fol_meta, trunks=int(len(te)), wood=int(len(segs)),
             source='NOAA 2020 Guam topobathy lidar (InPort 64811), tiles 20200123_264000e_1492000n / 1492500n; offsets 0.44 E 0.18 N 0.43 Z')
 json.dump(meta, open(os.path.join(a.out, 'meta.json'), 'w'), indent=1)
 

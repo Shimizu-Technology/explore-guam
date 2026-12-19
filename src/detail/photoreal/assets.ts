@@ -11,6 +11,7 @@ export interface PhotorealMeta {
   readonly foliageRecordBytes: number;
   readonly foliage: readonly { count: number; tileCounts: number[]; size: number; byteOffset: number }[];
   readonly trunks: number;
+  readonly wood: number;
 }
 
 export interface AreaBlock { e: number; n: number; a: number; hu: number; hv: number; top: number; g: number }
@@ -21,7 +22,8 @@ export interface PhotorealData {
   readonly areaBlocks: readonly AreaBlock[];
   readonly meta: PhotorealMeta;
   readonly foliage: ArrayBuffer;
-  readonly trunks: Float32Array;
+  /** Trunk and limb segments [e0-E0, n0-N0, z0, e1-E0, n1-N0, z1, r0]. */
+  readonly wood: Float32Array;
   readonly cover: Texture;
 }
 
@@ -46,10 +48,10 @@ function load(url: string, srgb: boolean, repeat = true): Promise<Texture> {
 }
 
 export async function loadPhotorealData(signal?: AbortSignal): Promise<PhotorealData> {
-  const [meta, foliage, trunks, cover, areaFoliage, areaCover, areaBlocks] = await Promise.all([
+  const [meta, foliage, wood, cover, areaFoliage, areaCover, areaBlocks] = await Promise.all([
     fetch(`${BASE}data/meta.json`, { signal }).then((r) => r.json() as Promise<PhotorealMeta>),
     fetch(`${BASE}data/foliage.bin`, { signal }).then((r) => r.arrayBuffer()),
-    fetch(`${BASE}data/trunks.bin`, { signal }).then((r) => r.arrayBuffer()),
+    fetch(`${BASE}data/wood.bin`, { signal }).then((r) => r.arrayBuffer()),
     load(`${BASE}data/cover.png`, false, false),
     fetch(`${BASE}data/area_foliage.bin`, { signal }).then((r) => r.arrayBuffer()),
     load(`${BASE}data/area_cover.png`, false, false),
@@ -57,7 +59,7 @@ export async function loadPhotorealData(signal?: AbortSignal): Promise<Photoreal
   ]);
   cover.anisotropy = 4;
   cover.flipY = true;
-  return { meta, foliage, trunks: new Float32Array(trunks), cover, areaFoliage, areaCover, areaBlocks };
+  return { meta, foliage, wood: new Float32Array(wood), cover, areaFoliage, areaCover, areaBlocks };
 }
 
 const pbrCache = new Map<TextureName, Promise<PbrSet>>();

@@ -139,8 +139,12 @@ export interface HouseOptions {
   readonly roads: readonly DetailRoad[];
 }
 
+/** A place a car can stand: centre (EPSG:8693), ground height, unit vector the nose points along. */
+export interface ParkingSpot { e: number; n: number; g: number; dirE: number; dirN: number }
+
 export interface HouseMeshes {
   readonly meshes: Mesh[];
+  readonly parking: ParkingSpot[];
   dispose(): void;
 }
 
@@ -157,6 +161,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
   const R = new Builder(); // metal roofs
   const L = (e: number, n: number, h: number): V3 => [e - frame.originE, h, frame.originN - n];
   const roadPts: EN[] = [];
+  const parking: ParkingSpot[] = [];
   const roadSegs: [EN, EN, number][] = [];
   for (const r of opts.roads) {
     for (let i = 0; i + 1 < r.path.length; i += 1) {
@@ -450,6 +455,12 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           }
           // Driveway apron slab in front.
           const gs = Math.min(g0, g1);
+          const sm = (op.s0 + op.s1) / 2;
+          const pe = ed.a[0] + al.x * sm + ed.out.x * 3.1;
+          const pn = ed.a[1] + al.y * sm + ed.out.y * 3.1;
+          if (hash(bi, 41) < 0.6 && roadClearance(pe + ed.out.x * 2.6, pn + ed.out.y * 2.6) > 0.4) {
+            parking.push({ e: pe, n: pn, g: opts.groundAt(pe, pn), dirE: -ed.out.x, dirN: -ed.out.y });
+          }
           S.poly([at(op.s0 - 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 5.5, gs + 0.06), at(op.s0 - 0.3, 5.5, gs + 0.06)], [0, 1, 0], new Color('#c9c5bb').convertSRGBToLinear(), [0, 0, 0, 0]);
         }
       }
@@ -474,6 +485,13 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           // Columns at the outer corners.
           for (const [sc, gc] of [[s0 + 0.2, gA], [s0 + w - 0.2, gB]] as const) {
             S.box(at(sc, depth, 0), [al.x, 0, -al.y], o, 0.16, 0.16, Math.min(gc, floor) - 0.3, slabTop - 0.25, wall);
+          }
+          // One or two cars under it, nose in.
+          for (const [f, k] of (w > 5 ? [[0.28, 42], [0.72, 43]] : [[0.5, 42]]) as [number, number][]) {
+            if (hash(bi, k) > 0.75) continue;
+            const ce = ed.a[0] + al.x * (s0 + w * f) + ed.out.x * (depth * 0.5);
+            const cn = ed.a[1] + al.y * (s0 + w * f) + ed.out.y * (depth * 0.5);
+            parking.push({ e: ce, n: cn, g: opts.groundAt(ce, cn), dirE: -ed.out.x, dirN: -ed.out.y });
           }
           // Concrete pad under it and out toward the street.
           const pad = new Color('#bdb8ae').convertSRGBToLinear();
@@ -510,6 +528,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
   add(R, roofMat, 'pr-house-roofs');
   return {
     meshes,
+    parking,
     dispose() {
       for (const m of meshes) m.geometry.dispose();
       glassMat.dispose();

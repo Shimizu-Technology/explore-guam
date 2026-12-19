@@ -11,6 +11,7 @@ import {
   Matrix4,
   Mesh,
   MeshDepthMaterial,
+  Quaternion,
   MeshStandardMaterial,
   RGBADepthPacking,
   Sphere,
@@ -123,7 +124,7 @@ export function foliageMaterial(atlas: Texture): MeshStandardMaterial {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // Light through the leaves when looking toward the sun.
         float prBack = pow(max(dot(normalize(vViewPosition), -prSunView), 0.0), 3.0);
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(0.8, 1.0, 0.45) * (0.06 + 0.45 * prBack);`);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(0.8, 1.0, 0.45) * (0.05 + 0.22 * prBack);`);
   };
   mat.customProgramCacheKey = () => 'pr-foliage';
   return mat;
@@ -248,22 +249,29 @@ export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture):
   };
 }
 
-/** Bark-textured trunks under each detected crown peak. */
+/** Bark-textured trunks and limbs: tapered cylinders along each lidar wood segment. */
 export function buildTrunks(data: PhotorealData, frame: Frame, bark: PbrSet): { mesh: InstancedMesh; dispose(): void } {
-  const geom = new CylinderGeometry(0.62, 1, 1, 9, 1, true);
+  const geom = new CylinderGeometry(0.62, 1, 1, 8, 1, true);
   geom.translate(0, 0.5, 0);
   const mat = new MeshStandardMaterial({ map: bark.color, normalMap: bark.normal, roughnessMap: bark.rough, color: new Color('#b9ab98') });
-  const count = data.trunks.length / 5;
+  const count = data.wood.length / 7;
   const mesh = new InstancedMesh(geom, mat, count);
   const m = new Matrix4();
+  const a = new Vector3();
+  const b = new Vector3();
+  const dir = new Vector3();
+  const up = new Vector3(0, 1, 0);
+  const q = new Quaternion();
+  const scale = new Vector3();
   for (let i = 0; i < count; i += 1) {
-    const e = E0 + data.trunks[i * 5]!;
-    const n = N0 + data.trunks[i * 5 + 1]!;
-    const g = data.trunks[i * 5 + 2]!;
-    const h = data.trunks[i * 5 + 3]!;
-    const r = data.trunks[i * 5 + 4]!;
-    m.makeScale(r, h + 0.4, r);
-    m.setPosition(e - frame.originE, g - 0.4, frame.originN - n);
+    const w = data.wood.subarray(i * 7, i * 7 + 7);
+    a.set(E0 + w[0]! - frame.originE, w[2]!, frame.originN - (N0 + w[1]!));
+    b.set(E0 + w[3]! - frame.originE, w[5]!, frame.originN - (N0 + w[4]!));
+    dir.subVectors(b, a);
+    const len = dir.length();
+    q.setFromUnitVectors(up, dir.normalize());
+    scale.set(w[6]!, len, w[6]!);
+    m.compose(a, q, scale);
     mesh.setMatrixAt(i, m);
   }
   mesh.castShadow = true;
