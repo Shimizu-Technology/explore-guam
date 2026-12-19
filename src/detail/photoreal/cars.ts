@@ -78,6 +78,7 @@ function loftBody(t: CarType): { paint: BufferGeometry; glass: BufferGeometry } 
   if (xs[xs.length - 1]! < t.length) xs.push(t.length);
   const K = 17;
   const pos: number[] = [];
+  const col: number[] = [];
   for (const x of xs) {
     const hw = (t.width / 2) * (0.8 + 0.2 * smooth(0, 0.5, Math.min(x, t.length - x)));
     let sill = t.sill;
@@ -99,6 +100,13 @@ function loftBody(t: CarType): { paint: BufferGeometry; glass: BufferGeometry } 
     ];
     const ring = [...half, ...half.slice(0, 8).reverse().map(([y, z]) => [y, -z] as [number, number])];
     for (const [y, z] of ring) pos.push(x, y, z);
+    // Unpainted black plastic along the sills and at the bumper ends; paint above.
+    const endTrim = Math.min(x, t.length - x) < 0.1;
+    ring.forEach((_, k) => {
+      const low = k <= 1 || k >= K - 2;
+      const c = low || (endTrim && (k <= 2 || k >= K - 3)) ? 0.06 : 1;
+      col.push(c, c, c);
+    });
   }
   const paintIdx: number[] = [];
   const glassIdx: number[] = [];
@@ -120,6 +128,7 @@ function loftBody(t: CarType): { paint: BufferGeometry; glass: BufferGeometry } 
     let cy = 0;
     for (let k = 0; k < K; k += 1) cy += pos[(s * K + k) * 3 + 1]!;
     pos.push(xs[s]!, cy / K, 0);
+    col.push(0.06, 0.06, 0.06);
     for (let k = 0; k < K - 1; k += 1) {
       const a = s * K + k, b = s * K + k + 1;
       if (flip) paintIdx.push(ci, a, b);
@@ -131,6 +140,7 @@ function loftBody(t: CarType): { paint: BufferGeometry; glass: BufferGeometry } 
   }
   const all = new BufferGeometry();
   const posAttr = new Float32BufferAttribute(pos, 3);
+  const colAttr = new Float32BufferAttribute(col, 3);
   all.setAttribute('position', posAttr);
   all.setIndex([...paintIdx, ...glassIdx]);
   all.computeVertexNormals();
@@ -138,6 +148,7 @@ function loftBody(t: CarType): { paint: BufferGeometry; glass: BufferGeometry } 
   const paint = new BufferGeometry();
   paint.setAttribute('position', posAttr);
   paint.setAttribute('normal', normal);
+  paint.setAttribute('color', colAttr);
   paint.setIndex(paintIdx);
   const glass = new BufferGeometry();
   glass.setAttribute('position', posAttr);
@@ -167,6 +178,20 @@ function lamps(t: CarType): BufferGeometry {
     add(0.04, ty, side * (t.width / 2 - 0.22), 0.3, 0.14, tail);
   }
   add(t.length - 0.03, hy - 0.08, 0, t.width * 0.36, 0.1, new Color('#1a1c1d'));
+  // Number plates, front and rear.
+  const plate = new Color('#e8e6df');
+  add(t.length + 0.005, t.sill + 0.16, 0, 0.5, 0.12, plate);
+  add(-0.005, ty - 0.2, 0, 0.5, 0.12, plate);
+  // Door mirrors at the base of the A-pillars.
+  const mx = (() => {
+    let best = t.length * 0.6;
+    for (let x = t.length * 0.4; x < t.length; x += 0.02) {
+      if (lerpLine(t.roof, x) - lerpLine(t.belt, x) > 0.12) best = x;
+    }
+    return best - 0.1;
+  })();
+  const my = lerpLine(t.belt, mx) + 0.1;
+  for (const side of [-1, 1]) add(mx, my, side * (t.width / 2 + 0.06), 0.16, 0.12, new Color('#141516'));
   const g = mergeGeometries(parts)!;
   for (const b of parts) b.dispose();
   return g;
@@ -187,7 +212,7 @@ export interface CarLayer {
 export function buildCars(frame: Frame, spots: readonly ParkingSpot[]): CarLayer {
   const group = new Group();
   group.name = 'photoreal-cars';
-  const paint = new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 9, side: DoubleSide });
+  const paint = new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 9, side: DoubleSide });
   const lamp = new MeshStandardMaterial({ vertexColors: true, roughness: 0.15, metalness: 0.1, envMapIntensity: 10 });
   const glass = new MeshStandardMaterial({ color: '#0c1114', roughness: 0.05, metalness: 0.2, envMapIntensity: 13 });
   const tyre = new MeshStandardMaterial({ color: '#151515', roughness: 0.9 });
