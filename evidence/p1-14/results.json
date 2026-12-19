@@ -1,0 +1,1719 @@
+{
+  "issue": "Shimizu-Technology/explore-guam#22",
+  "revision": "7eab6eb41f587b063df6be5c8b28eeeef5d81658",
+  "recordedAt": "2026-12-19T03:50:42.244Z",
+  "environment": {
+    "machine": "leon-mb-mini (Apple M4, arm64)",
+    "os": "macOS 26.7.4 (25G429, Darwin 25.6.0)",
+    "node": "v22.22.0",
+    "playwright": "1.64.1",
+    "browser": "Chromium 156.0.8078.4 (headless)",
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+    "appGraphicsTier": "software (plain colours, no textures)",
+    "touchNote": "390x844 mobile-touch uses simulated touch in headless Chromium, not physical phone hardware"
+  },
+  "baselineChecks": {
+    "npmCi": "passed",
+    "npmRunCheck": {
+      "status": "passed",
+      "unitTestFiles": 16,
+      "unitTestsPassed": 156
+    },
+    "npmRunBuild": "passed",
+    "npmRunDoctor": "passed"
+  },
+  "playwrightE2E": {
+    "batch1": {
+      "specs": [
+        "tests/e2e/visitor.spec.ts",
+        "tests/e2e/island3d.spec.ts",
+        "tests/e2e/integrated.spec.ts",
+        "tests/e2e/walk.spec.ts",
+        "tests/e2e/walk-fallback.spec.ts",
+        "tests/e2e/walk-lirio.spec.ts",
+        "tests/e2e/flight.spec.ts",
+        "tests/e2e/local-model.spec.ts"
+      ],
+      "projects": [
+        "desktop-chrome",
+        "mobile-touch"
+      ],
+      "passed": 92,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "durationSec": 489.4,
+      "perfLogs": [
+        {
+          "kind": "p1.04 performance",
+          "project": "desktop-chrome",
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "throttle": "10 Mbps down/up, 100 ms latency, cache disabled",
+          "enterMsFromWalkTap": 3320,
+          "enterMsInPage": 2188,
+          "detailDataBytes": 898428,
+          "transferredBytes": {
+            "/data/barrigada-detail.json": 93255,
+            "/data/barrigada-ground.bin": 806128,
+            "/assets/streetView.js": 100958
+          },
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "medianFrameMs": 83.3,
+          "p90FrameMs": 133.4,
+          "frames": 42
+        },
+        {
+          "kind": "p1.03 performance",
+          "project": "desktop-chrome",
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "throttle": "10 Mbps down/up, 100 ms latency, cache disabled",
+          "enterMsFromWalkTap": 3342,
+          "enterMsInPage": 2202,
+          "detailDataBytes": 898428,
+          "transferredBytes": {
+            "/data/barrigada-detail.json": 93255,
+            "/data/barrigada-ground.bin": 806128,
+            "/assets/streetView.js": 100958
+          },
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "medianFrameMs": 133.2,
+          "p90FrameMs": 150,
+          "frames": 32
+        },
+        {
+          "kind": "p1.04 performance",
+          "project": "mobile-touch",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "throttle": "10 Mbps down/up, 100 ms latency, cache disabled",
+          "enterMsFromWalkTap": 3510,
+          "enterMsInPage": 1836,
+          "detailDataBytes": 898428,
+          "transferredBytes": {
+            "/data/barrigada-detail.json": 93255,
+            "/data/barrigada-ground.bin": 806128,
+            "/assets/streetView.js": 100958
+          },
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "medianFrameMs": 50,
+          "p90FrameMs": 133.4,
+          "frames": 41
+        },
+        {
+          "kind": "p1.03 performance",
+          "project": "mobile-touch",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "throttle": "10 Mbps down/up, 100 ms latency, cache disabled",
+          "enterMsFromWalkTap": 3605,
+          "enterMsInPage": 1838,
+          "detailDataBytes": 898428,
+          "transferredBytes": {
+            "/data/barrigada-detail.json": 93255,
+            "/data/barrigada-ground.bin": 806128,
+            "/assets/streetView.js": 100958
+          },
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "medianFrameMs": 66.7,
+          "p90FrameMs": 100.1,
+          "frames": 39
+        }
+      ]
+    },
+    "streetscape": {
+      "specs": [
+        "tests/e2e/streetscape.spec.ts"
+      ],
+      "projects": [
+        "desktop-chrome",
+        "mobile-touch"
+      ],
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "durationSec": 684.1,
+      "records": [
+        {
+          "kind": "p1.05 traversal",
+          "project": "desktop-chrome",
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "traversal": "Start → Route 16 → west exit → first carriageway → north exit → second carriageway → N Sabana → Carinoso and back → Lirio and back, running",
+          "traversalMs": 297183,
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "medianFrameMs": 83.4,
+          "p90FrameMs": 133.4,
+          "frames": 3391
+        },
+        {
+          "kind": "p1.05 performance",
+          "project": "desktop-chrome",
+          "viewport": {
+            "width": 1280,
+            "height": 800
+          },
+          "throttle": "10 Mbps down/up, 100 ms latency, cache disabled",
+          "enterMsFromWalkTap": 3386,
+          "enterMsInPage": 2246,
+          "detailDataBytes": 898428,
+          "transferredBytes": {
+            "/data/barrigada-detail.json": 93255,
+            "/data/barrigada-ground.bin": 806128,
+            "/assets/streetView.js": 100958
+          },
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "turningMedianFrameMs": 83.3,
+          "turningP90FrameMs": 116.8,
+          "frames": 63
+        },
+        {
+          "kind": "p1.05 traversal",
+          "project": "mobile-touch",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "traversal": "Start → Route 16 → west exit → first carriageway → north exit → second carriageway → N Sabana → Carinoso and back → Lirio and back, running",
+          "traversalMs": 325121,
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "medianFrameMs": 83.2,
+          "p90FrameMs": 133.3,
+          "frames": 4073
+        },
+        {
+          "kind": "p1.05 performance",
+          "project": "mobile-touch",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "throttle": "10 Mbps down/up, 100 ms latency, cache disabled",
+          "enterMsFromWalkTap": 3506,
+          "enterMsInPage": 1834,
+          "detailDataBytes": 898428,
+          "transferredBytes": {
+            "/data/barrigada-detail.json": 93255,
+            "/data/barrigada-ground.bin": 806128,
+            "/assets/streetView.js": 100958
+          },
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "turningMedianFrameMs": 66.6,
+          "turningP90FrameMs": 133.4,
+          "frames": 68
+        }
+      ]
+    },
+    "totalPassed": 96,
+    "totalFailed": 0
+  },
+  "verifyP106": {
+    "commit": "7eab6eb41f587b063df6be5c8b28eeeef5d81658",
+    "recordedAt": "2026-12-19T03:25:20.534Z",
+    "machine": "leon-mb-mini (darwin arm64, Apple M4)",
+    "node": "v22.22.0",
+    "browser": "Chromium 156.0.8078.4 (headless)",
+    "requestedGraphicsMode": "SwiftShader (--enable-unsafe-swiftshader)",
+    "blankPageRafBaseline": {
+      "medianFrameMs": 33.4,
+      "p90FrameMs": 66.7,
+      "samples": 39
+    },
+    "throttling": "10 Mbps down/up, 100 ms RTT, cold start, cache disabled",
+    "results": {
+      "desktop": {
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "inputLabel": "1280x800 desktop keyboard/pointer (headless Chromium)",
+        "overview": {
+          "coldOverviewMs": 2767,
+          "targetMs": 5000,
+          "withinTarget": true,
+          "totalBytes": 877344,
+          "totalKB": 856.8,
+          "gpu": {
+            "vendor": "Google Inc. (Google)",
+            "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)"
+          },
+          "accelerated": false,
+          "blockedOutbound": [],
+          "consoleErrors": []
+        },
+        "coldDetailWalk": {
+          "entryMode": "walk",
+          "entryPath": "target-barrigada-heights -> walk-btn (2 taps)",
+          "enterMsFromInput": 3180,
+          "fromSelectionMs": 3477,
+          "inPageEnterMs": 1884,
+          "targetMs": 8000,
+          "withinTarget": true,
+          "detailDataBytes": 898428,
+          "transferredBytes": 1000341,
+          "transferredKB": 976.9,
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "accelerated": false,
+          "blockedOutbound": [],
+          "consoleErrors": []
+        },
+        "coldDetailFly": {
+          "entryMode": "fly",
+          "entryPath": "select-barrigada-btn -> fly-btn (2 taps)",
+          "enterMsFromInput": 3610,
+          "fromSelectionMs": 3743,
+          "inPageEnterMs": 2006,
+          "targetMs": 8000,
+          "withinTarget": true,
+          "detailDataBytes": 898428,
+          "transferredBytes": 1000341,
+          "transferredKB": 976.9,
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "accelerated": false,
+          "blockedOutbound": [],
+          "consoleErrors": []
+        },
+        "ux": {
+          "walk": {
+            "overflow": 0,
+            "visibleNavToggles": 0,
+            "islandTop": 16,
+            "viewportHeight": 800,
+            "headerToCompassGap": 16,
+            "forwardBounds": {
+              "left": 1154,
+              "top": 674,
+              "width": 52,
+              "height": 52
+            },
+            "padBounds": {
+              "left": 1096,
+              "top": 674,
+              "width": 168,
+              "height": 110
+            }
+          },
+          "fly": {
+            "forwardBounds": {
+              "left": 1154,
+              "top": 674,
+              "width": 52,
+              "height": 52
+            },
+            "padBounds": {
+              "left": 1096,
+              "top": 674,
+              "width": 168,
+              "height": 110
+            }
+          },
+          "padShiftedOnModeSwitch": false
+        },
+        "traversal30s": {
+          "durationMs": 39737,
+          "movingMs": 37598,
+          "frames": 406,
+          "horizontalMeters": 394.2,
+          "verticalMeters": 36.6,
+          "medianFrameMs": 99.9,
+          "p90FrameMs": 133.4,
+          "p95FrameMs": 149.9,
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "accelerated": false,
+          "targetMedianMsWhenAccelerated": 33,
+          "withinTarget": null
+        },
+        "captures": null,
+        "blockedOutbound": [],
+        "consoleErrors": []
+      },
+      "mobile": {
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "inputLabel": "390x844 simulated touch (headless Chromium, not physical phone hardware)",
+        "overview": {
+          "coldOverviewMs": 2748,
+          "targetMs": 5000,
+          "withinTarget": true,
+          "totalBytes": 877344,
+          "totalKB": 856.8,
+          "gpu": {
+            "vendor": "Google Inc. (Google)",
+            "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)"
+          },
+          "accelerated": false,
+          "blockedOutbound": [],
+          "consoleErrors": []
+        },
+        "coldDetailWalk": {
+          "entryMode": "walk",
+          "entryPath": "target-barrigada-heights -> walk-btn (2 taps)",
+          "enterMsFromInput": 3360,
+          "fromSelectionMs": 3615,
+          "inPageEnterMs": 1890,
+          "targetMs": 8000,
+          "withinTarget": true,
+          "detailDataBytes": 898428,
+          "transferredBytes": 1000341,
+          "transferredKB": 976.9,
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "accelerated": false,
+          "blockedOutbound": [],
+          "consoleErrors": []
+        },
+        "coldDetailFly": {
+          "entryMode": "fly",
+          "entryPath": "select-barrigada-btn -> fly-btn (2 taps)",
+          "enterMsFromInput": 3513,
+          "fromSelectionMs": 3688,
+          "inPageEnterMs": 1881,
+          "targetMs": 8000,
+          "withinTarget": true,
+          "detailDataBytes": 898428,
+          "transferredBytes": 1000341,
+          "transferredKB": 976.9,
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "accelerated": false,
+          "blockedOutbound": [],
+          "consoleErrors": []
+        },
+        "ux": {
+          "walk": {
+            "overflow": 0,
+            "visibleNavToggles": 0,
+            "islandTop": 58,
+            "viewportHeight": 844,
+            "headerToCompassGap": 12,
+            "forwardBounds": {
+              "left": 201,
+              "top": 718,
+              "width": 52,
+              "height": 52
+            },
+            "padBounds": {
+              "left": 143,
+              "top": 718,
+              "width": 168,
+              "height": 110
+            }
+          },
+          "fly": {
+            "forwardBounds": {
+              "left": 201,
+              "top": 718,
+              "width": 52,
+              "height": 52
+            },
+            "padBounds": {
+              "left": 143,
+              "top": 718,
+              "width": 168,
+              "height": 110
+            }
+          },
+          "padShiftedOnModeSwitch": false
+        },
+        "traversal30s": {
+          "durationMs": 41587,
+          "movingMs": 38349,
+          "frames": 485,
+          "horizontalMeters": 401.8,
+          "verticalMeters": 39.3,
+          "medianFrameMs": 83.3,
+          "p90FrameMs": 149.9,
+          "p95FrameMs": 150,
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+          "gpuMode": "software",
+          "accelerated": false,
+          "targetMedianMsWhenAccelerated": 33,
+          "withinTarget": null
+        },
+        "captures": null,
+        "blockedOutbound": [],
+        "consoleErrors": []
+      }
+    },
+    "passed": true,
+    "failures": []
+  },
+  "customQa": {
+    "recordedAt": "2026-12-19T03:25:33.343Z",
+    "machine": "leon-mb-mini (darwin arm64, Apple M4)",
+    "node": "v22.22.0",
+    "browser": "Chromium 156.0.8078.4 (headless)",
+    "requestedGraphicsMode": "SwiftShader (--enable-unsafe-swiftshader)",
+    "viewports": {
+      "desktop": {
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        },
+        "inputLabel": "1280x800 desktop keyboard/pointer (headless Chromium)",
+        "coldOverview": {
+          "coldOverviewMs": 2820,
+          "targetMs": 5000,
+          "withinTarget": true,
+          "totalBytes": 877344,
+          "totalKB": 856.8,
+          "gpu": {
+            "vendor": "Google Inc. (Google)",
+            "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)"
+          },
+          "blockedOutbound": [],
+          "consoleErrors": []
+        },
+        "coldEntries": [
+          {
+            "path": "target-barrigada-heights -> walk-btn",
+            "expectedEntry": "walk",
+            "actualEntry": "walk",
+            "expectedMode": "walk",
+            "actualMode": "walk",
+            "fromSelectionMs": 3576,
+            "enterMsFromInput": 3353,
+            "inPageEnterMs": 1872,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          },
+          {
+            "path": "select-barrigada-btn -> walk-btn",
+            "expectedEntry": "walk",
+            "actualEntry": "walk",
+            "expectedMode": "walk",
+            "actualMode": "walk",
+            "fromSelectionMs": 3371,
+            "enterMsFromInput": 3210,
+            "inPageEnterMs": 1875,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          },
+          {
+            "path": "target-barrigada-heights -> fly-btn",
+            "expectedEntry": "fly",
+            "actualEntry": "fly",
+            "expectedMode": "fly",
+            "actualMode": "fly",
+            "fromSelectionMs": 3696,
+            "enterMsFromInput": 3546,
+            "inPageEnterMs": 1876,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          },
+          {
+            "path": "select-barrigada-btn -> fly-btn",
+            "expectedEntry": "fly",
+            "actualEntry": "fly",
+            "expectedMode": "fly",
+            "actualMode": "fly",
+            "fromSelectionMs": 3463,
+            "enterMsFromInput": 3296,
+            "inPageEnterMs": 1955,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          },
+          {
+            "path": "target-barrigada-heights -> walk-lirio-btn",
+            "expectedEntry": "walk-lirio",
+            "actualEntry": "walk-lirio",
+            "expectedMode": "walk",
+            "actualMode": "walk",
+            "fromSelectionMs": 3269,
+            "enterMsFromInput": 3112,
+            "inPageEnterMs": 1866,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          },
+          {
+            "path": "select-barrigada-btn -> walk-lirio-btn",
+            "expectedEntry": "walk-lirio",
+            "actualEntry": "walk-lirio",
+            "expectedMode": "walk",
+            "actualMode": "walk",
+            "fromSelectionMs": 3261,
+            "enterMsFromInput": 3133,
+            "inPageEnterMs": 1864,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          }
+        ],
+        "uiSourcesLocal": {
+          "layoutStates": [
+            {
+              "state": "island-overview",
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "scrollWidth": 1280,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 10,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "island-sources-overlay",
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "scrollWidth": 1280,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 11,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "island-area-card",
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "scrollWidth": 1280,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 14,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-walk-lirio",
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "scrollWidth": 1280,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 11,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-fly",
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "scrollWidth": 1280,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 13,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-sources-overlay",
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "scrollWidth": 1280,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 3,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-sources-local-active",
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "scrollWidth": 1280,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 3,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-sources-local-error",
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "scrollWidth": 1280,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 3,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-landscape-844x390",
+              "viewport": {
+                "width": 844,
+                "height": 390
+              },
+              "scrollWidth": 844,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 11,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-context-lost-overlay",
+              "viewport": {
+                "width": 1280,
+                "height": 800
+              },
+              "scrollWidth": 1280,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 4,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            }
+          ],
+          "visibleFocusChecks": [
+            {
+              "context": "island-tab-1",
+              "testId": "reset-view-btn",
+              "outlineStyle": "solid",
+              "outlineWidth": "3px",
+              "boxShadow": "rgba(5, 22, 33, 0.24) 0px 4px 14px 0px",
+              "hasVisibleIndicator": true
+            },
+            {
+              "context": "street-tab-1",
+              "testId": "street-walk-btn",
+              "outlineStyle": "solid",
+              "outlineWidth": "3px",
+              "boxShadow": "rgba(5, 22, 33, 0.24) 0px 4px 14px 0px",
+              "hasVisibleIndicator": true
+            }
+          ],
+          "sourcesAudit": {
+            "hasCensusShoreline2023": true,
+            "hasUsgsGnis": true,
+            "hasNoaa2020Dem": true,
+            "hasNoaa2020PointCloud": true,
+            "hasCensusTigerweb": true,
+            "hasUsaStructuresCcBy4": true,
+            "hasP111CanopyOpenings20vs27": true,
+            "hasP111TyphoonMawar": true,
+            "hasP111BoundaryTaper": true,
+            "hasP112TexturesDesktopPhoneSoftware": true,
+            "hasP113LocalSectionVisible": true,
+            "hasP113PrivacyNotes": true
+          },
+          "localModelEdges": {
+            "islandLocalModelHidden": true,
+            "noFileLabel": "Choose local model",
+            "noFileRemoveDisabled": true,
+            "afterALabel": "Replace local model",
+            "afterBLabel": "Replace local model",
+            "afterBStatus": "Local exterior model active in this tab.",
+            "afterBStreetAttr": "active",
+            "chooseBoundsShiftMaxPx": 0,
+            "removeBoxInitial": {
+              "width": 109.6,
+              "height": 44
+            },
+            "wrongBuildingRejected": true,
+            "wrongStatusText": "That model doesn’t match a building outline on this street.",
+            "afterRemoveLabel": "Choose local model",
+            "afterRemoveFocusInSources": {
+              "inDialog": true,
+              "activeTestId": "local-model-choose-btn"
+            },
+            "afterIslandReturnLocalModel": "none"
+          },
+          "blockedOutbound": [],
+          "consoleErrors": []
+        },
+        "lirioRoute": {
+          "startPose": {
+            "mode": "walk",
+            "entry": "walk-lirio",
+            "transition": "",
+            "moving": false,
+            "e": 264442.5,
+            "n": 1492279.6,
+            "heading": 166.7,
+            "pitch": -4,
+            "ground": 154.82,
+            "eye": 156.42,
+            "altitude": 156.42,
+            "agl": 1.6,
+            "limit": "",
+            "road": "road-11",
+            "roadLabel": "N Sabana and Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "localModel": "none"
+          },
+          "junctions": {
+            "flNorth": {
+              "e": 264389.92,
+              "n": 1492084.64,
+              "roadLabel": "Lirio Avenue and Flores Rosa Loop (north)",
+              "loopEntered": true,
+              "loopRoadLabel": "Flores Rosa Loop"
+            },
+            "flSouth": {
+              "e": 264343.53,
+              "n": 1491948.94,
+              "roadLabel": "Lirio Avenue and Flores Rosa Loop (south)",
+              "crossed1492000": true,
+              "loopEntered": true,
+              "loopRoadLabel": "Flores Rosa Loop"
+            },
+            "sSabana": {
+              "e": 264332.07,
+              "n": 1491826.05,
+              "roadLabel": "S Sabana and Lirio Avenue",
+              "distFromMappedM": 2.56
+            },
+            "returnLirioNorth": {
+              "e": 264442.85,
+              "n": 1492277.62,
+              "roadLabel": "N Sabana and Lirio Avenue",
+              "distFromMappedM": 2.01
+            }
+          },
+          "walkedDistanceLirio": {
+            "outboundSouthMeters": 467.2,
+            "floresRosaLoopExcursionsMeters": 115.1,
+            "returnNorthMeters": 469.3,
+            "roundTripLirioOnlyMeters": 936.5,
+            "totalTrackedMovingMeters": 1021.6
+          },
+          "movingLirioCrossing30s": {
+            "wallDurationMs": 159457,
+            "movingMs": 113511,
+            "frames": 1225,
+            "trackedDistanceMeters": 1021.6,
+            "medianFrameMs": 99.9,
+            "p90FrameMs": 150,
+            "p95FrameMs": 166.6,
+            "maxFrameMs": 216.7,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          "canopyHeightLimitCheck": {
+            "targetCell": {
+              "e": 264349.5,
+              "n": 1492042.5,
+              "canopyHeightM": 16
+            },
+            "beforeDescend": {
+              "e": 264350.27,
+              "n": 1492044.23,
+              "agl": 17.74
+            },
+            "atLimit": {
+              "e": 264350.27,
+              "n": 1492044.23,
+              "agl": 17.74,
+              "limit": "canopy",
+              "limitText": "Minimum safe height above tree canopy. Climb or move over a street to descend."
+            },
+            "passed": true
+          },
+          "flightAcrossOldEdgeCheck": {
+            "flightPose": {
+              "e": 264342.31,
+              "n": 1491931.11,
+              "agl": 13
+            },
+            "landedPose": {
+              "e": 264336.82,
+              "n": 1491933.16,
+              "eyeMinusGround": 1.6,
+              "roadLabel": "Lirio Avenue"
+            },
+            "crossedOld500mEdge": true
+          },
+          "blockedOutbound": [],
+          "consoleErrors": []
+        }
+      },
+      "mobile": {
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "inputLabel": "390x844 simulated touch (headless Chromium, not physical phone hardware)",
+        "coldOverview": {
+          "coldOverviewMs": 2660,
+          "targetMs": 5000,
+          "withinTarget": true,
+          "totalBytes": 877344,
+          "totalKB": 856.8,
+          "gpu": {
+            "vendor": "Google Inc. (Google)",
+            "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)"
+          },
+          "blockedOutbound": [],
+          "consoleErrors": []
+        },
+        "coldEntries": [
+          {
+            "path": "target-barrigada-heights -> walk-btn",
+            "expectedEntry": "walk",
+            "actualEntry": "walk",
+            "expectedMode": "walk",
+            "actualMode": "walk",
+            "fromSelectionMs": 3639,
+            "enterMsFromInput": 3394,
+            "inPageEnterMs": 1853,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          },
+          {
+            "path": "select-barrigada-btn -> walk-btn",
+            "expectedEntry": "walk",
+            "actualEntry": "walk",
+            "expectedMode": "walk",
+            "actualMode": "walk",
+            "fromSelectionMs": 3603,
+            "enterMsFromInput": 3374,
+            "inPageEnterMs": 1855,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          },
+          {
+            "path": "target-barrigada-heights -> fly-btn",
+            "expectedEntry": "fly",
+            "actualEntry": "fly",
+            "expectedMode": "fly",
+            "actualMode": "fly",
+            "fromSelectionMs": 3701,
+            "enterMsFromInput": 3539,
+            "inPageEnterMs": 1852,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          },
+          {
+            "path": "select-barrigada-btn -> fly-btn",
+            "expectedEntry": "fly",
+            "actualEntry": "fly",
+            "expectedMode": "fly",
+            "actualMode": "fly",
+            "fromSelectionMs": 4220,
+            "enterMsFromInput": 3831,
+            "inPageEnterMs": 1853,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          },
+          {
+            "path": "target-barrigada-heights -> walk-lirio-btn",
+            "expectedEntry": "walk-lirio",
+            "actualEntry": "walk-lirio",
+            "expectedMode": "walk",
+            "actualMode": "walk",
+            "fromSelectionMs": 3639,
+            "enterMsFromInput": 3348,
+            "inPageEnterMs": 1851,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          },
+          {
+            "path": "select-barrigada-btn -> walk-lirio-btn",
+            "expectedEntry": "walk-lirio",
+            "actualEntry": "walk-lirio",
+            "expectedMode": "walk",
+            "actualMode": "walk",
+            "fromSelectionMs": 3635,
+            "enterMsFromInput": 3401,
+            "inPageEnterMs": 1848,
+            "targetMs": 8000,
+            "withinTarget": true,
+            "detailDataBytes": 898428,
+            "transferredBytes": 1000341,
+            "transferredKB": 976.9,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "blockedOutbound": [],
+            "consoleErrors": []
+          }
+        ],
+        "uiSourcesLocal": {
+          "layoutStates": [
+            {
+              "state": "island-overview",
+              "viewport": {
+                "width": 390,
+                "height": 844
+              },
+              "scrollWidth": 390,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 10,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "island-sources-overlay",
+              "viewport": {
+                "width": 390,
+                "height": 844
+              },
+              "scrollWidth": 390,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 11,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "island-area-card",
+              "viewport": {
+                "width": 390,
+                "height": 844
+              },
+              "scrollWidth": 390,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 14,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-walk-lirio",
+              "viewport": {
+                "width": 390,
+                "height": 844
+              },
+              "scrollWidth": 390,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 11,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-fly",
+              "viewport": {
+                "width": 390,
+                "height": 844
+              },
+              "scrollWidth": 390,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 13,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-sources-overlay",
+              "viewport": {
+                "width": 390,
+                "height": 844
+              },
+              "scrollWidth": 390,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 3,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-sources-local-active",
+              "viewport": {
+                "width": 390,
+                "height": 844
+              },
+              "scrollWidth": 390,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 3,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-sources-local-error",
+              "viewport": {
+                "width": 390,
+                "height": 844
+              },
+              "scrollWidth": 390,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 3,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-landscape-844x390",
+              "viewport": {
+                "width": 844,
+                "height": 390
+              },
+              "scrollWidth": 844,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 11,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            },
+            {
+              "state": "street-context-lost-overlay",
+              "viewport": {
+                "width": 390,
+                "height": 844
+              },
+              "scrollWidth": 390,
+              "noHorizontalOverflow": true,
+              "singleRowScrollRows": true,
+              "svgControlsCount": 4,
+              "svgControlsBelow44": [],
+              "unlabeledControls": []
+            }
+          ],
+          "visibleFocusChecks": [],
+          "sourcesAudit": {
+            "hasCensusShoreline2023": true,
+            "hasUsgsGnis": true,
+            "hasNoaa2020Dem": true,
+            "hasNoaa2020PointCloud": true,
+            "hasCensusTigerweb": true,
+            "hasUsaStructuresCcBy4": true,
+            "hasP111CanopyOpenings20vs27": true,
+            "hasP111TyphoonMawar": true,
+            "hasP111BoundaryTaper": true,
+            "hasP112TexturesDesktopPhoneSoftware": true,
+            "hasP113LocalSectionVisible": true,
+            "hasP113PrivacyNotes": true
+          },
+          "localModelEdges": {
+            "islandLocalModelHidden": true,
+            "noFileLabel": "Choose local model",
+            "noFileRemoveDisabled": true,
+            "afterALabel": "Replace local model",
+            "afterBLabel": "Replace local model",
+            "afterBStatus": "Local exterior model active in this tab.",
+            "afterBStreetAttr": "active",
+            "chooseBoundsShiftMaxPx": 0,
+            "removeBoxInitial": {
+              "width": 98.2,
+              "height": 44
+            },
+            "wrongBuildingRejected": true,
+            "wrongStatusText": "That model doesn’t match a building outline on this street.",
+            "afterRemoveLabel": "Choose local model",
+            "afterRemoveFocusInSources": {
+              "inDialog": true,
+              "activeTestId": "local-model-choose-btn"
+            },
+            "afterIslandReturnLocalModel": "none"
+          },
+          "blockedOutbound": [],
+          "consoleErrors": []
+        },
+        "lirioRoute": {
+          "startPose": {
+            "mode": "walk",
+            "entry": "walk-lirio",
+            "transition": "",
+            "moving": false,
+            "e": 264442.5,
+            "n": 1492279.6,
+            "heading": 166.7,
+            "pitch": -4,
+            "ground": 154.82,
+            "eye": 156.42,
+            "altitude": 156.42,
+            "agl": 1.6,
+            "limit": "",
+            "road": "road-11",
+            "roadLabel": "N Sabana and Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software",
+            "localModel": "none"
+          },
+          "junctions": {
+            "flNorth": {
+              "e": 264388.85,
+              "n": 1492082.4,
+              "roadLabel": "Lirio Avenue and Flores Rosa Loop (north)",
+              "loopEntered": true,
+              "loopRoadLabel": "Flores Rosa Loop"
+            },
+            "flSouth": {
+              "e": 264342.71,
+              "n": 1491947.25,
+              "roadLabel": "Lirio Avenue and Flores Rosa Loop (south)",
+              "crossed1492000": true,
+              "loopEntered": true,
+              "loopRoadLabel": "Flores Rosa Loop"
+            },
+            "sSabana": {
+              "e": 264332.18,
+              "n": 1491824.84,
+              "roadLabel": "S Sabana and Lirio Avenue",
+              "distFromMappedM": 1.35
+            },
+            "returnLirioNorth": {
+              "e": 264442.5,
+              "n": 1492279.55,
+              "roadLabel": "N Sabana and Lirio Avenue",
+              "distFromMappedM": 0.05
+            }
+          },
+          "walkedDistanceLirio": {
+            "outboundSouthMeters": 449.8,
+            "floresRosaLoopExcursionsMeters": 116.7,
+            "returnNorthMeters": 450.4,
+            "roundTripLirioOnlyMeters": 900.2,
+            "totalTrackedMovingMeters": 1038.1
+          },
+          "movingLirioCrossing30s": {
+            "wallDurationMs": 168653,
+            "movingMs": 115345,
+            "frames": 1424,
+            "trackedDistanceMeters": 1038.1,
+            "medianFrameMs": 83.3,
+            "p90FrameMs": 133.3,
+            "p95FrameMs": 133.4,
+            "maxFrameMs": 183.3,
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          "canopyHeightLimitCheck": {
+            "targetCell": {
+              "e": 264349.5,
+              "n": 1492042.5,
+              "canopyHeightM": 16
+            },
+            "beforeDescend": {
+              "e": 264350.06,
+              "n": 1492043.7,
+              "agl": 17.61
+            },
+            "atLimit": {
+              "e": 264350.06,
+              "n": 1492043.7,
+              "agl": 17.61,
+              "limit": "canopy",
+              "limitText": "Minimum safe height above tree canopy. Climb or move over a street to descend."
+            },
+            "passed": true
+          },
+          "flightAcrossOldEdgeCheck": {
+            "flightPose": {
+              "e": 264341.9,
+              "n": 1491927.73,
+              "agl": 13
+            },
+            "landedPose": {
+              "e": 264335.66,
+              "n": 1491930.05,
+              "eyeMinusGround": 1.6,
+              "roadLabel": "Lirio Avenue"
+            },
+            "crossedOld500mEdge": true
+          },
+          "blockedOutbound": [],
+          "consoleErrors": []
+        }
+      }
+    }
+  },
+  "stationCaptures": {
+    "recordedAt": "2026-12-19T03:44:49.005Z",
+    "viewports": {
+      "desktop": {
+        "records": [
+          {
+            "name": "lirio-north-ground",
+            "viewport": "desktop-1280",
+            "file": "evidence/p1-14/lirio-north-ground-desktop-1280.png",
+            "mode": "walk",
+            "targetE": 264430,
+            "targetN": 1492215,
+            "e": 264430.36,
+            "n": 1492216.71,
+            "offsetFromTargetM": 1.75,
+            "ground": 157.94,
+            "eye": 159.54,
+            "agl": 1.6,
+            "heading": 198,
+            "pitch": -2.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-middle-ground",
+            "viewport": "desktop-1280",
+            "file": "evidence/p1-14/lirio-middle-ground-desktop-1280.png",
+            "mode": "walk",
+            "targetE": 264394,
+            "targetN": 1492102,
+            "e": 264394.41,
+            "n": 1492103.51,
+            "offsetFromTargetM": 1.56,
+            "ground": 159.94,
+            "eye": 161.54,
+            "agl": 1.6,
+            "heading": 194.7,
+            "pitch": -2.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-south-ground",
+            "viewport": "desktop-1280",
+            "file": "evidence/p1-14/lirio-south-ground-desktop-1280.png",
+            "mode": "walk",
+            "targetE": 264348,
+            "targetN": 1491965,
+            "e": 264348.53,
+            "n": 1491966.58,
+            "offsetFromTargetM": 1.67,
+            "ground": 163.53,
+            "eye": 165.13,
+            "agl": 1.6,
+            "heading": 192,
+            "pitch": -2.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-edge-west-ground",
+            "viewport": "desktop-1280",
+            "file": "evidence/p1-14/lirio-edge-west-ground-desktop-1280.png",
+            "mode": "walk",
+            "targetE": 264364,
+            "targetN": 1492100,
+            "e": 264365.5,
+            "n": 1492099.19,
+            "offsetFromTargetM": 1.7,
+            "ground": 157.87,
+            "eye": 159.47,
+            "agl": 1.6,
+            "heading": 199.1,
+            "pitch": -2.9,
+            "roadLabel": "Between streets",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-edge-west-aerial",
+            "viewport": "desktop-1280",
+            "file": "evidence/p1-14/lirio-edge-west-aerial-desktop-1280.png",
+            "mode": "fly",
+            "targetE": 264364,
+            "targetN": 1492100,
+            "e": 264365.5,
+            "n": 1492099.19,
+            "offsetFromTargetM": 1.7,
+            "ground": 157.87,
+            "eye": 179.87,
+            "agl": 22,
+            "heading": 199.1,
+            "pitch": -38.9,
+            "roadLabel": "Flores Rosa Loop",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-south-aerial",
+            "viewport": "desktop-1280",
+            "file": "evidence/p1-14/lirio-south-aerial-desktop-1280.png",
+            "mode": "fly",
+            "targetE": 264345,
+            "targetN": 1491985,
+            "e": 264345.51,
+            "n": 1491987.27,
+            "offsetFromTargetM": 2.33,
+            "ground": 163.38,
+            "eye": 204.77,
+            "agl": 41.39,
+            "heading": 192,
+            "pitch": -34.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-edge-east-aerial",
+            "viewport": "desktop-1280",
+            "file": "evidence/p1-14/lirio-edge-east-aerial-desktop-1280.png",
+            "mode": "fly",
+            "targetE": 264438,
+            "targetN": 1492132,
+            "e": 264437.41,
+            "n": 1492130.4,
+            "offsetFromTargetM": 1.71,
+            "ground": 163.86,
+            "eye": 185.27,
+            "agl": 21.42,
+            "heading": 199.1,
+            "pitch": -39.1,
+            "roadLabel": "Between streets",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-north-aerial",
+            "viewport": "desktop-1280",
+            "file": "evidence/p1-14/lirio-north-aerial-desktop-1280.png",
+            "mode": "fly",
+            "targetE": 264435,
+            "targetN": 1492240,
+            "e": 264434.76,
+            "n": 1492239.26,
+            "offsetFromTargetM": 0.78,
+            "ground": 156.91,
+            "eye": 199.67,
+            "agl": 42.76,
+            "heading": 198,
+            "pitch": -34.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-middle-aerial",
+            "viewport": "desktop-1280",
+            "file": "evidence/p1-14/lirio-middle-aerial-desktop-1280.png",
+            "mode": "fly",
+            "targetE": 264400,
+            "targetN": 1492120,
+            "e": 264400.52,
+            "n": 1492121.44,
+            "offsetFromTargetM": 1.53,
+            "ground": 159.75,
+            "eye": 199.67,
+            "agl": 39.92,
+            "heading": 196.2,
+            "pitch": -34.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-edge-east-ground",
+            "viewport": "desktop-1280",
+            "file": "evidence/p1-14/lirio-edge-east-ground-desktop-1280.png",
+            "mode": "walk",
+            "targetE": 264438,
+            "targetN": 1492132,
+            "e": 264438.37,
+            "n": 1492132.46,
+            "offsetFromTargetM": 0.59,
+            "ground": 163.89,
+            "eye": 165.49,
+            "agl": 1.6,
+            "heading": 199,
+            "pitch": -2.9,
+            "roadLabel": "Between streets",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          }
+        ],
+        "blockedOutbound": [],
+        "consoleErrors": []
+      },
+      "mobile": {
+        "records": [
+          {
+            "name": "lirio-north-ground",
+            "viewport": "mobile-390",
+            "file": "evidence/p1-14/lirio-north-ground-mobile-390.png",
+            "mode": "walk",
+            "targetE": 264430,
+            "targetN": 1492215,
+            "e": 264429.99,
+            "n": 1492214.8,
+            "offsetFromTargetM": 0.2,
+            "ground": 158.02,
+            "eye": 159.62,
+            "agl": 1.6,
+            "heading": 198,
+            "pitch": -2.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-middle-ground",
+            "viewport": "mobile-390",
+            "file": "evidence/p1-14/lirio-middle-ground-mobile-390.png",
+            "mode": "walk",
+            "targetE": 264394,
+            "targetN": 1492102,
+            "e": 264393.94,
+            "n": 1492101.65,
+            "offsetFromTargetM": 0.36,
+            "ground": 159.96,
+            "eye": 161.56,
+            "agl": 1.6,
+            "heading": 195.1,
+            "pitch": -2.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-south-ground",
+            "viewport": "mobile-390",
+            "file": "evidence/p1-14/lirio-south-ground-mobile-390.png",
+            "mode": "walk",
+            "targetE": 264348,
+            "targetN": 1491965,
+            "e": 264347.68,
+            "n": 1491964.22,
+            "offsetFromTargetM": 0.84,
+            "ground": 163.59,
+            "eye": 165.19,
+            "agl": 1.6,
+            "heading": 192,
+            "pitch": -2.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-edge-west-ground",
+            "viewport": "mobile-390",
+            "file": "evidence/p1-14/lirio-edge-west-ground-mobile-390.png",
+            "mode": "walk",
+            "targetE": 264364,
+            "targetN": 1492100,
+            "e": 264363.9,
+            "n": 1492100.08,
+            "offsetFromTargetM": 0.13,
+            "ground": 157.74,
+            "eye": 159.34,
+            "agl": 1.6,
+            "heading": 199.1,
+            "pitch": -2.9,
+            "roadLabel": "Between streets",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-edge-west-aerial",
+            "viewport": "mobile-390",
+            "file": "evidence/p1-14/lirio-edge-west-aerial-mobile-390.png",
+            "mode": "fly",
+            "targetE": 264364,
+            "targetN": 1492100,
+            "e": 264363.9,
+            "n": 1492100.08,
+            "offsetFromTargetM": 0.13,
+            "ground": 157.74,
+            "eye": 179.74,
+            "agl": 22,
+            "heading": 199.1,
+            "pitch": -38.9,
+            "roadLabel": "Flores Rosa Loop",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-south-aerial",
+            "viewport": "mobile-390",
+            "file": "evidence/p1-14/lirio-south-aerial-mobile-390.png",
+            "mode": "fly",
+            "targetE": 264345,
+            "targetN": 1491985,
+            "e": 264345.02,
+            "n": 1491985.84,
+            "offsetFromTargetM": 0.84,
+            "ground": 163.32,
+            "eye": 204.84,
+            "agl": 41.52,
+            "heading": 192,
+            "pitch": -34.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-edge-east-aerial",
+            "viewport": "mobile-390",
+            "file": "evidence/p1-14/lirio-edge-east-aerial-mobile-390.png",
+            "mode": "fly",
+            "targetE": 264438,
+            "targetN": 1492132,
+            "e": 264437.82,
+            "n": 1492131.6,
+            "offsetFromTargetM": 0.44,
+            "ground": 163.81,
+            "eye": 183.24,
+            "agl": 19.43,
+            "heading": 199.1,
+            "pitch": -39.1,
+            "roadLabel": "Between streets",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-north-aerial",
+            "viewport": "mobile-390",
+            "file": "evidence/p1-14/lirio-north-aerial-mobile-390.png",
+            "mode": "fly",
+            "targetE": 264435,
+            "targetN": 1492240,
+            "e": 264434.75,
+            "n": 1492240.45,
+            "offsetFromTargetM": 0.51,
+            "ground": 156.89,
+            "eye": 197.24,
+            "agl": 40.35,
+            "heading": 198,
+            "pitch": -34.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-middle-aerial",
+            "viewport": "mobile-390",
+            "file": "evidence/p1-14/lirio-middle-aerial-mobile-390.png",
+            "mode": "fly",
+            "targetE": 264400,
+            "targetN": 1492120,
+            "e": 264399.31,
+            "n": 1492116.73,
+            "offsetFromTargetM": 3.34,
+            "ground": 159.79,
+            "eye": 201.24,
+            "agl": 41.45,
+            "heading": 196,
+            "pitch": -34.9,
+            "roadLabel": "Lirio Avenue",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          },
+          {
+            "name": "lirio-edge-east-ground",
+            "viewport": "mobile-390",
+            "file": "evidence/p1-14/lirio-edge-east-ground-mobile-390.png",
+            "mode": "walk",
+            "targetE": 264438,
+            "targetN": 1492132,
+            "e": 264438.66,
+            "n": 1492131.36,
+            "offsetFromTargetM": 0.92,
+            "ground": 164.24,
+            "eye": 165.84,
+            "agl": 1.6,
+            "heading": 199,
+            "pitch": -2.9,
+            "roadLabel": "Between streets",
+            "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+            "gpuMode": "software"
+          }
+        ],
+        "blockedOutbound": [],
+        "consoleErrors": []
+      }
+    }
+  }
+}
