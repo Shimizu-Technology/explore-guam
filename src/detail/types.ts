@@ -147,4 +147,8 @@ export interface DetailDataset {
   readonly ground: HeightGrid;
   readonly backdrop: HeightGrid;
   readonly bytes: number;
+  /** Exact lowercase hex SHA-256 over the original raw manifest response bytes before parsing. */
+  readonly manifestSha256?: string;
+  /** Geometry-keyed opaque references, computed from this exact manifest only. */
+  readonly outlineRefs?: ReadonlyMap<string, string>;
 }

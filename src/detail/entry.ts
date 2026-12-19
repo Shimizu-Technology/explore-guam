@@ -185,22 +185,81 @@ export function mountStreetViewHost(
 
   let view: StreetViewHandle | null = null;
   let viewModule: StreetViewModule | null = null;
+  let hostState: HostState = 'hidden';
   let enterStarted = 0;
   let importGeneration = 0;
   let wasStreetView = false;
   let wasSourcesOpen = false;
+  let localModelReadGen = 0;
+  let localModelStatus: 'inactive' | 'checking' | 'active' | 'error' = 'inactive';
+  let localModelMessage = 'No local model loaded.';
+
+  const localSection = shell.querySelector<HTMLElement>('[data-testid="local-model-section"]');
+  const localInput = shell.querySelector<HTMLInputElement>('[data-testid="local-model-input"]');
+  const localChooseBtn = shell.querySelector<HTMLButtonElement>('[data-testid="local-model-choose-btn"]');
+  const localChooseLabel = shell.querySelector<HTMLElement>('[data-testid="local-model-choose-label"]');
+  const localRemoveBtn = shell.querySelector<HTMLButtonElement>('[data-testid="local-model-remove-btn"]');
+  const localStatusEl = shell.querySelector<HTMLElement>('[data-testid="local-model-status"]');
+
+  const isLocalModelAvailable = () =>
+    controller.getState().streetView && hostState === 'ready' && view !== null;
+
+  const clearLocalInput = () => {
+    if (localInput) localInput.value = '';
+  };
+
+  const invalidateLocalModelReads = () => {
+    localModelReadGen += 1;
+    clearLocalInput();
+  };
+
+  const syncLocalModelUi = () => {
+    if (!localSection || !localInput || !localChooseBtn || !localChooseLabel || !localRemoveBtn || !localStatusEl) {
+      return;
+    }
+    const available = isLocalModelAvailable();
+    localSection.hidden = !available;
+    localInput.disabled = !available;
+    localChooseBtn.disabled = !available;
+    const active = available && (view?.hasLocalModel() ?? false);
+    localRemoveBtn.disabled = !available || (!active && localModelStatus !== 'checking');
+    localChooseLabel.textContent = active ? 'Replace local model' : 'Choose local model';
+    localStatusEl.textContent = available ? localModelMessage : '';
+    localStatusEl.dataset.status = available ? localModelStatus : 'hidden';
+  };
+
+  const resetLocalModelState = (removeFromView: boolean, message = 'No local model loaded.') => {
+    invalidateLocalModelReads();
+    if (removeFromView) {
+      view?.removeLocalModel();
+    }
+    localModelStatus = 'inactive';
+    localModelMessage = message;
+    syncLocalModelUi();
+  };
 
   const setHostState = (next: HostState) => {
+    hostState = next;
     layer.dataset.state = next;
     const hideControls = next !== 'ready';
     walkBtn.hidden = hideControls;
     flyBtn.hidden = hideControls;
     resetBtn.hidden = hideControls;
+    if (next !== 'ready') {
+      invalidateLocalModelReads();
+      localModelStatus = 'inactive';
+      localModelMessage = 'No local model loaded.';
+    }
+    syncLocalModelUi();
   };
 
   const destroyView = () => {
+    invalidateLocalModelReads();
     view?.dispose();
     view = null;
+    localModelStatus = 'inactive';
+    localModelMessage = 'No local model loaded.';
+    syncLocalModelUi();
   };
 
   const showCard = (kind: 'loading' | 'empty' | 'error' | 'unsupported', text = '') => {
@@ -430,10 +489,25 @@ export function mountStreetViewHost(
     if (state.streetView && state.sourcesOpen !== wasSourcesOpen) {
       layer.inert = state.sourcesOpen;
       view?.setPaused(state.sourcesOpen);
-      // Closing Sources returns to the control that opened it, inside street view.
-      if (!state.sourcesOpen) sourcesBtn.focus();
+      if (!state.sourcesOpen) {
+        // Dismissing Sources invalidates any in-flight file read and clears the file input.
+        invalidateLocalModelReads();
+        if (localModelStatus === 'checking' || localModelStatus === 'error') {
+          const active = view?.hasLocalModel() ?? false;
+          localModelStatus = active ? 'active' : 'inactive';
+          localModelMessage = active ? 'Local exterior model active in this tab.' : 'No local model loaded.';
+        }
+        syncLocalModelUi();
+        // Closing Sources returns to the control that opened it, inside street view.
+        sourcesBtn.focus();
+      } else {
+        syncLocalModelUi();
+      }
     }
-    if (!state.streetView) layer.inert = false;
+    if (!state.streetView) {
+      layer.inert = false;
+      syncLocalModelUi();
+    }
     wasSourcesOpen = state.sourcesOpen;
   };
 
@@ -459,10 +533,94 @@ export function mountStreetViewHost(
   sourcesBtn.addEventListener('click', () => controller.openSources());
   islandBtn.addEventListener('click', goIsland);
 
+  const onLocalChooseClick = () => {
+    if (!isLocalModelAvailable() || !localInput) return;
+    invalidateLocalModelReads();
+    if (localModelStatus === 'checking') {
+      const active = view?.hasLocalModel();
+      localModelStatus = active ? 'active' : 'inactive';
+      localModelMessage = active ? 'Local exterior model active in this tab.' : 'No local model loaded.';
+      syncLocalModelUi();
+    }
+    localInput.click();
+  };
+
+  const onLocalFileChange = () => {
+    if (!localInput) return;
+    const file = localInput.files?.[0] ?? null;
+    clearLocalInput();
+    if (!file) return;
+    if (!isLocalModelAvailable() || !controller.getState().sourcesOpen || !view) return;
+
+    const targetView = view;
+    const targetImportGen = importGeneration;
+    const sizeError = targetView.checkLocalModelFileSize(file.size);
+    if (sizeError) {
+      localModelReadGen += 1;
+      localModelStatus = 'error';
+      localModelMessage = sizeError;
+      syncLocalModelUi();
+      return;
+    }
+
+    const readGen = ++localModelReadGen;
+    localModelStatus = 'checking';
+    localModelMessage = 'Checking local model…';
+    syncLocalModelUi();
+
+    const stillCurrent = () =>
+      readGen === localModelReadGen && targetImportGen === importGeneration &&
+      view === targetView && isLocalModelAvailable() && controller.getState().sourcesOpen;
+
+    void file.arrayBuffer().then((rawBytes) => {
+      if (!stillCurrent()) return;
+      const result = targetView.applyLocalModel(rawBytes);
+      localModelStatus = result.ok ? 'active' : 'error';
+      localModelMessage = result.ok ? 'Local exterior model active in this tab.' : result.message;
+      syncLocalModelUi();
+    }).catch(() => {
+      if (!stillCurrent()) return;
+      localModelStatus = 'error';
+      localModelMessage = 'We couldn’t read that file. Try choosing it again.';
+      syncLocalModelUi();
+    });
+  };
+
+  const onLocalRemoveClick = () => {
+    if (!isLocalModelAvailable()) return;
+    const hadActive = view?.hasLocalModel() ?? false;
+    // Read focus first: some browsers move it to the page as soon as Remove is disabled.
+    const hadRemoveFocus = document.activeElement === localRemoveBtn;
+    resetLocalModelState(true, hadActive ? 'Local exterior model removed.' : 'No local model loaded.');
+    // Remove is now disabled, so keep keyboard focus in the section instead of losing it to the page.
+    if (localRemoveBtn?.disabled && hadRemoveFocus) localChooseBtn?.focus();
+  };
+
+  const onPageHide = () => {
+    resetLocalModelState(true);
+  };
+
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) {
+      resetLocalModelState(true);
+    }
+  };
+
+  localChooseBtn?.addEventListener('click', onLocalChooseClick);
+  localInput?.addEventListener('change', onLocalFileChange);
+  localRemoveBtn?.addEventListener('click', onLocalRemoveClick);
+  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('pageshow', onPageShow);
+
   const unsubscribe = controller.subscribe(onMapState);
   onMapState(controller.getState());
 
   return () => {
+    localChooseBtn?.removeEventListener('click', onLocalChooseClick);
+    localInput?.removeEventListener('change', onLocalFileChange);
+    localRemoveBtn?.removeEventListener('click', onLocalRemoveClick);
+    window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('pageshow', onPageShow);
     window.removeEventListener('popstate', onHistoryChange);
     unsubscribe();
     close();

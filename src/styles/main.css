@@ -854,6 +854,98 @@ body {
   color: var(--accent-coral);
 }
 
+/* Street-only local exterior model comparison inside Sources */
+.local-model-section {
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: #ffffff;
+  border: 1px solid rgba(20, 38, 48, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.local-model-section[hidden] {
+  display: none;
+}
+
+.local-model-notes {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.local-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Keep Choose/Replace width stable so Remove never shifts horizontally on state change (UI-07).
+   Both labels share one grid cell, so the button is as wide as the longer one in whatever font loads. */
+.local-model-choose-text {
+  display: inline-grid;
+}
+
+.local-model-choose-text > * {
+  grid-area: 1 / 1;
+}
+
+.local-model-choose-sizer {
+  visibility: hidden;
+}
+
+.local-model-actions .control-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.local-model-actions .control-btn:disabled:hover {
+  background: var(--parchment-elevated);
+  border-color: var(--parchment-border);
+}
+
+.local-model-actions .control-btn--primary:disabled:hover {
+  background: var(--accent-coral-hover);
+  border-color: var(--accent-coral);
+}
+
+/* Reserved multi-line status slot so repeat taps never shift the buttons above (UI-07). */
+.local-model-status {
+  margin: 0;
+  /* Three lines of text (line-height 1.4) plus 16px padding and 2px border (border-box). The longest
+     errors wrap to three lines at 390 px in wider fonts, and the box must not grow when they appear. */
+  min-height: calc(4.2em + 18px);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(20, 38, 48, 0.05);
+  border: 1px solid rgba(20, 38, 48, 0.1);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+.local-model-status[data-status='active'] {
+  background: rgba(53, 87, 60, 0.1);
+  border-color: rgba(53, 87, 60, 0.28);
+  color: var(--land-deep);
+  font-weight: 600;
+}
+
+.local-model-status[data-status='error'] {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-ink);
+  font-weight: 600;
+}
+
 /* Mobile 390px adjustments */
 @media (max-width: 640px) {
   .atlas-topbar {
