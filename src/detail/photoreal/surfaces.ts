@@ -115,6 +115,7 @@ export function groundMaterial(frame: Frame, cover: Texture, bounds: CoverBounds
       .replace('#include <roughnessmap_fragment>', `
         float roughnessFactor = mix(0.95, 0.72, prWPave);
       `)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directSpecular *= mix(0.3, 1.0, prWPave);')
       .replace('#include <normal_fragment_maps>', `
         {
           vec3 nG = prNormal(prTex(nGrass, wuv / 2.6).xyz);

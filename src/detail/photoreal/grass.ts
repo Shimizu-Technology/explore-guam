@@ -265,7 +265,9 @@ export function buildGrass(frame: Frame, cover: Texture, lawn: { grass: PbrSet; 
         vec3 bladeC = lawnC * mix(0.55, 1.3, smoothstep(0.0, 0.9, vTip)) * mix(0.8, 1.2, vRand);
         bladeC = mix(bladeC, bladeC * vec3(1.35, 1.15, 0.6), step(0.86, vRand) * vTip);
         diffuseColor.rgb *= bladeC;
-      `);
+      `)
+      // Matte blades: sun specular at grazing angles bleaches a lawn to a pale yellow.
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.directSpecular *= 0.3;');
   };
   mat.customProgramCacheKey = () => 'pr-grass';
   const mesh = new Mesh(geom, mat);
