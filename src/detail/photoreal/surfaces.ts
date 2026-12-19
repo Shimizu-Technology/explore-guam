@@ -201,8 +201,10 @@ export function worldMaterial(set: PbrSet, opts: { scale: number; tint?: string;
  * Buildings: triplanar painted plaster on walls and weathered concrete on roofs, tinted by the
  * existing per-vertex wall and roof colours; streaks of grime below roof edges.
  */
-export function buildingMaterial(plaster: PbrSet, roof: PbrSet): MeshStandardMaterial {
+export function buildingMaterial(plaster: PbrSet, roof: PbrSet, opts: { block?: boolean } = {}): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, metalness: 0, vertexColors: true });
+  // Painted concrete-block (CMU) coursing for yard walls.
+  if (opts.block) mat.defines = { PR_BLOCK: '' };
   const uniforms = {
     tWall: { value: plaster.color }, nWall: { value: plaster.normal },
     tRoof: { value: roof.color }, nRoof: { value: roof.normal },
@@ -235,6 +237,21 @@ export function buildingMaterial(plaster: PbrSet, roof: PbrSet): MeshStandardMat
         float run = exp(-max(vPrBelow, 0.0) / mix(0.4, 2.2, prNoise(vec2(wallUv.x * 3.1, 2.0))));
         wallCol *= 1.0 - 0.42 * smoothstep(0.15, 0.6, cols) * run * (1.0 - prRoofW);
         wallCol *= mix(vec3(0.92, 0.94, 0.9), vec3(1.0), 1.0 - run * 0.5);
+        #ifdef PR_BLOCK
+        {
+          // 16 x 8 inch blocks in running bond: mortar grooves and a slight tone per block.
+          float along = wallUv.x * 2.4;
+          float row = floor(vPrWorld.y / 0.2032);
+          vec2 cell = vec2((along + mod(row, 2.0) * 0.2032) / 0.4064, vPrWorld.y / 0.2032);
+          vec2 f = fract(cell);
+          float d = min(min(f.x, 1.0 - f.x) * 0.4064, min(f.y, 1.0 - f.y) * 0.2032);
+          float bres = prResolve(vec2(along, vPrWorld.y), 0.06);
+          float mortar = 1.0 - smoothstep(0.004, 0.011, d);
+          wallCol *= 1.0 - (0.22 * mortar + 0.06 * (prHash(floor(cell)) - 0.5)) * bres * (1.0 - prRoofW);
+          // Yard walls weather harder than houses: blotchy grime and a dark splash band.
+          wallCol *= mix(0.86, 1.0, smoothstep(0.25, 0.7, prFbm(vec2(along * 0.45, vPrWorld.y * 1.3) + 4.0)));
+        }
+        #endif
         float rl = dot(texture2D(tRoof, roofUv).rgb, vec3(0.333));
         vec3 roofCol = vec3(mix(0.7, 1.08, smoothstep(0.15, 0.6, rl)));
         // Weathered coating: dark mildew patches and ponding stains on flat slabs.
@@ -252,7 +269,7 @@ export function buildingMaterial(plaster: PbrSet, roof: PbrSet): MeshStandardMat
         }
       `);
   };
-  mat.customProgramCacheKey = () => 'pr-buildings';
+  mat.customProgramCacheKey = () => (opts.block ? 'pr-buildings-block' : 'pr-buildings');
   return mat;
 }
 

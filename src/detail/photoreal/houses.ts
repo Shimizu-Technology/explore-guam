@@ -202,6 +202,8 @@ function inset(ring: readonly EN[], d: number): EN[] {
 export interface HouseOptions {
   readonly groundAt: (e: number, n: number) => number;
   readonly roads: readonly DetailRoad[];
+  /** Material for block yard walls; the shell material when absent. */
+  readonly blockMaterial?: Material;
 }
 
 /** A place a car can stand: centre (EPSG:8693), ground height, unit vector the nose points along. */
@@ -226,6 +228,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
   const G = new Builder(); // glass
   const M = new Builder(); // frames, grilles, doors, fittings (painted metal)
   const R = new Builder(); // metal roofs
+  const F = new Builder(); // block yard walls (concrete-block material)
   const L = (e: number, n: number, h: number): V3 => [e - frame.originE, h, frame.originN - n];
   const roadPts: EN[] = [];
   const parking: ParkingSpot[] = [];
@@ -676,7 +679,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
         const gaps = [...drive, ...(drive.length ? [] : [gate])];
         const P = (sv: number): EN => [fe.a[0] + fe.along.x * sv + fe.out.x * off, fe.a[1] + fe.along.y * sv + fe.out.y * off];
         const fo: V3 = [fe.out.x, 0, -fe.out.y];
-        const fcol = block ? (hash(bi, 64) < 0.5 ? wall : new Color('#b8b4aa')) : wall;
+        const fcol = block ? (hash(bi, 64) < 0.5 ? wall.clone().lerp(new Color('#ebe7dd'), 0.45) : new Color('#c9c5bb')) : wall;
         for (let sv = s0; sv < s1 - 0.01; sv += 1) {
           const sb = Math.min(s1, sv + 1);
           const smid = (sv + sb) / 2;
@@ -688,9 +691,10 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           if (block) {
             const tk = 0.1;
             const q = (e: number, n: number, d: number, h: number): V3 => L(e + fe.out.x * d, n + fe.out.y * d, h);
-            S.poly([q(ea, na, tk, ga - 0.2), q(eb, nb, tk, gb - 0.2), q(eb, nb, tk, gb + fh), q(ea, na, tk, ga + fh)], fo, fcol, [0, 0, fh, fh]);
-            S.poly([q(eb, nb, -tk, gb - 0.2), q(ea, na, -tk, ga - 0.2), q(ea, na, -tk, ga + fh), q(eb, nb, -tk, gb + fh)], [-fo[0], 0, -fo[2]], fcol, [0, 0, fh, fh]);
-            S.poly([q(ea, na, -tk - 0.03, ga + fh), q(eb, nb, -tk - 0.03, gb + fh), q(eb, nb, tk + 0.03, gb + fh + 0.08), q(ea, na, tk + 0.03, ga + fh + 0.08)], [0, 1, 0], fcol.clone().multiplyScalar(0.95), [9, 9, 9, 9]);
+            F.topY = Math.max(ga, gb) + fh + 0.08;
+            F.poly([q(ea, na, tk, ga - 0.2), q(eb, nb, tk, gb - 0.2), q(eb, nb, tk, gb + fh), q(ea, na, tk, ga + fh)], fo, fcol, [0, 0, fh, fh]);
+            F.poly([q(eb, nb, -tk, gb - 0.2), q(ea, na, -tk, ga - 0.2), q(ea, na, -tk, ga + fh), q(eb, nb, -tk, gb + fh)], [-fo[0], 0, -fo[2]], fcol, [0, 0, fh, fh]);
+            F.poly([q(ea, na, -tk - 0.03, ga + fh), q(eb, nb, -tk - 0.03, gb + fh), q(eb, nb, tk + 0.03, gb + fh + 0.08), q(ea, na, tk + 0.03, ga + fh + 0.08)], [0, 1, 0], fcol.clone().multiplyScalar(0.95), [9, 9, 9, 9]);
           } else {
             chain.push([ea, na, ga, eb, nb, gb, fh]);
             if (Math.abs(sv - s0) < 1e-6 || Math.round(sv - s0) % 3 === 0) cylinder(M, L(ea, na, ga - 0.1), 0.03, fh + 0.15, POST, 6);
@@ -714,6 +718,8 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
     meshes.push(mesh);
   };
   add(S, shell, 'pr-house-shell');
+  if (opts.blockMaterial) add(F, opts.blockMaterial, 'pr-block-walls');
+  else add(F, shell, 'pr-block-walls');
   add(G, glassMat, 'pr-house-glass');
   add(M, metalMat, 'pr-house-fittings');
   add(R, roofMat, 'pr-house-roofs');

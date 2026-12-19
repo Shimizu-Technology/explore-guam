@@ -157,7 +157,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   disposables.push(groundDome.geometry, groundDome.material);
   const envRt = pmrem.fromScene(envScene, 0.02, 0.1, 1000);
   scene.environment = envRt.texture;
-  scene.environmentIntensity = tune('envI', 0.06);
+  scene.environmentIntensity = tune('envI', 0.08);
   disposables.push(envRt, pmrem, envSky.geometry, envSky.material);
 
   const sun = scene.getObjectByName('sun') as DirectionalLight | undefined;
@@ -243,7 +243,9 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
       const o = scene.getObjectByName(name);
       if (o) o.visible = false;
     }
-    const houses = buildHouses(frame, dataset.manifest.buildings, roofs, buildings, { groundAt, roads: dataset.manifest.roads });
+    const blockWalls = buildingMaterial(t.plaster, t.roof, { block: true });
+    disposables.push(blockWalls);
+    const houses = buildHouses(frame, dataset.manifest.buildings, roofs, buildings, { groundAt, roads: dataset.manifest.roads, blockMaterial: blockWalls });
     for (const m of houses.meshes) scene.add(m);
     disposables.push(houses);
     const cars = buildCars(frame, houses.parking);
