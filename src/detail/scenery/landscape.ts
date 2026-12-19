@@ -54,6 +54,7 @@ export function terrainGeometry(frame: LocalOrigin, grid: HeightGrid, stride: nu
   const rows = Math.floor((grid.rows - 1) / stride) + 1;
   const positions = new Float32Array(cols * rows * 3);
   const colors = new Float32Array(cols * rows * 3);
+  const uvs = new Float32Array(cols * rows * 2);
   const low = new Color(opts.muted ? '#71895d' : '#6f9a58');
   const high = new Color(opts.muted ? '#8c9f78' : '#8db06a');
   const soil = new Color(opts.muted ? '#a59a7f' : '#a8946a');
@@ -67,9 +68,12 @@ export function terrainGeometry(frame: LocalOrigin, grid: HeightGrid, stride: nu
       if (opts.sink) h -= opts.sink(e, n);
       const [x, y, z] = epsg8693ToLocal(e, n, h, frame);
       const k = (r * cols + col) * 3;
+      const uvIdx = (r * cols + col) * 2;
       positions[k] = x;
       positions[k + 1] = y;
       positions[k + 2] = z;
+      uvs[uvIdx] = x / 4.8;
+      uvs[uvIdx + 1] = z / 4.8;
       // Slope from neighbours: steeper ground shows more soil.
       // At the edge take the inward difference on that axis, never a different row.
       const adjacentCol = col + 1 < cols ? col + 1 : Math.max(0, col - 1);
@@ -99,6 +103,7 @@ export function terrainGeometry(frame: LocalOrigin, grid: HeightGrid, stride: nu
   const geom = new BufferGeometry();
   geom.setAttribute('position', new BufferAttribute(positions, 3));
   geom.setAttribute('color', new BufferAttribute(colors, 3));
+  geom.setAttribute('uv', new BufferAttribute(uvs, 2));
   geom.setIndex(index);
   geom.computeVertexNormals();
   return geom;
