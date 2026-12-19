@@ -446,14 +446,29 @@ export function mountStreetViewHost(
   };
 
   // Same-document history entries for Street view and Sources. Never put coordinates or a pose in history.
+  // Entries carry a random token for this page load. After a reload, entries the
+  // previous load pushed (a Street entry under a Sources entry, for example) read
+  // as island entries, so Back never resumes a street the reload left.
+  const loadToken = Math.random().toString(36).slice(2);
+  const currentState = (): Record<string, unknown> | null => {
+    const state: unknown = window.history.state;
+    if (!state || typeof state !== 'object') return null;
+    return (state as Record<string, unknown>).exploreGuamLoad === loadToken ? (state as Record<string, unknown>) : null;
+  };
   const readHistoryEntry = (): StreetEntryChoice | null => {
-    const entry = window.history.state?.exploreGuam;
+    const entry = currentState()?.exploreGuam;
     return isStreetEntryChoice(entry) ? entry : null;
   };
-  const isStreetEntry = () => readHistoryEntry() !== null;
-  const isSourcesEntry = () => Boolean(window.history.state?.exploreGuamSources);
+  const isSourcesEntry = () => Boolean(currentState()?.exploreGuamSources);
   // Reload always starts at the island with Sources closed, even when the browser retained an entry.
-  if (!controller.getState().streetView && !controller.getState().sourcesOpen && (isStreetEntry() || isSourcesEntry())) {
+  const retained: unknown = window.history.state;
+  if (
+    !controller.getState().streetView &&
+    !controller.getState().sourcesOpen &&
+    retained &&
+    typeof retained === 'object' &&
+    ('exploreGuam' in retained || 'exploreGuamSources' in retained)
+  ) {
     window.history.replaceState(null, '');
   }
 
@@ -484,14 +499,16 @@ export function mountStreetViewHost(
     }
     // Push or update the Street entry if needed.
     if (hEntry === null && dEntry !== null) {
-      window.history.pushState({ exploreGuam: dEntry }, '');
+      window.history.pushState({ exploreGuam: dEntry, exploreGuamLoad: loadToken }, '');
     } else if (hEntry !== null && dEntry !== null && hEntry !== dEntry) {
-      window.history.replaceState({ exploreGuam: dEntry }, '');
+      window.history.replaceState({ exploreGuam: dEntry, exploreGuamLoad: loadToken }, '');
     }
     // Push the Sources entry on top if needed.
     if (dSources && !hSources) {
       window.history.pushState(
-        dEntry ? { exploreGuam: dEntry, exploreGuamSources: true } : { exploreGuamSources: true },
+        dEntry
+          ? { exploreGuam: dEntry, exploreGuamSources: true, exploreGuamLoad: loadToken }
+          : { exploreGuamSources: true, exploreGuamLoad: loadToken },
         '',
       );
     }

@@ -107,7 +107,7 @@ function isEdge(limit: FlightLimit): limit is Edge {
   return limit === 'north' || limit === 'south' || limit === 'east' || limit === 'west';
 }
 
-function formatLimitMessage(limits: readonly FlightLimit[], ceiling: number, agl: number): string {
+function formatLimitMessage(limits: readonly FlightLimit[], ceiling: number): string {
   const edges = limits.filter(isEdge);
   const hasCeiling = limits.includes('ceiling');
   if (edges.length && hasCeiling) {
@@ -117,7 +117,7 @@ function formatLimitMessage(limits: readonly FlightLimit[], ceiling: number, agl
     return `Edge of the Barrigada Heights sample (${edges.map((e) => EDGE_LABEL[e]).join(' and ')}). Turn back to keep exploring.`;
   }
   if (hasCeiling) {
-    return `Flight ceiling reached (${Math.max(0, Math.round(agl))} m above ground; ${Math.round(ceiling)} m above sea level). Descend to keep exploring.`;
+    return `Flight ceiling reached: ${Math.round(ceiling)} m above sea level. The height beside the street name is above the ground. Descend to keep exploring.`;
   }
   if (limits.includes('roof')) {
     return 'Minimum safe height above rooftops. Climb or move over a street to descend.';
@@ -273,14 +273,15 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     street.sky.position.set(x, 0, z);
   };
 
-  const showLimit = (limits: readonly FlightLimit[], now: number, agl = 0) => {
+  const showLimit = (limits: readonly FlightLimit[], now: number) => {
     if (limits.length) {
       lastLimitAt = now;
       const limitTag = limits.join(',');
-      const key = limits.includes('ceiling') ? `${limitTag}:${Math.max(0, Math.round(agl))}` : limitTag;
-      if (key !== lastLimitKey) {
-        lastLimitKey = key;
-        hud.limit.textContent = formatLimitMessage(limits, flight.ceiling, agl);
+      // Keyed on the limits only: the live height belongs to the location label, so
+      // the announced message doesn't repeat every metre while holding at the ceiling.
+      if (limitTag !== lastLimitKey) {
+        lastLimitKey = limitTag;
+        hud.limit.textContent = formatLimitMessage(limits, flight.ceiling);
         hud.limit.classList.add('street-limit--on');
         hud.layer.dataset.limit = limitTag;
       }
@@ -446,7 +447,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
           if (input.forward || input.strafe || input.turn || input.look || input.ascend) {
             const result = flight.step(input, dt);
             moving = result.moved > 0 || !!input.turn || !!input.look;
-            showLimit(result.limits, now, flight.agl());
+            showLimit(result.limits, now);
             dirty = true;
           } else {
             showLimit([], now);
@@ -545,13 +546,13 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
           { ...idleFlightInput(), forward: move === 'forward' ? 1 : -1 },
           PAD_TAP_FLY_M / FLIGHT_SPEED_MPS,
         );
-        showLimit(step.limits, performance.now(), flight.agl());
+        showLimit(step.limits, performance.now());
       } else if (move === 'ascend' || move === 'descend') {
         const step = flight.step(
           { ...idleFlightInput(), ascend: move === 'ascend' ? 1 : -1 },
           PAD_TAP_ALT_M / FLIGHT_CLIMB_MPS,
         );
-        showLimit(step.limits, performance.now(), flight.agl());
+        showLimit(step.limits, performance.now());
       } else if (move === 'turn-left' || move === 'turn-right') {
         flight.look(move === 'turn-left' ? -PAD_TAP_TURN_DEG : PAD_TAP_TURN_DEG, 0);
       }

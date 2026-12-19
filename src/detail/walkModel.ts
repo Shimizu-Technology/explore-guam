@@ -435,6 +435,9 @@ export class WalkModel {
             if (Math.abs(proj) < 1e-6) continue;
             const [ce, cn] = clampPoint(e + proj * tx, n + proj * ty, false);
             if (Math.hypot(ce - e, cn - n) < 1e-6) continue;
+            // Clamping at the sample edge can leave only a backward part of the slide; skip it
+            // so holding forward against a wall at the edge doesn't shake the walker.
+            if ((ce - e) * stepE + (cn - n) * stepN <= 0) continue;
             if (this.isFree(ce, cn) && this.insideWalkable(ce, cn)) {
               clampPoint(e + proj * tx, n + proj * ty, true);
               e = ce;

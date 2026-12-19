@@ -184,7 +184,9 @@ test.describe('p1.14 first-visit QA fixes', () => {
         await page.getByTestId('sources-backdrop').click({ position: { x: 4, y: 4 } });
       }
       await expect(page.getByTestId('sources-dialog')).toBeHidden();
-      await expect.poll(() => page.evaluate(() => window.history.state)).toEqual({ exploreGuam: 'walk-lirio' });
+      await expect
+        .poll(() => page.evaluate(() => [window.history.state?.exploreGuam, Boolean(window.history.state?.exploreGuamSources)]))
+        .toEqual(['walk-lirio', false]);
 
       // Single Back must return immediately to the island.
       await page.goBack();
@@ -199,6 +201,28 @@ test.describe('p1.14 first-visit QA fixes', () => {
 
     expect(blocked).toEqual([]);
     expect(errors).toEqual([]);
+  });
+
+  test('1b. Reload with street Sources open starts at the island, and Back stays there', async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    const blocked = await enforceLocalOnly(page);
+    await page.goto('/');
+    await enterWalkLirio(page, testInfo);
+    await activate(page.getByTestId('street-sources-btn'), testInfo);
+    await expect(page.getByTestId('sources-dialog')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
+    await expect(page.getByTestId('sources-dialog')).toBeHidden();
+    await expect(page.getByTestId('street-view')).toBeHidden();
+
+    // The street entry the previous load left under Sources must not resume the street.
+    await page.goBack();
+    await page.waitForTimeout(1500);
+    await expect(page.getByTestId('island-3d-viewport')).toBeVisible();
+    await expect(page.getByTestId('street-view')).toBeHidden();
+    await expect(page.getByTestId('sources-dialog')).toBeHidden();
+    expect(blocked).toEqual([]);
   });
 
   test('2. Walk after Fly restores the default walking pitch while keeping position and heading', async ({ page }, testInfo) => {
@@ -418,10 +442,21 @@ test.describe('p1.14 first-visit QA fixes', () => {
     const locationText = (await page.getByTestId('street-location').textContent()) ?? '';
     const limitText = (await page.getByTestId('street-limit').textContent()) ?? '';
     expect(locationText).toMatch(/\d+ m above ground/);
-    const aglMatch = locationText.match(/(\d+ m above ground)/);
-    expect(aglMatch).not.toBeNull();
-    expect(limitText).toContain(aglMatch![1]!);
+    expect(locationText).toMatch(/\S \u00b7 \d+ m above ground/);
     expect(limitText).toMatch(/250 m above sea level/);
+    expect(limitText).toContain('above the ground');
+    // The announced message names no live height, so holding at the ceiling doesn't re-announce it.
+    expect(limitText).not.toMatch(/\d+ m above ground/);
+    const announcements = await page.evaluate(async () => {
+      const el = document.querySelector('[data-testid="street-limit"]')!;
+      let count = 0;
+      const obs = new MutationObserver(() => { count += 1; });
+      obs.observe(el, { childList: true, characterData: true, subtree: true });
+      await new Promise((r) => setTimeout(r, 1500));
+      obs.disconnect();
+      return count;
+    });
+    expect(announcements).toBe(0);
 
     // 6c: Landing from the west edge uses "edge of the modelled area", not "sample edge".
     await activate(page.locator('.pad-btn[data-move="turn-around"]'), testInfo, false);

@@ -39,7 +39,6 @@ export const FLIGHT_LIFTOFF_AGL_M = 18.0;
 export const FLIGHT_LIFTOFF_PITCH_DEG = -18;
 export const FLIGHT_MIN_PITCH_DEG = -80;
 export const FLIGHT_MAX_PITCH_DEG = 60;
-export const FLIGHT_LAND_PITCH_LIMIT_DEG = 30;
 /** Headroom above the tallest roof/ridge used to compute the finite sample ceiling. */
 export const FLIGHT_CEILING_ROOF_HEADROOM_M = 60;
 export const FLIGHT_CEILING_GROUND_HEADROOM_M = 65;

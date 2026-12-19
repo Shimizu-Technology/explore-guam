@@ -141,7 +141,7 @@
 
 .street-location-height {
   flex-shrink: 0;
-  white-space: nowrap;
+  white-space: pre;
 }
 
 .street-controls {
