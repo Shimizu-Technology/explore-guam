@@ -67,7 +67,7 @@ const GradeShader = {
 };
 import { loadLeafAtlas, loadPbr, loadPhotorealData, type PbrSet, type TextureName } from './assets';
 import { FOLIAGE_UNIFORMS, buildAreaFoliage, buildFoliage, buildTrunks, foliageDepthMaterial, foliageMaterial, type FoliageLayer, type Frame } from './foliage';
-import { buildingMaterial, groundMaterial, worldMaterial } from './surfaces';
+import { NOISE_GLSL, buildingMaterial, groundMaterial, worldMaterial } from './surfaces';
 import { buildHouses, type RoofFit } from './houses';
 import { buildUtility, type WireData } from './utility';
 import { buildGrass, type GrassLayer } from './grass';
@@ -137,7 +137,8 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   u.sunPosition!.value.copy(PR_SUN_DIR).multiplyScalar(1000);
   // Trade-wind cumulus.
   if (u.cloudCoverage) {
-    u.cloudCoverage.value = tune('clouds', 0.42);
+    // The add-on's cloud layer draws soft smears; trade-wind cumulus are drawn below instead.
+    u.cloudCoverage.value = tune('clouds', 0);
     u.cloudDensity!.value = tune('cloudDensity', 0.75);
     u.cloudScale!.value = tune('cloudScale', 0.00022);
     u.cloudElevation!.value = tune('cloudElevation', 0.62);
@@ -148,12 +149,31 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   u.prSkyGain = { value: tune('skyGain', 0.5) };
   u.prSkySat = { value: tune('skySat', 1.7) };
   u.prSkyScale = { value: 1 };
+  u.prCloudCover = { value: tune('cumulus', 0.5) };
+  u.prCloudBright = { value: tune('cloudBright', 2.2) };
   sky.material.fragmentShader = sky.material.fragmentShader
-    .replace('void main() {', 'uniform float prSkyGain;\nuniform float prSkySat;\nuniform float prSkyScale;\nvoid main() {')
+    .replace('void main() {', `uniform float prSkyGain;\nuniform float prSkySat;\nuniform float prSkyScale;\nuniform float prCloudCover, prCloudBright;\n${NOISE_GLSL}
+      float prCloudField(vec2 p) {
+        return prNoise(p) * 0.5 + prNoise(p * 2.03 + 1.7) * 0.25 + prNoise(p * 4.1 + 5.3) * 0.14 + prNoise(p * 8.3 + 9.1) * 0.07 + prNoise(p * 16.7 + 3.3) * 0.04;
+      }
+      void main() {`)
     .replace('gl_FragColor = vec4( texColor, 1.0 );', `
       float prUp = smoothstep(0.0, 0.28, direction.y);
       float prL = dot(texColor, vec3(0.2126, 0.7152, 0.0722));
       texColor = mix(texColor, max(mix(vec3(prL), texColor, prSkySat), 0.0) * prSkyGain * vec3(0.9, 0.96, 1.1), prUp);
+      // Trade-wind cumulus on a flat cloud deck: puffs bright where they face the sun, grey-blue
+      // where they shade themselves, smaller and hazier toward the horizon.
+      if (direction.y > 0.0) {
+        vec2 cp = direction.xz / (direction.y + 0.05) * 1.7 + vec2(13.0, 7.0);
+        float cd = prCloudField(cp);
+        float cov = smoothstep(prCloudCover, prCloudCover + 0.07, cd);
+        vec2 toSun = normalize(vSunDirection.xz + 1e-4);
+        float cs = prCloudField(cp + toSun * 0.08);
+        float lit = clamp(0.7 - (cs - cd) * 16.0 - (cd - prCloudCover) * 1.2, 0.0, 1.0);
+        vec3 cloud = mix(vec3(0.4, 0.45, 0.54), vec3(0.97, 0.99, 1.0), lit) * prCloudBright;
+        float horizon = smoothstep(0.0, 0.14, direction.y);
+        texColor = mix(texColor, cloud, cov * mix(0.35, 0.97, horizon));
+      }
       gl_FragColor = vec4( texColor * prSkyScale, 1.0 );`);
   scene.add(sky);
   scene.background = null;
