@@ -12,6 +12,7 @@ import {
 } from 'three';
 import type { DetailBuilding, DetailRoad, EN } from '../types';
 import type { Frame } from './foliage';
+import { metalRoofMaterial } from './surfaces';
 
 /** Lidar roof fit per manifest building (scripts/photoreal/prepare.py). */
 export interface RoofFit {
@@ -665,7 +666,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
   // The scene's environment intensity is small (the physical sky is very bright); glass mirrors the sky at full strength.
   const glassMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.04, metalness: 0.15, envMapIntensity: 13 });
   const metalMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05, side: DoubleSide });
-  const roofMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55 });
+  const roofMat = metalRoofMaterial();
   const meshes: Mesh[] = [];
   const add = (b: Builder, m: Material, name: string) => {
     if (!b.pos.length) return;

@@ -251,3 +251,44 @@ export function buildingMaterial(plaster: PbrSet, roof: PbrSet): MeshStandardMat
 }
 
 export const SKY_HAZE = new Color('#bfd0de');
+
+/**
+ * Painted corrugated metal roofing (Guam's common pitched roof): trapezoidal ribs running down the
+ * slope, faded chalky paint, rust-brown run-off streaks and dirt along the ribs' valleys.
+ */
+export function metalRoofMaterial(): MeshStandardMaterial {
+  const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 });
+  mat.onBeforeCompile = (shader) => {
+    addWorldVarying(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `
+      #include <normal_fragment_maps>
+      {
+        vec3 wn = inverseTransformDirection(normal, viewMatrix);
+        float dl = length(wn.xz);
+        if (dl > 0.04 && wn.y > 0.15) {
+          vec2 down = wn.xz / dl;
+          vec3 T = vec3(-down.y, 0.0, down.x);
+          float s = dot(vPrWorld.xz, T.xz);
+          float along = dot(vPrWorld.xz, down);
+          const float P = 0.2;
+          float x = fract(s / P);
+          float res = prResolve(vec2(s, along), P * 0.3);
+          // Trapezoid rib on [0, 0.28]: rising and falling flanks.
+          float d = smoothstep(0.0, 0.03, x) * (1.0 - smoothstep(0.06, 0.09, x)) - smoothstep(0.19, 0.22, x) * (1.0 - smoothstep(0.25, 0.28, x));
+          wn = normalize(wn - T * d * 0.9 * res);
+          normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+          float valley = 1.0 - smoothstep(0.0, 0.3, abs(x - 0.64)) ;
+          // Chalked, sun-faded paint in broad patches; rust-brown streaks running downhill.
+          float fade = prFbm(vec2(s, along) * 0.35);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.75 + vec3(0.16, 0.15, 0.14), smoothstep(0.45, 0.85, fade) * 0.6);
+          float streak = prNoise(vec2(s * 3.0, along * 0.18)) * prNoise(vec2(s * 0.7, 3.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.12, 0.07), smoothstep(0.3, 0.6, streak) * 0.35 * mix(0.4, 1.0, valley) * mix(0.5, 1.0, res));
+          diffuseColor.rgb *= 1.0 - 0.12 * valley * res;
+          roughnessFactor = mix(roughnessFactor, 0.85, smoothstep(0.4, 0.8, fade));
+        }
+      }
+    `);
+  };
+  mat.customProgramCacheKey = () => 'pr-metal-roof';
+  return mat;
+}
