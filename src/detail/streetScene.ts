@@ -31,11 +31,12 @@ import {
   skirtGeometry,
   terrainGeometry,
 } from './scenery/landscape';
-import { createStreetMaterials } from './scenery/materials';
+import { createStreetMaterials, type StreetQuality } from './scenery/materials';
 import { placeVegetation, vegetationMeshes, type Plant } from './scenery/vegetation';
 import { buildMeasuredCanopyMeshes, type CanopyTrunk } from './scenery/canopy';
 
 export { MAX_PLANT_HEIGHT_M } from './scenery/vegetation';
+export type { StreetQuality } from './scenery/materials';
 
 const SKY_TOP = new Color('#4c90c4');
 const SKY_HORIZON = new Color('#e8f0eb');
@@ -124,21 +125,24 @@ export interface StreetScene {
 
 export interface StreetSceneOptions {
   /**
-   * `lite` halves the planting, drops small details and uses a smaller static
-   * shadow map, for software rendering and small touch devices.
+   * `full`: desktop hardware GPUs (PBR bump maps, bark texture, full planting & 4096² static shadow map).
+   * `lite`: touch hardware devices (Lambert + bundled albedo textures, lighter planting & 2048² static shadow map).
+   * `software`: software WebGL fallback (plain vertex-coloured Lambert surfaces without textures or baked leaf clusters, lighter planting & 2048² static shadow map).
    */
-  readonly quality?: 'full' | 'lite';
+  readonly quality?: StreetQuality;
 }
 
 /** Builds the Barrigada Heights streetscape on the true-scale ground. */
 export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOptions = {}): StreetScene {
-  const lite = options.quality === 'lite';
+  const quality: StreetQuality = options.quality ?? 'full';
+  const software = quality === 'software';
+  const lite = quality !== 'full';
   const { manifest, ground, backdrop } = dataset;
   const frame: LocalFrame = { originE: manifest.origin.e, originN: manifest.origin.n };
   const scene = new Scene();
   scene.background = SKY_HORIZON.clone();
   scene.fog = new Fog(FOG_COLOR, 260, 1200);
-  const streetMaterials = createStreetMaterials(lite);
+  const streetMaterials = createStreetMaterials(quality);
   const materials: Material[] = [];
   const geometries: BufferGeometry[] = [];
   const add = (geom: BufferGeometry, mat: Material, name: string, parent: Group | Scene = scene) => {
@@ -210,6 +214,9 @@ export function buildStreetScene(dataset: DetailDataset, options: StreetSceneOpt
     ? buildMeasuredCanopyMeshes(frame, manifest.canopy, groundAt, lite, {
       canopy: streetMaterials.canopy,
       bark: streetMaterials.bark,
+    }, {
+      clusters: !software,
+      textured: !software,
     })
     : null;
   // Static contact shading: soft darkening under canopies and along wall feet.

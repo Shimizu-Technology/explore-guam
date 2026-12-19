@@ -42,6 +42,13 @@ export interface MeasuredCanopyMaterials {
   readonly bark: Material;
 }
 
+export interface MeasuredCanopyOptions {
+  /** Include baked foliage cluster tufts on crown boundaries (omitted in software fallback). */
+  readonly clusters?: boolean;
+  /** Project triplanar leaf UVs and seam-averaged normals (omitted when untextured). */
+  readonly textured?: boolean;
+}
+
 export interface MeasuredCanopyMeshes {
   readonly objects: readonly Object3D[];
   readonly canopyMesh: Mesh | null;
@@ -263,7 +270,10 @@ export function buildMeasuredCanopyMeshes(
   groundAt: (e: number, n: number) => number,
   lite: boolean,
   customMaterials?: MeasuredCanopyMaterials,
+  options: MeasuredCanopyOptions = {},
 ): MeasuredCanopyMeshes {
+  const includeClusters = options.clusters ?? true;
+  const textured = options.textured ?? true;
   const grid = decodeCanopyHeights(canopy);
   const { e0, n0, cell, cols, rows, heights } = grid;
   const at = (c: number, r: number): number => (c >= 0 && c < cols && r >= 0 && r < rows ? heights[r * cols + c]! : 0);
@@ -388,6 +398,9 @@ export function buildMeasuredCanopyMeshes(
     const [ax, aly, az] = epsg8693ToLocal(ae, an, ay, frame);
     const [bx, bly, bz] = epsg8693ToLocal(be, bn, by, frame);
     const [cx, cly, cz] = epsg8693ToLocal(ce, cn, cy, frame);
+    pos.push(ax, aly, az, bx, bly, bz, cx, cly, cz);
+    col.push(ac.r, ac.g, ac.b, bc.r, bc.g, bc.b, cc.r, cc.g, cc.b);
+    if (!textured) return;
     // Choose triplanar projection from the actual triangle face normal so steep
     // crown shoulders never stretch horizontal UVs into vertical stripes.
     const ux = bx - ax;
@@ -400,8 +413,6 @@ export function buildMeasuredCanopyMeshes(
     const ny = Math.abs(uz * vx - ux * vz);
     const nz = Math.abs(ux * vy - uy * vx);
     const proj = ny >= nx && ny >= nz ? 0 : nx >= nz ? 1 : 2;
-    pos.push(ax, aly, az, bx, bly, bz, cx, cly, cz);
-    col.push(ac.r, ac.g, ac.b, bc.r, bc.g, bc.b, cc.r, cc.g, cc.b);
     if (proj === 0) {
       uvArr.push(ax / UV_SCALE, az / UV_SCALE, bx / UV_SCALE, bz / UV_SCALE, cx / UV_SCALE, cz / UV_SCALE);
     } else if (proj === 1) {
@@ -549,7 +560,7 @@ export function buildMeasuredCanopyMeshes(
       // vertical silhouettes on both full and lite quality settings.
       const baseH = crownBaseOffset(h);
       const span = h - baseH;
-      if (openEdges > 0 && span > 1.3 && (lite ? hash(seed + 41) < 0.55 : hash(seed + 41) < 0.85)) {
+      if (includeClusters && openEdges > 0 && span > 1.3 && (lite ? hash(seed + 41) < 0.55 : hash(seed + 41) < 0.85)) {
         const count = !lite && span > 4.0 ? 2 : 1;
         const oLen = Math.hypot(outE, outN) || 1;
         for (let k = 0; k < count; k += 1) {
@@ -671,47 +682,48 @@ export function buildMeasuredCanopyMeshes(
       const x = pos[i * 3]!;
       const y = pos[i * 3 + 1]!;
       const z = pos[i * 3 + 2]!;
-      const reg = regions[i]!;
-      const key = posKey(x, y, z) * 4 + reg;
+      const key = textured ? posKey(x, y, z) * 4 + regions[i]! : posKey(x, y, z);
       let vi = vertMap.get(key);
       if (vi === undefined) {
         vi = wPos.length / 3;
         vertMap.set(key, vi);
         wPos.push(x, y, z);
         wCol.push(col[i * 3]!, col[i * 3 + 1]!, col[i * 3 + 2]!);
-        wUv.push(uvArr[i * 2]!, uvArr[i * 2 + 1]!);
+        if (textured) wUv.push(uvArr[i * 2]!, uvArr[i * 2 + 1]!);
       }
       wIdx.push(vi);
     }
     const geom = new BufferGeometry();
     geom.setAttribute('position', new BufferAttribute(new Float32Array(wPos), 3));
     geom.setAttribute('color', new BufferAttribute(new Float32Array(wCol), 3));
-    geom.setAttribute('uv', new BufferAttribute(new Float32Array(wUv), 2));
+    if (textured) geom.setAttribute('uv', new BufferAttribute(new Float32Array(wUv), 2));
     geom.setIndex(wIdx);
     geom.computeVertexNormals();
-    // Average vertex normals across shared 3D positions so triplanar UV seams
-    // never produce hard boxy lighting creases on curved crowns.
-    const normAttr = geom.getAttribute('normal') as BufferAttribute;
-    const posSums = new Map<number, [number, number, number]>();
-    const vertPosKeys = new Float64Array(wPos.length / 3);
-    for (let i = 0; i < vertPosKeys.length; i += 1) {
-      const pk = posKey(wPos[i * 3]!, wPos[i * 3 + 1]!, wPos[i * 3 + 2]!);
-      vertPosKeys[i] = pk;
-      const acc = posSums.get(pk);
-      if (acc) {
-        acc[0] += normAttr.getX(i);
-        acc[1] += normAttr.getY(i);
-        acc[2] += normAttr.getZ(i);
-      } else {
-        posSums.set(pk, [normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i)]);
+    if (textured) {
+      // Average vertex normals across shared 3D positions so triplanar UV seams
+      // never produce hard boxy lighting creases on curved crowns.
+      const normAttr = geom.getAttribute('normal') as BufferAttribute;
+      const posSums = new Map<number, [number, number, number]>();
+      const vertPosKeys = new Float64Array(wPos.length / 3);
+      for (let i = 0; i < vertPosKeys.length; i += 1) {
+        const pk = posKey(wPos[i * 3]!, wPos[i * 3 + 1]!, wPos[i * 3 + 2]!);
+        vertPosKeys[i] = pk;
+        const acc = posSums.get(pk);
+        if (acc) {
+          acc[0] += normAttr.getX(i);
+          acc[1] += normAttr.getY(i);
+          acc[2] += normAttr.getZ(i);
+        } else {
+          posSums.set(pk, [normAttr.getX(i), normAttr.getY(i), normAttr.getZ(i)]);
+        }
       }
+      for (let i = 0; i < vertPosKeys.length; i += 1) {
+        const acc = posSums.get(vertPosKeys[i]!)!;
+        const len = Math.hypot(acc[0], acc[1], acc[2]) || 1;
+        normAttr.setXYZ(i, acc[0] / len, acc[1] / len, acc[2] / len);
+      }
+      normAttr.needsUpdate = true;
     }
-    for (let i = 0; i < vertPosKeys.length; i += 1) {
-      const acc = posSums.get(vertPosKeys[i]!)!;
-      const len = Math.hypot(acc[0], acc[1], acc[2]) || 1;
-      normAttr.setXYZ(i, acc[0] / len, acc[1] / len, acc[2] / len);
-    }
-    normAttr.needsUpdate = true;
     geom.computeBoundingSphere();
     canopyMesh = new Mesh(geom, canopyMat);
     canopyMesh.name = 'measured-canopy';

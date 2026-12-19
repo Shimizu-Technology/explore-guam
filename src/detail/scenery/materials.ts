@@ -26,6 +26,8 @@ export interface TexturePair {
   readonly bumpMap: DataTexture | null;
 }
 
+export type StreetQuality = 'full' | 'lite' | 'software';
+
 export type StreetSurfaceMaterial = MeshStandardMaterial | MeshLambertMaterial;
 
 export interface StreetMaterials {
@@ -493,10 +495,11 @@ interface SurfaceParams {
 }
 
 /**
- * Full mode uses MeshStandardMaterial with bump maps for PBR micro-relief on
- * hardware GPUs. Lite mode (software rendering and touch phones) keeps the same
- * bundled albedo textures on MeshLambertMaterial without bump maps so frame
- * times stay close to untextured geometry while preserving surface realism.
+ * Full mode (desktop hardware GPUs) uses MeshStandardMaterial with bump maps
+ * for PBR micro-relief. Lite mode (touch hardware) keeps the same bundled
+ * albedo textures on MeshLambertMaterial without bump maps. Software mode
+ * omits textures and pixel generation altogether, falling back to plain
+ * vertex-coloured MeshLambertMaterial surfaces.
  */
 function makeSurfaceMaterial(lite: boolean, params: SurfaceParams): StreetSurfaceMaterial {
   const shared = {
@@ -518,8 +521,73 @@ function makeSurfaceMaterial(lite: boolean, params: SurfaceParams): StreetSurfac
   });
 }
 
-/** Builds the full set of bundled procedural materials for full or lite quality. */
-export function createStreetMaterials(lite: boolean): StreetMaterials {
+/** Builds street materials for `full` (desktop GPU), `lite` (touch GPU), or `software` (untextured fallback). */
+export function createStreetMaterials(quality: StreetQuality = 'full'): StreetMaterials {
+  const terrainIllustrative = new MeshLambertMaterial({
+    vertexColors: true,
+  });
+
+  const skirt = new MeshLambertMaterial({
+    color: '#8b7a5a',
+    side: DoubleSide,
+  });
+
+  const paint = new MeshLambertMaterial({
+    color: '#ebe4d0',
+    polygonOffset: true,
+    polygonOffsetFactor: -6,
+    polygonOffsetUnits: -6,
+  });
+
+  if (quality === 'software') {
+    const terrainCorridor = new MeshLambertMaterial({ vertexColors: true });
+    const kerb = new MeshLambertMaterial({
+      vertexColors: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const asphalt = new MeshLambertMaterial({
+      vertexColors: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    const buildings = new MeshLambertMaterial({ vertexColors: true });
+    const canopy = new MeshLambertMaterial({ vertexColors: true });
+    const bark = new MeshLambertMaterial({ vertexColors: true });
+    const materials: Material[] = [
+      terrainCorridor,
+      terrainIllustrative,
+      skirt,
+      kerb,
+      asphalt,
+      paint,
+      buildings,
+      canopy,
+      bark,
+    ];
+    return {
+      terrainCorridor,
+      terrainIllustrative,
+      skirt,
+      asphalt,
+      kerb,
+      paint,
+      buildings,
+      canopy,
+      bark,
+      concreteFlatUv: [0.5, 0.5],
+      materials,
+      textures: [],
+      dispose() {
+        for (const mat of materials) mat.dispose();
+      },
+    };
+  }
+
+  const lite = quality === 'lite';
   const anisotropy = lite ? 1 : 4;
   const needBump = !lite;
   const concrete = reusePixels('concrete', anisotropy, needBump, createConcretePixels);
@@ -536,15 +604,6 @@ export function createStreetMaterials(lite: boolean): StreetMaterials {
     bumpMap: groundTex.bumpMap,
     bumpScale: 0.05,
     roughness: 0.94,
-  });
-
-  const terrainIllustrative = new MeshLambertMaterial({
-    vertexColors: true,
-  });
-
-  const skirt = new MeshLambertMaterial({
-    color: '#8b7a5a',
-    side: DoubleSide,
   });
 
   // Kerbs draw first without writing depth, so every road surface covers every
@@ -569,13 +628,6 @@ export function createStreetMaterials(lite: boolean): StreetMaterials {
     polygonOffset: true,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
-  });
-
-  const paint = new MeshLambertMaterial({
-    color: '#ebe4d0',
-    polygonOffset: true,
-    polygonOffsetFactor: -6,
-    polygonOffsetUnits: -6,
   });
 
   const buildings = makeSurfaceMaterial(lite, {

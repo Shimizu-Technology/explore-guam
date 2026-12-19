@@ -1,6 +1,7 @@
 import {
   BufferGeometry,
   DataTexture,
+  FrontSide,
   InstancedMesh,
   Mesh,
   MeshLambertMaterial,
@@ -12,7 +13,7 @@ import {
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { FlightModel } from '../../src/detail/flightModel';
 import { decodeCanopyHeights } from '../../src/detail/scenery/canopy';
-import { createStreetMaterials } from '../../src/detail/scenery/materials';
+import { createStreetMaterials, type StreetQuality } from '../../src/detail/scenery/materials';
 import { roadEdgeDistance } from '../../src/detail/scenery/vegetation';
 import { buildStreetScene, type StreetScene } from '../../src/detail/streetScene';
 import type { EN } from '../../src/detail/types';
@@ -24,14 +25,16 @@ const data = loadShippedDetail();
 const { manifest } = data;
 const toEN = (x: number, z: number): EN => [manifest.origin.e + x, manifest.origin.n - z];
 
-const scenes: Record<'full' | 'lite', StreetScene> = {
+const scenes: Record<StreetQuality, StreetScene> = {
   full: buildStreetScene(data),
   lite: buildStreetScene(data, { quality: 'lite' }),
+  software: buildStreetScene(data, { quality: 'software' }),
 };
 
 afterAll(() => {
   scenes.full.dispose();
   scenes.lite.dispose();
+  scenes.software.dispose();
 });
 
 function mesh(view: StreetScene, name: string): Mesh {
@@ -83,13 +86,15 @@ function edgeSteps(tex: DataTexture): { wrapRow: number; innerRow: number; wrapC
 
 describe('bundled procedural materials', () => {
   it('gives each scene its own textures while reusing the generated pixels', () => {
-    const first = createStreetMaterials(false);
-    const second = createStreetMaterials(true);
-    const third = createStreetMaterials(false);
+    const first = createStreetMaterials('full');
+    const second = createStreetMaterials('lite');
+    const third = createStreetMaterials('full');
+    const soft = createStreetMaterials('software');
     try {
       expect(first.textures).toHaveLength(12);
       expect(second.textures).toHaveLength(5);
       expect(third.textures).toHaveLength(12);
+      expect(soft.textures).toHaveLength(0);
       // Lite reuses the same 5 core surface albedo pixel buffers with anisotropy 1 and skips bump & bark textures.
       second.textures.forEach((other, i) => {
         const tex = first.textures[i] as DataTexture;
@@ -115,11 +120,13 @@ describe('bundled procedural materials', () => {
     } finally {
       second.dispose();
       third.dispose();
+      soft.dispose();
     }
   });
 
-  it.each([false, true] as const)('builds tileable non-flat textures and disposes cleanly (lite=%s)', (lite) => {
-    const mats = createStreetMaterials(lite);
+  it.each(['full', 'lite'] as const)('builds tileable non-flat textures and disposes cleanly (%s)', (quality) => {
+    const lite = quality === 'lite';
+    const mats = createStreetMaterials(quality);
     try {
       expect(mats.textures.length).toBe(lite ? 5 : 12);
       for (const tex of mats.textures) {
@@ -164,6 +171,55 @@ describe('bundled procedural materials', () => {
       mats.dispose();
       for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it('falls back to untextured vertex-coloured Lambert surfaces without leaf clusters in software mode', () => {
+    const mats = createStreetMaterials('software');
+    try {
+      expect(mats.textures).toHaveLength(0);
+      for (const mat of [mats.buildings, mats.asphalt, mats.kerb, mats.terrainCorridor, mats.canopy, mats.bark]) {
+        expect(mat).toBeInstanceOf(MeshLambertMaterial);
+        expect(mat.vertexColors).toBe(true);
+        expect(mat.map).toBeNull();
+        expect(mat.bumpMap).toBeNull();
+      }
+      for (const mat of [mats.asphalt, mats.kerb, mats.paint]) {
+        expect(mat.side).toBe(FrontSide);
+      }
+    } finally {
+      const spies = mats.materials.map((m) => vi.spyOn(m, 'dispose'));
+      mats.dispose();
+      for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
+    }
+
+    const view = scenes.software;
+    const bMesh = mesh(view, 'buildings');
+    const uMesh = mesh(view, 'building-undersides');
+    expect(Array.isArray(bMesh.material)).toBe(false);
+    expect(bMesh.material).toBeInstanceOf(MeshLambertMaterial);
+    expect((bMesh.material as MeshLambertMaterial).map).toBeNull();
+    expect(bMesh.geometry.groups.length).toBe(manifest.buildings.length);
+    expect(uMesh.geometry.groups.length).toBe(manifest.buildings.length);
+
+    for (const name of ['roads', 'road-edges', 'ground']) {
+      const m = mesh(view, name);
+      expect(m.receiveShadow).toBe(true);
+      expect(m.material).toBeInstanceOf(MeshLambertMaterial);
+      const mat = m.material as MeshLambertMaterial;
+      expect(mat.map).toBeNull();
+      expect(mat.bumpMap).toBeNull();
+      expect(m.geometry.getAttribute('color')).toBeDefined();
+    }
+
+    const group = view.scene.getObjectByName('measured-canopy-group')!;
+    const canopyMesh = group.getObjectByName('measured-canopy') as Mesh;
+    const trunkMesh = group.getObjectByName('measured-canopy-trunks') as InstancedMesh;
+    expect(canopyMesh.castShadow).toBe(true);
+    expect((canopyMesh.material as MeshLambertMaterial).map).toBeNull();
+    expect(canopyMesh.geometry.getAttribute('uv')).toBeUndefined();
+    expect(trunkMesh.castShadow).toBe(true);
+    expect((trunkMesh.material as MeshLambertMaterial).map).toBeNull();
+    expect(group.getObjectByName('measured-canopy-clusters')).toBeUndefined();
   });
 
   it.each(['full', 'lite'] as const)('applies textured corridor concrete while keeping outside-corridor buildings illustrative (%s)', (quality) => {
@@ -307,7 +363,7 @@ describe('bundled procedural materials', () => {
   it('discloses bundled procedural finishes, neutral corridor treatment and illustrative surroundings in Sources', () => {
     expect(MODELED_FEATURES_NOTICE).toContain('neutral textured concrete finishes without arbitrary building colors, gates, tanks, solar panels');
     expect(MODELED_FEATURES_NOTICE).toContain('Bundled procedural concrete, asphalt, kerb, grass and leaf textures');
-    expect(MODELED_FEATURES_NOTICE).toContain('phones and software graphics show the same colour textures without them');
+    expect(MODELED_FEATURES_NOTICE).toContain('phones show the same colour textures without them, and software graphics show plain colours without textures');
     expect(MODELED_FEATURES_NOTICE).toContain('rather than corridor concrete finishes');
   });
 });
