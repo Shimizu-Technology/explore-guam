@@ -256,7 +256,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     const utility = buildUtility(wires, frame, groundAt, t.concrete);
     scene.add(utility.group);
     disposables.push(utility);
-    grass = buildGrass(frame, data.cover, t, { bounds: data.meta.bounds, groundAt, roads: dataset.manifest.roads, buildings: dataset.manifest.buildings });
+    grass = buildGrass(frame, data.cover, t, { bounds: data.meta.bounds, groundAt, roads: dataset.manifest.roads, buildings: dataset.manifest.buildings, pads: houses.pads });
     scene.add(grass.mesh);
     disposables.push(grass);
     const trunks = buildTrunks(data, frame, t.bark);

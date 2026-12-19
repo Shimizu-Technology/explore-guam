@@ -17,7 +17,7 @@ import {
   type Camera,
   type Texture,
 } from 'three';
-import type { DetailBuilding, DetailRoad } from '../types';
+import type { DetailBuilding, DetailRoad, EN } from '../types';
 import type { PbrSet } from './assets';
 import type { Frame } from './foliage';
 import { LAWN_GLSL, NOISE_GLSL } from './surfaces';
@@ -38,6 +38,8 @@ export interface GrassOptions {
   readonly groundAt: (e: number, n: number) => number;
   readonly roads: readonly DetailRoad[];
   readonly buildings: readonly DetailBuilding[];
+  /** Extra no-grass polygons (driveway and carport slabs). */
+  readonly pads?: readonly (readonly EN[])[];
   readonly radius?: number;
   readonly cell?: number;
 }
@@ -118,6 +120,12 @@ function densityCanvas(cover: Texture, o: GrassOptions): HTMLCanvasElement {
     g.closePath();
     g.fill();
     g.stroke();
+  }
+  for (const pad of o.pads ?? []) {
+    g.beginPath();
+    pad.forEach(([e, n], i) => (i ? g.lineTo(...px(e, n)) : g.moveTo(...px(e, n))));
+    g.closePath();
+    g.fill();
   }
   const mask = g.getImageData(0, 0, W, H);
   // Cover map (same orientation: north row first).

@@ -210,6 +210,8 @@ export interface ParkingSpot { e: number; n: number; g: number; dirE: number; di
 export interface HouseMeshes {
   readonly meshes: Mesh[];
   readonly parking: ParkingSpot[];
+  /** Ground slabs (driveway aprons, carport pads) as E/N quads: no lawn grows on them. */
+  readonly pads: EN[][];
   dispose(): void;
 }
 
@@ -227,6 +229,8 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
   const L = (e: number, n: number, h: number): V3 => [e - frame.originE, h, frame.originN - n];
   const roadPts: EN[] = [];
   const parking: ParkingSpot[] = [];
+  const pads: EN[][] = [];
+  const toEN = (v: V3): EN => [v[0] + frame.originE, frame.originN - v[2]];
   /** Chain-link panels [eA, nA, gA, eB, nB, gB, height]. */
   const chain: [number, number, number, number, number, number, number][] = [];
   const insideAnyBuilding = (e: number, n: number) => buildings.some((bb) => {
@@ -568,7 +572,9 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           if (hash(bi, 41) < 0.6 && roadClearance(pe + ed.out.x * 2.6, pn + ed.out.y * 2.6) > 0.4) {
             parking.push({ e: pe, n: pn, g: opts.groundAt(pe, pn), dirE: -ed.out.x, dirN: -ed.out.y });
           }
-          S.poly([at(op.s0 - 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 5.5, gs + 0.06), at(op.s0 - 0.3, 5.5, gs + 0.06)], [0, 1, 0], new Color('#c9c5bb'), [0, 0, 0, 0]);
+          const apron = [at(op.s0 - 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 5.5, gs + 0.06), at(op.s0 - 0.3, 5.5, gs + 0.06)];
+          S.poly(apron, [0, 1, 0], new Color('#c9c5bb'), [0, 0, 0, 0]);
+          pads.push(apron.map(toEN));
         }
       }
       // Carport: the slab carried out over the driveway on square columns.
@@ -604,7 +610,9 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           // Concrete pad under it and out toward the street.
           const pad = new Color('#bdb8ae');
           const gp = Math.min(gA, gB, floor);
-          S.poly([at(s0, 0, floor - 0.02), at(s0 + w, 0, floor - 0.02), at(s0 + w, depth, Math.max(gp, Math.min(gA, gB)) + 0.04), at(s0, depth, Math.max(gp, Math.min(gA, gB)) + 0.04)], [0, 1, 0], pad, [0, 0, 0, 0]);
+          const padPts = [at(s0, 0, floor - 0.02), at(s0 + w, 0, floor - 0.02), at(s0 + w, depth, Math.max(gp, Math.min(gA, gB)) + 0.04), at(s0, depth, Math.max(gp, Math.min(gA, gB)) + 0.04)];
+          S.poly(padPts, [0, 1, 0], pad, [0, 0, 0, 0]);
+          pads.push(padPts.map(toEN));
         }
       }
       // Split-unit AC compressor at the foot of a side wall.
@@ -706,6 +714,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
   return {
     meshes,
     parking,
+    pads,
     dispose() {
       for (const m of meshes) m.geometry.dispose();
       glassMat.dispose();
