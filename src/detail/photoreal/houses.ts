@@ -27,7 +27,8 @@ export interface RoofFit {
 type V3 = [number, number, number];
 
 // Guam house paints: whites, creams, sands, pastels.
-const WALL_PAINTS = ['#f4f2ec', '#f1ebdc', '#efe6d2', '#f3ead6', '#efe2d2', '#f2e6dc', '#e9eee8', '#e6eeee', '#ece6da', '#f6f4ef', '#efe3cf', '#e5e8df', '#f0e5da', '#f5efdf', '#f7f6f2', '#eeeadf'];
+// Mostly white and cream, with the pastel yellows, peaches, mints and tans common on island homes.
+const WALL_PAINTS = ['#f4f2ec', '#f1ebdc', '#efe6d2', '#f3ead6', '#efe2d2', '#f6f4ef', '#ece6da', '#f7f6f2', '#eeeadf', '#ead9b0', '#e2c9a6', '#d3dfd2', '#d8e2e6', '#ecd0bb', '#dccfbd', '#e7dcc0', '#c9d6c4', '#f0dfb8'];
 const TRIM_PAINTS = ['#f6f4ef', '#d9d2c3', '#8f8a7e', '#6e7b71', '#7d6b5a', '#f2efe6'];
 const METAL_ROOFS = ['#7a3a2e', '#3f5d4c', '#4e6577', '#8c8b86', '#a85d3e'];
 const DOORS = ['#6b4a33', '#ece8df', '#4a5560', '#7d5b3f', '#d8d2c4', '#5a3d2b'];
@@ -196,7 +197,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
     S.topY = top;
     const wall = new Color(pick(WALL_PAINTS, bi, 1)).convertSRGBToLinear();
     const trim = new Color(pick(TRIM_PAINTS, bi, 2)).convertSRGBToLinear();
-    const splash = wall.clone().multiplyScalar(0.8).lerp(new Color('#9c978c').convertSRGBToLinear(), 0.3);
+    const splash = wall.clone().multiplyScalar(0.94).lerp(new Color('#b4afa4').convertSRGBToLinear(), 0.15);
     const roofBright = fit ? 0.45 + fit.bright * 0.55 : 0.75;
     const slab = new Color('#d8d4cb').convertSRGBToLinear().multiplyScalar(roofBright);
     const hasParapet = kind === 'flat' && hash(bi, 3) < 0.4;
@@ -360,7 +361,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
       // Windows in the remaining spans.
       const rows = twoStorey ? [floor + 0.95, floor + 3.95] : [floor + 0.95];
       const winW = 1.3 + hash(bi, 22) * 0.8;
-      const winH = 1.15 + hash(bi, 23) * 0.3;
+      const winH = 1.25 + hash(bi, 23) * 0.35;
       const pitch = winW + 1.6 + hash(bi, 24) * 1.6;
       for (let s = 0.9; s + winW < ed.len - 0.7; s += pitch) {
         const clash = openings.some((op) => op.kind !== 'win' && s < op.s1 + 0.5 && s + winW > op.s0 - 0.5);

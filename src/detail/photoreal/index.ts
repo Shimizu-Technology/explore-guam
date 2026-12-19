@@ -51,6 +51,7 @@ import { FOLIAGE_UNIFORMS, buildAreaFoliage, buildFoliage, buildTrunks, foliageD
 import { buildingMaterial, groundMaterial, worldMaterial } from './surfaces';
 import { buildHouses, type RoofFit } from './houses';
 import { buildUtility, type WireData } from './utility';
+import { buildGrass, type GrassLayer } from './grass';
 import { MeshStandardMaterial } from 'three';
 import { BACKDROP_SINK_M, drawnHeight, GROUND_STRIDE } from '../scenery/landscape';
 import type { DetailDataset } from '../types';
@@ -131,10 +132,11 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   envScene.add(envSky);
   // Ground bounce: a warm green-grey lower hemisphere so shaded walls pick up the yards.
   const groundDome = new Mesh(new SphereGeometry(500, 32, 16, 0, Math.PI * 2, Math.PI / 2 - 0.02, Math.PI / 2 + 0.02),
-    new MeshBasicMaterial({ color: new Color(tune('bounceR', 0.85), tune('bounceG', 0.85), tune('bounceB', 0.62)), side: BackSide }));
+    // The env is scaled by environmentIntensity (small, because the physical sky radiance is huge), so the
+    // dome carries the sunlit-ground radiance divided by that scale: albedo·E/π ≈ 0.24 → ≈3.4.
+    new MeshBasicMaterial({ color: new Color(tune('bounceR', 0.8), tune('bounceG', 0.85), tune('bounceB', 0.6)).multiplyScalar(tune('bounce', 3.2)), side: BackSide }));
   envScene.add(groundDome);
   disposables.push(groundDome.geometry, groundDome.material);
-  // Ground bounce: a warm green lower hemisphere so shadowed sides pick up the yards.
   const envRt = pmrem.fromScene(envScene, 0.02, 0.1, 1000);
   scene.environment = envRt.texture;
   scene.environmentIntensity = tune('envI', 0.07);
@@ -177,6 +179,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   const shadowCentre = new Vector3(Infinity, 0, 0);
   // --- content ------------------------------------------------------------------------
   let foliage: FoliageLayer | null = null;
+  let grass: GrassLayer | null = null;
   const swap = (name: string, mat: Material) => {
     scene.traverse((o) => {
       if (o instanceof Mesh && o.name === name) {
@@ -200,8 +203,10 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     areaGround.customProgramCacheKey = () => 'pr-ground-area';
     // Far apron: canopy-toned and plain; it sits in haze beyond the lidar backdrop.
     const outside = new MeshStandardMaterial({ vertexColors: true, color: '#5d6d45', roughness: 1 });
-    const asphalt = worldMaterial(t.asphalt, { scale: 3.2, tint: '#8c8c88', roughness: 1, key: 'asphalt', normalStrength: 0.8 });
-    const kerb = worldMaterial(t.concrete, { scale: 1.6, tint: '#a9a59b', key: 'kerb' });
+    // Vertex colours carry the street's crown, wheel-track, shoulder and gutter shading; the
+    // scale lifts them back to the measured asphalt albedo.
+    const asphalt = worldMaterial(t.asphalt, { scale: 3.2, tint: '#ffffff', vertexColors: true, vertexScale: 1.7, wear: true, roughness: 1, key: 'asphalt', normalStrength: 0.8 });
+    const kerb = worldMaterial(t.concrete, { scale: 1.6, tint: '#ffffff', vertexColors: true, vertexScale: 0.62, wear: true, key: 'kerb' });
     const buildings = buildingMaterial(t.plaster, t.roof);
     disposables.push(ground, areaGround, data.areaCover, outside, asphalt, kerb, buildings, data.cover as Texture, atlas);
     swap('ground', ground);
@@ -236,6 +241,9 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     const utility = buildUtility(wires, frame, groundAt, t.concrete);
     scene.add(utility.group);
     disposables.push(utility);
+    grass = buildGrass(frame, data.cover, t, { bounds: data.meta.bounds, groundAt, roads: dataset.manifest.roads, buildings: dataset.manifest.buildings });
+    scene.add(grass.mesh);
+    disposables.push(grass);
     const trunks = buildTrunks(data, frame, t.bark);
     scene.add(trunks.mesh);
     disposables.push(foliage, trunks);
@@ -275,6 +283,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     ready,
     render(camera) {
       foliage?.update(camera);
+      grass?.update(camera);
       updateShadow(camera);
       sky.position.copy(camera.position);
       FOLIAGE_UNIFORMS.prSunView.value.copy(PR_SUN_DIR).transformDirection(camera.matrixWorldInverse);

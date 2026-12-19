@@ -281,15 +281,17 @@ for m_, o_ in zip(fol_meta, offs):
     m_['byteOffset'] = o_
 
 # ---------------------------------------------------------------- trunks
+# Only voxels that survived wire stripping and debris removal count as crown.
+alive = ~(strip | debris)
 chm = np.zeros((H // 2, W // 2), np.float32)  # 1 m
 cx = np.clip(((ve - E0)).astype(int), 0, W // 2 - 1); cy = np.clip(((vn - N0)).astype(int), 0, H // 2 - 1)
-np.maximum.at(chm, (cy, cx), vh)
+np.maximum.at(chm, (cy[alive], cx[alive]), vh[alive])
 sm = ndimage.gaussian_filter(chm, 1.2)
 mx = ndimage.maximum_filter(sm, size=5)
 # Crown support: plenty of foliage around the peak (poles and wires carry very little).
 dens = ndimage.uniform_filter(np.zeros_like(chm) + 0, 1)
 occ2 = np.zeros_like(chm)
-np.add.at(occ2, (cy, cx), 1.0)
+np.add.at(occ2, (cy[alive], cx[alive]), 1.0)
 dens = ndimage.uniform_filter(occ2, size=5) * 25
 peaks = (sm == mx) & (sm > 3.0) & (chm > 3.5) & (dens > 40)
 py, px = np.nonzero(peaks)
@@ -301,6 +303,15 @@ if poles:
     dmin = np.min(np.hypot(te[:, None] - P[None, :, 0], tn[:, None] - P[None, :, 1]), axis=1)
     okt = dmin > 3.0
     te, tn, th, tg = te[okt], tn[okt], th[okt], tg[okt]
+# A trunk needs a crown: enough live foliage within 2.6 m around its upper half. Bare sticks
+# (unlisted poles, stripped service drops) fail this.
+from scipy.spatial import cKDTree
+av = alive & (vh > 1.5)
+kd = cKDTree(np.stack([ve[av], vn[av]], 1)); avh = vh[av]
+crown_ok = np.array([np.sum((avh[idx] > 0.45 * h_) & (avh[idx] < h_ + 1.0)) >= 30
+                     for idx, h_ in zip(kd.query_ball_point(np.stack([te, tn], 1), 2.6), th)], bool)
+print('trunks without crown dropped', int((~crown_ok).sum()))
+te, tn, th, tg = te[crown_ok], tn[crown_ok], th[crown_ok], tg[crown_ok]
 tr = np.zeros(len(te), dtype=[('e', '<f4'), ('n', '<f4'), ('g', '<f4'), ('h', '<f4'), ('r', '<f4')])
 tr['e'] = te - E0; tr['n'] = tn - N0; tr['g'] = tg; tr['h'] = th * rng.uniform(0.55, 0.75, len(te)); tr['r'] = 0.05 + th * rng.uniform(0.009, 0.016, len(te))
 tr.tofile(os.path.join(a.out, 'trunks.bin'))

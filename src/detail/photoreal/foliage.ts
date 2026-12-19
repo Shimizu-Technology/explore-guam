@@ -45,7 +45,7 @@ export const FOLIAGE_UNIFORMS = { prSunView: { value: new Vector3(0, 1, 0) } };
 const BILLBOARD_VERTEX = /* glsl */ `
   vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-  float fSize = instParam.x * 12.75;
+  float fSize = instParam.x * 14.0;
   float fAng = instParam.w * 6.2831853;
   vec2 corner = mat2(cos(fAng), sin(fAng), -sin(fAng), cos(fAng)) * position.xy;
   vec3 transformed = instPos + (camRight * corner.x + camUp * corner.y) * fSize;
@@ -59,7 +59,20 @@ const ATLAS_UV = /* glsl */ `
   #endif
 `;
 
+/** Keeps leaf coverage at distance: mip-averaged alpha would otherwise erode cards to dots. */
+const MIP_ALPHA = /* glsl */ `
+  #ifdef USE_MAP
+  {
+    vec2 tdx = dFdx(vMapUv * 2048.0), tdy = dFdy(vMapUv * 2048.0);
+    float mipL = max(0.0, 0.5 * log2(max(dot(tdx, tdx), dot(tdy, tdy))));
+    diffuseColor.a *= 1.0 + mipL * 0.22;
+  }
+  #endif
+  #include <alphatest_fragment>
+`;
+
 function patchCommon(shader: WebGLProgramParametersWithUniforms): void {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <alphatest_fragment>', MIP_ALPHA);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
       attribute vec3 instPos;

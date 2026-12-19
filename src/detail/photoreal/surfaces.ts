@@ -8,7 +8,7 @@ const WORLD_VARYING_VS = /* glsl */ `
   vPrWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 `;
 
-const NOISE_GLSL = /* glsl */ `
+export const NOISE_GLSL = /* glsl */ `
   float prHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float prNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -17,12 +17,36 @@ const NOISE_GLSL = /* glsl */ `
   }
   float prFbm(vec2 p) { return prNoise(p) * 0.55 + prNoise(p * 2.1 + 3.7) * 0.3 + prNoise(p * 4.3 + 9.1) * 0.15; }
   // Anti-tiling: blend two rotated, offset samples by a low-frequency noise.
+  // PR_LOD forces a blurred mip (for per-instance lookups, whose derivatives are zero).
+  #ifdef PR_LOD
+    #define prSample(t, uv) textureLod(t, uv, PR_LOD)
+  #else
+    #define prSample(t, uv) texture2D(t, uv)
+  #endif
   vec4 prTex(sampler2D t, vec2 uv) {
     float k = prNoise(uv * 0.11);
     vec2 uv2 = mat2(0.8, -0.6, 0.6, 0.8) * uv + vec2(0.37, 0.71);
-    return mix(texture2D(t, uv), texture2D(t, uv2), smoothstep(0.3, 0.7, k));
+    return mix(prSample(t, uv), prSample(t, uv2), smoothstep(0.3, 0.7, k));
   }
   vec3 prNormal(vec3 n) { return n * 2.0 - 1.0; }
+`;
+
+/**
+ * Lawn albedo shared by the ground splat and the grass blades (needs tGrass/tGrass2 and NOISE_GLSL):
+ * two grass scans, sun-dried yellow patches, darker weedy clumps and mid-scale mowing unevenness.
+ */
+export const LAWN_GLSL = /* glsl */ `
+  vec3 prLawn(vec2 wuv) {
+    float macro = prFbm(wuv * 0.045);
+    float macro2 = prFbm(wuv * 0.21 + 17.0);
+    vec3 grass = mix(prTex(tGrass, wuv / 2.6).rgb, prTex(tGrass2, wuv / 3.1).rgb, smoothstep(0.35, 0.75, macro));
+    grass = mix(grass, grass * vec3(1.22, 1.06, 0.66), smoothstep(0.5, 0.82, macro2) * 0.75);
+    grass = mix(grass, grass * vec3(0.72, 0.86, 0.66), smoothstep(0.58, 0.8, prFbm(wuv * 0.13 + 5.0)) * 0.8);
+    grass *= mix(0.84, 1.1, prNoise(wuv * 0.8 + 2.0));
+    // Wet-season greens: the scans read olive next to Guam's lawns.
+    float gl = dot(grass, vec3(0.3, 0.59, 0.11));
+    return mix(vec3(gl), grass, 1.18) * vec3(0.93, 1.02, 0.86);
+  }
 `;
 
 function addWorldVarying(shader: WebGLProgramParametersWithUniforms): void {
@@ -56,15 +80,13 @@ export function groundMaterial(frame: Frame, cover: Texture, bounds: CoverBounds
         uniform sampler2D prCover, tGrass, tGrass2, tLitter, tDirt, tConc, tMoss, nGrass, nLitter, nConc;
         uniform vec2 prOrigin, prSize;
         float prWCanopy, prWPave, prWShrub;`)
+      .replace('void main() {', `${LAWN_GLSL}\nvoid main() {`)
       .replace('#include <map_fragment>', `
         vec2 sampleEN = vec2(vPrWorld.x + prOrigin.x, prOrigin.y - vPrWorld.z);
         vec4 cov = texture2D(prCover, sampleEN / prSize);
         vec2 wuv = vec2(vPrWorld.x, -vPrWorld.z);
-        float macro = prFbm(wuv * 0.045);
         float macro2 = prFbm(wuv * 0.21 + 17.0);
-        vec3 grass = mix(prTex(tGrass, wuv / 2.6).rgb, prTex(tGrass2, wuv / 3.1).rgb, smoothstep(0.35, 0.75, macro));
-        // Sun-dried patches typical of Guam yards.
-        grass = mix(grass, grass * vec3(1.18, 1.05, 0.72), smoothstep(0.55, 0.85, macro2) * 0.6);
+        vec3 grass = prLawn(wuv);
         vec3 litter = mix(prTex(tLitter, wuv / 2.2).rgb, prTex(tMoss, wuv / 2.8).rgb, 0.35 + 0.3 * macro2);
         vec3 dirt = prTex(tDirt, wuv / 2.4).rgb;
         vec3 conc = prTex(tConc, wuv / 3.5).rgb * vec3(0.93, 0.92, 0.89);
@@ -99,8 +121,41 @@ export function groundMaterial(frame: Frame, cover: Texture, bounds: CoverBounds
 }
 
 /** World-mapped PBR surface for roads, kerbs and terrain outside the lidar sample. */
-export function worldMaterial(set: PbrSet, opts: { scale: number; tint?: string; normalStrength?: number; vertexColors?: boolean; roughness?: number; key: string }): MeshStandardMaterial {
+/** Asphalt wear: patch repairs, crack networks, oil and water stains (world-space, needs NOISE_GLSL). */
+const WEAR_GLSL = /* glsl */ `
+  {
+    vec2 wp = vec2(vPrWorld.x, -vPrWorld.z);
+    // Trench and pothole repairs: darker, newer rectangles on a rotated 7 m lattice.
+    vec2 pr = mat2(0.95, -0.31, 0.31, 0.95) * wp / 7.0;
+    vec2 ci = floor(pr), f = fract(pr);
+    vec2 lo = vec2(prHash(ci + 3.1), prHash(ci + 5.7)) * 0.45;
+    vec2 hi = lo + 0.22 + vec2(prHash(ci + 1.3), prHash(ci + 9.2)) * 0.35;
+    float edgeSoft = 0.015;
+    float inPatch = step(0.8, prHash(ci)) * smoothstep(lo.x - edgeSoft, lo.x, f.x) * smoothstep(hi.x + edgeSoft, hi.x, f.x)
+      * smoothstep(lo.y - edgeSoft, lo.y, f.y) * smoothstep(hi.y + edgeSoft, hi.y, f.y);
+    diffuseColor.rgb *= mix(1.0, 0.68, inPatch);
+    // Crack network: thin Voronoi borders, clustered where the pavement is old.
+    vec2 cp = (wp + vec2(prNoise(wp * 0.7), prNoise(wp * 0.7 + 9.0)) * 0.9) / 1.1;
+    vec2 cc = floor(cp);
+    float f1 = 9.0, f2 = 9.0;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+      vec2 g = cc + vec2(i, j);
+      vec2 o = g + vec2(prHash(g), prHash(g + 17.3));
+      float d = length(cp - o);
+      if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) { f2 = d; }
+    }
+    float crack = (1.0 - smoothstep(0.0, 0.03, f2 - f1)) * smoothstep(0.5, 0.75, prFbm(wp * 0.08 + 4.0)) * (1.0 - inPatch);
+    crack *= smoothstep(0.35, 0.6, prNoise(wp * 2.3 + 1.7));
+    diffuseColor.rgb *= 1.0 - 0.45 * crack;
+    // Oil drips and dried water marks.
+    diffuseColor.rgb *= mix(1.0, 0.82, smoothstep(0.62, 0.82, prFbm(wp * 0.45 + 11.0)));
+    diffuseColor.rgb *= mix(1.0, 1.08, smoothstep(0.6, 0.85, prFbm(wp * 0.12 + 23.0)));
+  }
+`;
+
+export function worldMaterial(set: PbrSet, opts: { scale: number; tint?: string; normalStrength?: number; vertexColors?: boolean; vertexScale?: number; wear?: boolean; roughness?: number; key: string }): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({ color: opts.tint ?? '#ffffff', roughness: opts.roughness ?? 1, metalness: 0, vertexColors: opts.vertexColors ?? false });
+  if (opts.vertexScale) mat.color.multiplyScalar(opts.vertexScale);
   const uniforms = { tCol: { value: set.color }, tNrm: { value: set.normal }, tRgh: { value: set.rough } };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -110,9 +165,11 @@ export function worldMaterial(set: PbrSet, opts: { scale: number; tint?: string;
       .replace('#include <map_fragment>', `
         vec2 wuv = vec2(vPrWorld.x, -vPrWorld.z) / ${opts.scale.toFixed(2)};
         diffuseColor.rgb *= prTex(tCol, wuv).rgb * mix(0.9, 1.1, prFbm(wuv * 0.3));
+        ${opts.wear ? WEAR_GLSL : ''}
       `)
       .replace('#include <roughnessmap_fragment>', `
-        float roughnessFactor = roughness * prTex(tRgh, wuv).g;
+        // Dry outdoor surfaces stay rough: the scan's roughness only modulates the top of the range.
+        float roughnessFactor = roughness * mix(0.82, 1.0, prTex(tRgh, wuv).g);
       `)
       .replace('#include <normal_fragment_maps>', `
         {
