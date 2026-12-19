@@ -11,6 +11,7 @@ import { fetchDetailDataset, sampleGrid } from '../../src/detail/detailData';
 import { buildStreetScene } from '../../src/detail/streetScene';
 import { epsg8693ToLocal } from '../../src/graphics/threeRenderer';
 import { rendererName } from '../../src/graphics/webgl2';
+import { attachPhotoreal } from '../../src/detail/photoreal';
 
 declare global {
   interface Window {
@@ -47,20 +48,32 @@ async function main(): Promise<void> {
   camera.position.set(x, y, z);
   camera.rotation.set((num('pitch', -4) * Math.PI) / 180, (-num('heading', dataset.manifest.start.heading) * Math.PI) / 180, 0);
   street.sky.position.set(x, 0, z);
+  const photoreal = q.get('photoreal') === '1'
+    ? attachPhotoreal(street.scene, renderer, { originE: origin.e, originN: origin.n }, { direct: q.get('post') === '0', tune: Object.fromEntries([...q.entries()].filter(([k]) => k.startsWith('t_')).map(([k, v]) => [k.slice(2), Number(v)])) })
+    : null;
+  if (photoreal) {
+    await photoreal.ready;
+    photoreal.resize(innerWidth, innerHeight, 1);
+  }
+  const draw = () => (photoreal ? photoreal.render(camera) : renderer.render(street.scene, camera));
+  camera.updateMatrixWorld();
   const t1 = performance.now();
-  renderer.render(street.scene, camera);
+  draw();
   renderer.getContext().finish();
   const firstFrameMs = performance.now() - t1;
   const frameMs: number[] = [];
   for (let i = 0; i < num('frames', 6); i += 1) {
     camera.rotation.y += 0.002;
+    camera.updateMatrixWorld();
     const t = performance.now();
-    renderer.render(street.scene, camera);
+    draw();
     renderer.getContext().finish();
     frameMs.push(performance.now() - t);
   }
   camera.rotation.set((num('pitch', -4) * Math.PI) / 180, (-num('heading', dataset.manifest.start.heading) * Math.PI) / 180, 0);
-  renderer.render(street.scene, camera);
+  camera.updateMatrixWorld();
+  draw();
+  (window as unknown as { __dbg: unknown }).__dbg = { street, renderer, camera };
   window.sceneryResult = {
     gpu: rendererName(renderer.getContext()),
     buildMs,
