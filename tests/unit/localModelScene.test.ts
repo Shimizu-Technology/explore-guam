@@ -1,7 +1,8 @@
+import { buildHouses } from '../../src/detail/photoreal/houses';
 import { fixtureRefs, localCentre, outlineRef } from '../localFixture';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { DirectionalLight, Mesh } from 'three';
+import { DirectionalLight, Mesh, MeshStandardMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   LOCAL_MODEL_FORMAT,
@@ -113,3 +114,41 @@ describe('Local exterior model scene integration', () => {
     }
   }, 30_000);
 });
+
+it('masks only the selected detailed house regardless of which layer loads first', () => {
+  const { buildings, roads, origin } = dataset.manifest;
+  const target = buildings.findIndex(b => b.roof?.status === 'measured');
+  const street = buildStreetScene(dataset, { quality: 'lite' });
+  const shell = new MeshStandardMaterial();
+  const houses = buildHouses({ originE: origin.e, originN: origin.n }, buildings, [], shell, {
+    groundAt: () => 160, roads,
+  });
+  const batches = houses.meshes.filter(mesh => mesh.name.startsWith('pr-house-'));
+  const snapshots = batches.map(mesh => mesh.geometry.getAttribute('position').array.slice());
+  const ctrl = createLocalModelSceneController(street.scene);
+  try {
+    expect(batches.length).toBeGreaterThanOrEqual(3);
+    for (const late of [true, false]) {
+      if (!late) ctrl.registerHouseBatches(batches);
+      ctrl.apply(buildSyntheticModelFor(buildings[target]!));
+      if (late) ctrl.registerHouseBatches(batches);
+      batches.forEach((mesh, i) => {
+        expect(mesh.geometry.groups).toHaveLength(buildings.length);
+        const { start, count } = mesh.geometry.groups[target]!;
+        const expected = snapshots[i]!.slice();
+        if (mesh.name === 'pr-house-shell') expect(count).toBeGreaterThan(0);
+        expected.fill(0, start * 3, (start + count) * 3);
+        expect(Buffer.from(mesh.geometry.getAttribute('position').array.buffer).equals(Buffer.from(expected.buffer))).toBe(true);
+      });
+      expect(ctrl.remove()).toBe(true);
+      batches.forEach((mesh, i) => {
+        expect(Buffer.from(mesh.geometry.getAttribute('position').array.buffer).equals(Buffer.from(snapshots[i]!.buffer))).toBe(true);
+      });
+    }
+  } finally {
+    ctrl.dispose();
+    houses.dispose();
+    shell.dispose();
+    street.dispose();
+  }
+}, 30_000);

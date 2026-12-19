@@ -47,6 +47,7 @@ function pick<T>(list: readonly T[], i: number, k: number): T {
 }
 
 class Builder {
+  readonly starts: number[] = [];
   readonly pos: number[] = [];
   readonly nrm: number[] = [];
   readonly col: number[] = [];
@@ -92,6 +93,11 @@ class Builder {
 
   geometry(): BufferGeometry {
     const g = new BufferGeometry();
+    // One material still draws as a single batch. Keep empty slices so the
+    // building index is identical in the shell, glazing, fittings and roofs.
+    this.starts.forEach((start, i) => {
+      g.addGroup(start, (this.starts[i + 1] ?? this.pos.length / 3) - start, 0);
+    });
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
     g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nrm), 3));
     g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
@@ -209,8 +215,8 @@ export interface HouseOptions {
   readonly blockMaterial?: Material;
 }
 
-/** A place a car can stand: centre (EPSG:8693), ground height, unit vector the nose points along. */
-export interface ParkingSpot { e: number; n: number; g: number; dirE: number; dirN: number }
+/** A place a car can stand: centre (EPSG:8693), pad height, nose direction and rise per metre toward the house. */
+export interface ParkingSpot { e: number; n: number; g: number; dirE: number; dirN: number; grade: number; crossGrade: number }
 
 export interface HouseMeshes {
   readonly meshes: Mesh[];
@@ -231,10 +237,16 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
   const G = new Builder(); // glass
   const M = new Builder(); // frames, grilles, doors, fittings (painted metal)
   const R = new Builder(); // metal roofs
+  const P = new Builder(); // paving stays in place when a local house replaces its shell
   const F = new Builder(); // block yard walls (concrete-block material)
   const L = (e: number, n: number, h: number): V3 => [e - frame.originE, h, frame.originN - n];
   const roadPts: EN[] = [];
   const parking: ParkingSpot[] = [];
+  // Slabs inferred from a hillside roof can be too steep for a parked car.
+  // Omit the prop instead of leaving a vehicle tipped up against a wall.
+  const park = (spot: ParkingSpot) => {
+    if (Math.hypot(spot.grade, spot.crossGrade) <= 0.12) parking.push(spot);
+  };
   const pads: EN[][] = [];
   const toEN = (v: V3): EN => [v[0] + frame.originE, frame.originN - v[2]];
   /** Chain-link panels [eA, nA, gA, eB, nB, gB, height]. */
@@ -285,12 +297,13 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
         const e = p[0] + oe * t, n = p[1] + on * t;
         return L(e, n, opts.groundAt(e, n) + 0.05);
       };
-      S.poly([q(a, t0), q(b, t0), q(b, t1), q(a, t1)], [0, 1, 0], DRIVE, [0, 0, 0, 0]);
+      P.poly([q(a, t0), q(b, t0), q(b, t1), q(a, t1)], [0, 1, 0], DRIVE, [0, 0, 0, 0]);
     }
     pads.push([a, b, [b[0] + oe * len, b[1] + on * len], [a[0] + oe * len, a[1] + on * len]]);
   };
 
   buildings.forEach((b, bi) => {
+    for (const batch of [S, G, M, R]) batch.starts.push(batch.pos.length / 3);
     const fit = roofs[bi];
     let ring = b.ring.slice() as EN[];
     if (signedArea(ring) < 0) ring = ring.reverse();
@@ -627,15 +640,20 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           const sm = (op.s0 + op.s1) / 2;
           const pe = ed.a[0] + al.x * sm + ed.out.x * 3.1;
           const pn = ed.a[1] + al.y * sm + ed.out.y * 3.1;
-          if (hash(bi, 41) < 0.6 && roadClearance(pe + ed.out.x * 2.6, pn + ed.out.y * 2.6) > 0.4) {
-            parking.push({ e: pe, n: pn, g: opts.groundAt(pe, pn), dirE: -ed.out.x, dirN: -ed.out.y });
-          }
           // Draped on the ground (lots slope), never below the door sill.
           const apron = [at(op.s0 - 0.3, 0, 0), at(op.s1 + 0.3, 0, 0), at(op.s1 + 0.3, 5.5, 0), at(op.s0 - 0.3, 5.5, 0)].map((v, k) => {
             const [e, n] = toEN(v);
             return [v[0], Math.max(opts.groundAt(e, n), k < 2 ? gs : -Infinity) + 0.06, v[2]] as V3;
           });
-          S.poly(apron, [0, 1, 0], new Color('#c9c5bb'), [0, 0, 0, 0]);
+          if (hash(bi, 41) < 0.6 && roadClearance(pe + ed.out.x * 2.6, pn + ed.out.y * 2.6) > 0.4) {
+            const near = (apron[0]![1] + apron[1]![1]) / 2;
+            const far = (apron[2]![1] + apron[3]![1]) / 2;
+            const grade = (near - far) / 5.5;
+            const across = (apron[1]![1] - apron[0]![1] + apron[2]![1] - apron[3]![1]) / 2;
+            const crossGrade = across / (op.s1 - op.s0 + 0.6) * (ed.out.x * al.y - ed.out.y * al.x);
+            park({ e: pe, n: pn, g: near - 3.1 * grade, dirE: -ed.out.x, dirN: -ed.out.y, grade, crossGrade });
+          }
+          P.poly(apron, [0, 1, 0], new Color('#c9c5bb'), [0, 0, 0, 0]);
           pads.push(apron.map(toEN));
           driveway(toEN(apron[3]!), toEN(apron[2]!), ed.out.x, ed.out.y);
         }
@@ -663,18 +681,19 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           for (const [sc, gc] of [[s0 + 0.2, gA], [s0 + w - 0.2, gB]] as const) {
             S.box(at(sc, depth, 0), [al.x, 0, -al.y], o, 0.16, 0.16, Math.min(gc, floor) - 0.3, slabTop - 0.25, wall);
           }
+          const outerHeight = Math.min(gA, gB) + 0.04;
+          const innerHeight = floor - 0.02;
           // One or two cars under it, nose in.
           for (const [f, k] of (w > 5 ? [[0.28, 42], [0.72, 43]] : [[0.5, 42]]) as [number, number][]) {
             if (hash(bi, k) > 0.75) continue;
             const ce = ed.a[0] + al.x * (s0 + w * f) + ed.out.x * (depth * 0.5);
             const cn = ed.a[1] + al.y * (s0 + w * f) + ed.out.y * (depth * 0.5);
-            parking.push({ e: ce, n: cn, g: opts.groundAt(ce, cn), dirE: -ed.out.x, dirN: -ed.out.y });
+            park({ e: ce, n: cn, g: (innerHeight + outerHeight) / 2, dirE: -ed.out.x, dirN: -ed.out.y, grade: (innerHeight - outerHeight) / depth, crossGrade: 0 });
           }
           // Concrete pad under it and out toward the street.
           const pad = new Color('#bdb8ae');
-          const gp = Math.min(gA, gB, floor);
-          const padPts = [at(s0, 0, floor - 0.02), at(s0 + w, 0, floor - 0.02), at(s0 + w, depth, Math.max(gp, Math.min(gA, gB)) + 0.04), at(s0, depth, Math.max(gp, Math.min(gA, gB)) + 0.04)];
-          S.poly(padPts, [0, 1, 0], pad, [0, 0, 0, 0]);
+          const padPts = [at(s0, 0, innerHeight), at(s0 + w, 0, innerHeight), at(s0 + w, depth, outerHeight), at(s0, depth, outerHeight)];
+          P.poly(padPts, [0, 1, 0], pad, [0, 0, 0, 0]);
           pads.push(padPts.map(toEN));
           driveway(toEN(padPts[3]!), toEN(padPts[2]!), ed.out.x, ed.out.y);
         }
@@ -750,6 +769,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
     meshes.push(mesh);
   };
   add(S, shell, 'pr-house-shell');
+  add(P, shell, 'pr-paving');
   if (opts.blockMaterial) add(F, opts.blockMaterial, 'pr-block-walls');
   else add(F, shell, 'pr-block-walls');
   add(G, glassMat, 'pr-house-glass');

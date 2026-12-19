@@ -115,8 +115,8 @@ export function foliageMaterial(atlas: Texture): MeshStandardMaterial {
         float h1 = fract(sin(dot(instPos.xz, vec2(12.9898, 78.233))) * 43758.5453);
         float h2 = fract(h1 * 7.13 + instPos.y * 0.37);
         float sh = instParam.y;
-        vec3 deep = vec3(0.36, 0.47, 0.27);
-        vec3 lit = vec3(0.43, 0.56, 0.27);
+        vec3 deep = vec3(0.48, 0.52, 0.41);
+        vec3 lit = vec3(0.55, 0.61, 0.34);
         vTint = mix(deep, lit, clamp(sh * 0.5 + h1 * 0.25 + 0.1, 0.0, 1.0));
         vTint *= mix(0.9, 1.06, h2);
         // Patchwise species tint (some yellower, some bluer) at ~12 m scale.
@@ -165,13 +165,13 @@ export function foliageMaterial(atlas: Texture): MeshStandardMaterial {
         reflectedLight.indirectSpecular *= 0.35;
         // Inside a crown most of the sky is hidden by other leaves: the open-sky irradiance
         // bleaches up-facing cards to a pale wash.
-        reflectedLight.indirectDiffuse *= 0.6;
+        reflectedLight.indirectDiffuse *= 0.85;
         // Rough-leaf sun specular at grazing angles turns whole cards white.
         reflectedLight.directSpecular *= 0.15;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // Light through the leaves when looking toward the sun.
         float prBack = pow(max(dot(normalize(vViewPosition), -prSunView), 0.0), 3.0);
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(0.8, 1.0, 0.45) * (0.05 + 0.22 * prBack);`);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(0.8, 1.0, 0.45) * (0.09 + 0.26 * prBack);`);
   };
   mat.customProgramCacheKey = () => 'pr-foliage';
   return mat;
@@ -186,7 +186,7 @@ export function foliageDepthMaterial(atlas: Texture): MeshDepthMaterial {
 
 /** Instanced leaf-cluster cards at every lidar foliage voxel, tiled with three levels of detail. */
 /** `lodAt`: distances (m) where tiles switch to the middle and far level of detail. */
-export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, lodAt: readonly [number, number] = [95, 260]): FoliageLayer {
+export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, lodAt: readonly [number, number] = [95, 260], onRefine?: () => void): FoliageLayer {
   const { meta } = data;
   const group = new Group();
   group.name = 'photoreal-foliage';
@@ -202,83 +202,104 @@ export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, 
   const tileCount = meta.tilesE * meta.tilesN;
   for (let t = 0; t < tileCount; t += 1) tiles.push([]);
   let instances = 0;
-  meta.foliage.forEach((level, li) => {
-    const view = new DataView(data.foliage, level.byteOffset, level.count * meta.foliageRecordBytes);
-    let rec = 0;
-    for (let t = 0; t < tileCount; t += 1) {
-      const nSrc = level.tileCounts[t] ?? 0;
-      if (nSrc === 0) continue;
-      // Near level: two smaller cards per voxel for a finer, denser leaf texture.
-      const dup = li === 0 ? 2 : 1;
-      const n = nSrc * dup;
-      const pos = new Float32Array(n * 3);
-      const param = new Uint8Array(n * 4);
-      const nrm = new Int8Array(n * 3);
-      const min = new Vector3(Infinity, Infinity, Infinity);
-      const max = new Vector3(-Infinity, -Infinity, -Infinity);
-      let seed = (t * 7919 + li * 104729) >>> 0;
-      for (let i = 0; i < n; i += 1) {
-        const copy = i % dup;
-        if (copy === 0 && i > 0) rec += 1;
-        const o = rec * meta.foliageRecordBytes;
-        const e = E0 + view.getUint16(o, true) / 50;
-        const nn = N0 + view.getUint16(o + 2, true) / 50;
-        const z = 100 + view.getUint16(o + 4, true) / 100;
-        const x = e - frame.originE;
-        const zz = frame.originN - nn;
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        const jx = copy ? ((seed >>> 8) & 255) / 255 - 0.5 : 0;
-        const jy = copy ? ((seed >>> 16) & 255) / 255 - 0.5 : 0;
-        const jz = copy ? ((seed >>> 4) & 255) / 255 - 0.5 : 0;
-        pos[i * 3] = x + jx * 0.6;
-        pos[i * 3 + 1] = z + jy * 0.5;
-        pos[i * 3 + 2] = zz + jz * 0.6;
-        min.min(new Vector3(x, z, zz));
-        max.max(new Vector3(x, z, zz));
-        param[i * 4] = dup > 1 ? Math.round(view.getUint8(o + 6) * (copy ? 0.62 : 0.78)) : view.getUint8(o + 6);
-        param[i * 4 + 1] = view.getUint8(o + 7);
-        param[i * 4 + 2] = view.getUint8(o + 11);
-        param[i * 4 + 3] = seed >>> 24;
-        // Stored (east, north, up) → scene (x, y, z) = (east, up, −north).
-        nrm[i * 3] = view.getInt8(o + 8);
-        nrm[i * 3 + 1] = view.getInt8(o + 10);
-        nrm[i * 3 + 2] = -view.getInt8(o + 9);
-      }
-      rec += 1;
-      const geom = new InstancedBufferGeometry();
-      geom.setAttribute('position', quad.position);
-      geom.setAttribute('uv', quad.uv);
-      geom.setAttribute('normal', quad.normal);
-      geom.setIndex(quad.index);
-      geom.setAttribute('instPos', new InstancedBufferAttribute(pos, 3));
-      geom.setAttribute('instParam', new InstancedBufferAttribute(param, 4, true));
-      geom.setAttribute('instNormal', new InstancedBufferAttribute(nrm, 3, true));
-      geom.instanceCount = n;
-      const centre = min.clone().add(max).multiplyScalar(0.5);
-      geom.boundingSphere = new Sphere(centre, min.distanceTo(max) / 2 + level.size * 2);
-      const mesh = new Mesh(geom, mat);
-      mesh.customDepthMaterial = depthMat;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.visible = false;
-      mesh.name = `foliage-l${li}-t${t}`;
-      group.add(mesh);
-      tiles[t]![li] = { mesh, centre };
-      instances += n;
+  const addTile = (li: number, t: number, view: DataView) => {
+    const level = meta.foliage[li]!;
+    const nSrc = level.tileCounts[t]!;
+    // Near level: two smaller cards per voxel for a finer, denser leaf texture.
+    const dup = li === 0 ? 2 : 1;
+    const n = nSrc * dup;
+    const pos = new Float32Array(n * 3);
+    const param = new Uint8Array(n * 4);
+    const nrm = new Int8Array(n * 3);
+    const min = new Vector3(Infinity, Infinity, Infinity);
+    const max = new Vector3(-Infinity, -Infinity, -Infinity);
+    let seed = (t * 7919 + li * 104729) >>> 0;
+    for (let i = 0; i < n; i += 1) {
+      const copy = i % dup;
+      const o = Math.floor(i / dup) * meta.foliageRecordBytes;
+      const e = E0 + view.getUint16(o, true) / 50;
+      const nn = N0 + view.getUint16(o + 2, true) / 50;
+      const z = 100 + view.getUint16(o + 4, true) / 100;
+      const x = e - frame.originE;
+      const zz = frame.originN - nn;
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const jx = copy ? ((seed >>> 8) & 255) / 255 - 0.5 : 0;
+      const jy = copy ? ((seed >>> 16) & 255) / 255 - 0.5 : 0;
+      const jz = copy ? ((seed >>> 4) & 255) / 255 - 0.5 : 0;
+      pos[i * 3] = x + jx * 0.6;
+      pos[i * 3 + 1] = z + jy * 0.5;
+      pos[i * 3 + 2] = zz + jz * 0.6;
+      min.min(new Vector3(x, z, zz));
+      max.max(new Vector3(x, z, zz));
+      param[i * 4] = dup > 1 ? Math.round(view.getUint8(o + 6) * (copy ? 0.62 : 0.78)) : view.getUint8(o + 6);
+      param[i * 4 + 1] = view.getUint8(o + 7);
+      param[i * 4 + 2] = view.getUint8(o + 11);
+      param[i * 4 + 3] = seed >>> 24;
+      // Stored (east, north, up) → scene (x, y, z) = (east, up, −north).
+      nrm[i * 3] = view.getInt8(o + 8);
+      nrm[i * 3 + 1] = view.getInt8(o + 10);
+      nrm[i * 3 + 2] = -view.getInt8(o + 9);
     }
+    const geom = new InstancedBufferGeometry();
+    geom.setAttribute('position', quad.position);
+    geom.setAttribute('uv', quad.uv);
+    geom.setAttribute('normal', quad.normal);
+    geom.setIndex(quad.index);
+    geom.setAttribute('instPos', new InstancedBufferAttribute(pos, 3));
+    geom.setAttribute('instParam', new InstancedBufferAttribute(param, 4, true));
+    geom.setAttribute('instNormal', new InstancedBufferAttribute(nrm, 3, true));
+    geom.instanceCount = n;
+    const centre = min.clone().add(max).multiplyScalar(0.5);
+    geom.boundingSphere = new Sphere(centre, min.distanceTo(max) / 2 + level.size * 2);
+    const mesh = new Mesh(geom, mat);
+    mesh.customDepthMaterial = depthMat;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.visible = false;
+    mesh.name = `foliage-l${li}-t${t}`;
+    group.add(mesh);
+    tiles[t]![li] = { mesh, centre };
+    instances += n;
+  };
+
+  const base = data.nearTile ? meta.foliage[1]!.byteOffset : 0;
+  meta.foliage.forEach((level, li) => {
+    if (li === 0 && data.nearTile) return;
+    let offset = level.byteOffset - base;
+    level.tileCounts.forEach((count, t) => {
+      const bytes = count * meta.foliageRecordBytes;
+      if (count) addTile(li, t, new DataView(data.foliage, offset, bytes));
+      offset += bytes;
+    });
   });
+
+  let disposed = false;
+  const requested = new Set<number>();
+  function refine(t: number) {
+    const count = meta.foliage[0]!.tileCounts[t];
+    if (!count || !data.nearTile || requested.has(t)) return;
+    requested.add(t);
+    void data.nearTile(t).then((bytes) => {
+      if (disposed || bytes.byteLength !== count * meta.foliageRecordBytes) return;
+      addTile(0, t, new DataView(bytes));
+      onRefine?.();
+    }).catch(() => {
+      // Keep the middle level if an optional tile fails. Retry on re-entry.
+    });
+  }
 
   const camPos = new Vector3();
   return {
     group,
-    instances,
+    get instances() { return instances; },
     update(camera: Camera) {
       camera.getWorldPosition(camPos);
-      for (const list of tiles) {
+      for (const [t, list] of tiles.entries()) {
         let chosen = -1;
-        const ref = list.find(Boolean);
+        const ref = list[1] ?? list.find(Boolean);
         if (ref) {
           const d = Math.hypot(camPos.x - ref.centre.x, (camPos.y - ref.centre.y) * 0.6, camPos.z - ref.centre.z);
+          if (!list[0] && d < lodAt[0] + 15) refine(t);
           chosen = d < lodAt[0] ? 0 : d < lodAt[1] ? 1 : 2;
           while (chosen < list.length - 1 && !list[chosen]) chosen += 1;
         }
@@ -288,6 +309,7 @@ export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, 
       }
     },
     dispose() {
+      disposed = true;
       group.traverse((o) => {
         if (o instanceof Mesh) o.geometry.dispose();
       });
@@ -328,6 +350,7 @@ export function buildTrunks(data: PhotorealData, frame: Frame, bark: PbrSet): { 
   return {
     mesh,
     dispose() {
+      mesh.dispose();
       geom.dispose();
       mat.dispose();
     },
@@ -335,7 +358,7 @@ export function buildTrunks(data: PhotorealData, frame: Frame, bark: PbrSet): { 
 }
 
 /** Coarse cards over the backdrop canopy, set on the drawn backdrop surface. */
-export function buildAreaFoliage(buf: ArrayBuffer, frame: Frame, groundAt: (e: number, n: number) => number, mat: MeshStandardMaterial, depthMat: MeshDepthMaterial): Mesh {
+export function buildAreaFoliage(buf: ArrayBuffer, frame: Frame, groundAt: (e: number, n: number) => number, mat: MeshStandardMaterial, depthMat: MeshDepthMaterial): Mesh<InstancedBufferGeometry, MeshStandardMaterial> {
   const AE0 = 263500;
   const AN0 = 1491250;
   const view = new DataView(buf);

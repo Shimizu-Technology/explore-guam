@@ -224,7 +224,8 @@ export function buildCars(frame: Frame, spots: readonly ParkingSpot[]): CarLayer
   const q = new Quaternion();
   const pos = new Vector3();
   const one = new Vector3(1, 1, 1);
-  const xAxis = new Vector3(1, 0, 0);
+  const across = new Vector3();
+  const up = new Vector3();
   const dir = new Vector3();
   TYPES.forEach((t, ti) => {
     const list = byType[ti]!;
@@ -261,9 +262,13 @@ export function buildCars(frame: Frame, spots: readonly ParkingSpot[]): CarLayer
     ];
     list.forEach((s, i) => {
       // Local frame: x east, z south. The profile's +x is the nose.
-      dir.set(s.dirE, 0, -s.dirN).normalize();
-      q.setFromUnitVectors(xAxis, dir);
-      pos.set(s.e - frame.originE, s.g + 0.02, frame.originN - s.n);
+      // Fit the rigid body to the driveway, preserving pitch and crossfall.
+      dir.set(s.dirE, s.grade, -s.dirN).normalize();
+      across.set(s.dirN, s.crossGrade, s.dirE);
+      up.crossVectors(across, dir).normalize();
+      across.crossVectors(dir, up);
+      q.setFromRotationMatrix(m.makeBasis(dir, up, across));
+      pos.set(s.e - frame.originE, s.g, frame.originN - s.n);
       m.compose(pos, q, one);
       for (const mesh of meshes) mesh.setMatrixAt(i, m);
       meshes[0]!.setColorAt(i, new Color(PAINTS[Math.floor(hash(i * 7 + ti, 3) * PAINTS.length) % PAINTS.length]!));
@@ -273,6 +278,7 @@ export function buildCars(frame: Frame, spots: readonly ParkingSpot[]): CarLayer
       mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       group.add(mesh);
+      disposables.push(mesh);
     }
     disposables.push(body, gl, tyreG, rimG, lampG);
   });

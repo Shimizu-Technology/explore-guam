@@ -161,12 +161,12 @@ const ROAD_GLSL = /* glsl */ `
     track *= mix(0.55, 1.0, prNoise(rp * 0.6 + 2.0));
     float oil = (1.0 - smoothstep(0.08, 0.38, dl)) * feat * smoothstep(0.35, 0.7, prFbm(rp * 0.5 + 7.0));
     prTrackW = track;
-    diffuseColor.rgb *= 1.0 - 0.06 * track;
-    diffuseColor.rgb *= 1.0 - 0.14 * oil;
+    diffuseColor.rgb *= 1.0 - 0.13 * track;
+    diffuseColor.rgb *= 1.0 - 0.21 * oil;
     // Edge: wind-blown coral sand and loose aggregate, patchy, widest where the verge is bare.
-    float edge = smoothstep(hw - 1.1, hw - 0.05, ao) * step(0.5, hw);
+    float edge = smoothstep(hw - 0.85, hw - 0.05, ao + 0.32 * (prNoise(rp * 2.3) - 0.5)) * step(0.5, hw);
     float sand = edge * smoothstep(0.3, 0.75, prFbm(rp * 0.35 + 13.0) + edge * 0.3);
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.32, 1.24, 1.08), sand * 0.75);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.32, 1.24, 1.08), sand * 0.9);
     float grit = prHash(floor(rp * 22.0));
     diffuseColor.rgb *= 1.0 + (grit - 0.5) * 0.35 * edge * prResolve(rp, 0.05);
   }
@@ -194,8 +194,8 @@ const WEAR_GLSL = /* glsl */ `
     vec2 lo = vec2(prHash(ci + 3.1), prHash(ci + 5.7)) * 0.45;
     vec2 hi = lo + 0.22 + vec2(prHash(ci + 1.3), prHash(ci + 9.2)) * 0.35;
     float edgeSoft = 0.015 + 0.04 * prNoise(wp * 1.3);
-    float inPatch = step(0.8, prHash(ci)) * smoothstep(lo.x - edgeSoft, lo.x, f.x) * smoothstep(hi.x + edgeSoft, hi.x, f.x)
-      * smoothstep(lo.y - edgeSoft, lo.y, f.y) * smoothstep(hi.y + edgeSoft, hi.y, f.y);
+    float inPatch = step(0.8, prHash(ci)) * smoothstep(lo.x - edgeSoft, lo.x, f.x) * (1.0 - smoothstep(hi.x, hi.x + edgeSoft, f.x))
+      * smoothstep(lo.y - edgeSoft, lo.y, f.y) * (1.0 - smoothstep(hi.y, hi.y + edgeSoft, f.y));
     // Patches age too: most are only a little darker than the road around them.
     diffuseColor.rgb *= mix(1.0, mix(0.72, 0.9, prHash(ci + 7.7)), inPatch);
     // Crack network: thin Voronoi borders, clustered where the pavement is old.

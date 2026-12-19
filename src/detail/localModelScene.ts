@@ -19,10 +19,11 @@ interface ActiveLocalSwap {
   readonly buildingIndex: number;
   readonly mesh: Mesh;
   readonly material: MeshLambertMaterial;
-  readonly savedSlices: readonly SavedSlice[];
+  readonly savedSlices: SavedSlice[];
 }
 
 export interface LocalModelSceneController {
+  registerHouseBatches(meshes: readonly Mesh[]): void;
   apply(model: PreparedLocalModel): void;
   remove(): boolean;
   isActive(): boolean;
@@ -77,6 +78,12 @@ function markSunShadowDirty(scene: Scene): void {
  */
 export function createLocalModelSceneController(scene: Scene): LocalModelSceneController {
   let active: ActiveLocalSwap | null = null;
+  const houseBatches = new Set<Mesh>();
+  function maskHouse(mesh: Mesh): void {
+    if (!active) return;
+    const slice = hideGroupSlice(mesh, active.buildingIndex);
+    if (slice) active.savedSlices.push(slice);
+  }
 
   const restoreActive = (): boolean => {
     if (!active) return false;
@@ -93,6 +100,16 @@ export function createLocalModelSceneController(scene: Scene): LocalModelSceneCo
   };
 
   return {
+    // The optional scenery can arrive after a visitor has chosen a file.
+    registerHouseBatches(meshes) {
+      for (const mesh of meshes) {
+        if (houseBatches.has(mesh)) continue;
+        houseBatches.add(mesh);
+        maskHouse(mesh);
+      }
+      if (active) markSunShadowDirty(scene);
+    },
+
     apply(prepared: PreparedLocalModel): void {
       const buildingsMesh = getBatchedMesh(scene, 'buildings');
       const undersidesMesh = getBatchedMesh(scene, 'building-undersides');
@@ -124,6 +141,7 @@ export function createLocalModelSceneController(scene: Scene): LocalModelSceneCo
         material,
         savedSlices,
       };
+      houseBatches.forEach(maskHouse);
       markSunShadowDirty(scene);
     },
 
@@ -141,6 +159,7 @@ export function createLocalModelSceneController(scene: Scene): LocalModelSceneCo
 
     dispose(): void {
       restoreActive();
+      houseBatches.clear();
     },
   };
 }

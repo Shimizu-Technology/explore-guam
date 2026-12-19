@@ -36,8 +36,8 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 const GradeShader = {
   name: 'PhotorealGrade',
   uniforms: {
-    tDiffuse: { value: null }, saturation: { value: 1.1 }, contrast: { value: 1.07 }, vignette: { value: 0.28 },
-    texel: { value: new Vector2(1 / 1280, 1 / 800) }, sharpen: { value: 0.35 }, fringe: { value: 0.006 }, grain: { value: 0.03 }, seed: { value: 0 },
+    tDiffuse: { value: null }, saturation: { value: 1.04 }, contrast: { value: 1.03 }, vignette: { value: 0.16 },
+    texel: { value: new Vector2(1 / 1280, 1 / 800) }, sharpen: { value: 0.17 }, fringe: { value: 0.0008 }, grain: { value: 0.006 }, seed: { value: 0 },
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   // A camera's signature on top of the grade: lateral colour fringing toward the frame edges, the
@@ -65,7 +65,7 @@ const GradeShader = {
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
-import { loadLeafAtlas, loadPbr, loadPhotorealData, type PbrSet, type TextureName } from './assets';
+import { fetchAsset, loadLeafAtlas, loadPbr, loadPhotorealData, type PbrSet, type TextureName } from './assets';
 import { FOLIAGE_UNIFORMS, buildAreaFoliage, buildFoliage, buildTrunks, foliageDepthMaterial, foliageMaterial, type FoliageLayer, type Frame } from './foliage';
 import { NOISE_GLSL, buildingMaterial, groundMaterial, worldMaterial } from './surfaces';
 import { buildHouses, type RoofFit } from './houses';
@@ -84,7 +84,8 @@ export interface PhotorealLayer {
   /** Renders one frame through the HDR pipeline. */
   render(camera: PerspectiveCamera): void;
   resize(width: number, height: number, pixelRatio: number): void;
-  readonly ready: Promise<void>;
+  readonly houseBatches: readonly Mesh[];
+  invalidateLighting(): void;
   dispose(): void;
 }
 
@@ -94,7 +95,7 @@ export interface PhotorealOptions {
   /** Debug: render straight to the canvas without the HDR post chain. */
   readonly direct?: boolean;
   /**
-   * Phone tier: 2048 shadows, 2x MSAA, no GTAO, 0.8 render scale, a smaller grass ring and nearer
+   * Phone tier: 2048 shadows, 2x MSAA, no GTAO, 0.95 render scale, a smaller grass ring and nearer
    * foliage level-of-detail switches.
    */
   readonly lite?: boolean;
@@ -107,13 +108,35 @@ export interface PhotorealOptions {
  * planting, PBR materials replace flat colours, and frames render through a physically based
  * sky, image-based light, a camera-following sun shadow, GTAO and AgX tone mapping.
  */
-export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: DetailDataset, opts: PhotorealOptions = {}): PhotorealLayer {
+export async function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: DetailDataset, opts: PhotorealOptions = {}): Promise<PhotorealLayer> {
+  // Leave every standard mesh and light intact until all required files arrive.
+  // A late response must never modify a street the visitor has already left.
+  if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('HDR unavailable');
+  const names: TextureName[] = ['grass', 'grass2', 'litter', 'dirt', 'concrete', 'moss', 'asphalt', 'plaster', 'roof', 'bark'];
+  const [data, atlas, roofs, wires, ...sets] = await Promise.all([
+    loadPhotorealData(opts.signal),
+    loadLeafAtlas(),
+    fetchAsset('roofs.json', opts.signal).then((r) => r.json() as Promise<(RoofFit | null)[]>),
+    fetchAsset('wires.json', opts.signal).then((r) => r.json() as Promise<WireData>),
+    ...names.map((n) => loadPbr(n)),
+  ]);
+  opts.signal?.throwIfAborted();
+  if (!Array.isArray(roofs) || roofs.length !== dataset.manifest.buildings.length ||
+      roofs.some(roof => roof !== null && (![roof.peak, roof.eave, roof.angle].every(Number.isFinite) ||
+        !['flat', 'hip', 'gable'].includes(roof.kind))) ||
+      !Array.isArray(wires?.poles) || !Array.isArray(wires.spans) ||
+      wires.poles.some(pole => !Array.isArray(pole) || pole.length !== 3 || !pole.every(Number.isFinite)) ||
+      wires.spans.some(span => !Array.isArray(span) || span.length !== 2 ||
+        span.some(i => !Number.isInteger(i) || i < 0 || i >= wires.poles.length))) {
+    throw new Error('Incompatible street assets');
+  }
+
   const frame: Frame = { originE: dataset.manifest.origin.e, originN: dataset.manifest.origin.n };
   const groundAt = (e: number, n: number) => drawnHeight(dataset.ground, GROUND_STRIDE, e, n);
   const backdropAt = (e: number, n: number) => drawnHeight(dataset.backdrop, 1, e, n) - BACKDROP_SINK_M;
   const tune = (k: string, d: number) => opts.tune?.[k] ?? d;
   const lite = opts.lite === true;
-  const renderScale = lite ? 0.8 : 1;
+  const renderScale = lite ? 0.95 : 1;
   const disposables: { dispose(): void }[] = [];
   const replaced = new Map<Mesh, Material | Material[]>();
 
@@ -202,7 +225,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   disposables.push(groundDome.geometry, groundDome.material);
   const envRt = pmrem.fromScene(envScene, 0.02, 0.1, 1000);
   scene.environment = envRt.texture;
-  scene.environmentIntensity = tune('envI', 0.08);
+  scene.environmentIntensity = tune('envI', 0.105);
   disposables.push(envRt, pmrem, envSky.geometry, envSky.material);
 
   const sun = scene.getObjectByName('sun') as DirectionalLight | undefined;
@@ -236,12 +259,12 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   const output = new OutputPass();
   const ldrRt = new WebGLRenderTarget(size.x, size.y);
   const grade = new ShaderPass(GradeShader);
-  grade.uniforms.saturation!.value = tune('saturation', 1.1);
-  grade.uniforms.contrast!.value = tune('contrast', 1.07);
-  grade.uniforms.vignette!.value = tune('vignette', 0.28);
-  grade.uniforms.sharpen!.value = tune('sharpen', 0.35);
-  grade.uniforms.fringe!.value = tune('fringe', 0.006);
-  grade.uniforms.grain!.value = tune('grain', 0.03);
+  grade.uniforms.saturation!.value = tune('saturation', 1.04);
+  grade.uniforms.contrast!.value = tune('contrast', 1.03);
+  grade.uniforms.vignette!.value = tune('vignette', 0.16);
+  grade.uniforms.sharpen!.value = tune('sharpen', 0.17);
+  grade.uniforms.fringe!.value = tune('fringe', 0.0008);
+  grade.uniforms.grain!.value = tune('grain', 0.006);
   (grade.uniforms.texel!.value as Vector2).set(1 / size.x, 1 / size.y);
   grade.renderToScreen = true;
   disposables.push(ldrRt, grade);
@@ -324,79 +347,72 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
       }
     });
   };
-  const names: TextureName[] = ['grass', 'grass2', 'litter', 'dirt', 'concrete', 'moss', 'asphalt', 'plaster', 'roof', 'bark'];
-  const ready = (async () => {
-    const [data, atlas, roofs, wires, ...sets] = await Promise.all([
-      loadPhotorealData(opts.signal),
-      loadLeafAtlas(),
-      fetch('/photoreal/data/roofs.json', { signal: opts.signal }).then((r) => r.json() as Promise<(RoofFit | null)[]>),
-      fetch('/photoreal/data/wires.json', { signal: opts.signal }).then((r) => r.json() as Promise<WireData>),
-      ...names.map((n) => loadPbr(n)),
-    ]);
-    const t = Object.fromEntries(names.map((n, i) => [n, sets[i]!])) as Record<TextureName, PbrSet>;
-    const ground = groundMaterial(frame, data.cover, data.meta.bounds, t);
-    const areaGround = groundMaterial(frame, data.areaCover, { minE: 263500, maxE: 265000, minN: 1491250, maxN: 1493000 }, t);
-    areaGround.customProgramCacheKey = () => 'pr-ground-area';
-    // Far apron: canopy-toned and plain; it sits in haze beyond the lidar backdrop.
-    const outside = new MeshStandardMaterial({ vertexColors: true, color: '#5d6d45', roughness: 1 });
-    // Vertex colours carry the street's crown, wheel-track, shoulder and gutter shading; the
-    // scale lifts them back to the measured asphalt albedo.
-    const asphalt = worldMaterial(t.asphalt, { scale: 3.2, tint: '#f6f0e4', vertexColors: true, vertexScale: 2.0, wear: true, road: 'asphalt', roughness: 1, key: 'asphalt', normalStrength: 0.8 });
-    const kerb = worldMaterial(t.concrete, { scale: 1.6, tint: '#ffffff', vertexColors: true, vertexScale: 0.62, wear: true, road: 'kerb', key: 'kerb' });
-    const buildings = buildingMaterial(t.plaster, t.roof);
-    disposables.push(ground, areaGround, data.areaCover, outside, asphalt, kerb, buildings, data.cover as Texture, atlas);
-    swap('ground', ground);
-    swap('backdrop', areaGround);
-    swap('edge-strip', areaGround);
-    swap('apron', outside);
-    swap('roads', asphalt);
-    swap('road-edges', kerb);
-    for (const name of ['buildings', 'building-undersides']) {
-      const o = scene.getObjectByName(name);
-      if (o) o.visible = false;
-    }
-    const blockWalls = buildingMaterial(t.plaster, t.roof, { block: true });
-    disposables.push(blockWalls);
-    const houses = buildHouses(frame, dataset.manifest.buildings, roofs, buildings, { groundAt, roads: dataset.manifest.roads, blockMaterial: blockWalls });
-    for (const m of houses.meshes) scene.add(m);
-    disposables.push(houses);
-    const cars = buildCars(frame, houses.parking);
-    scene.add(cars.group);
-    useProbe(cars.group);
-    for (const m of houses.meshes) useProbe(m, ['pr-house-glass']);
-    disposables.push(cars);
-    const props = buildProps(frame, dataset.manifest.roads, houses.pads, groundAt);
-    scene.add(props.group);
-    disposables.push(props);
-    // Lidar building blocks around the sample, on the drawn backdrop.
-    const blockBuildings = data.areaBlocks.map((bk, i) => {
-      const ca = Math.cos(bk.a), sa = Math.sin(bk.a);
-      const ring = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([su, sv]) => [bk.e + su * bk.hu * ca - sv * bk.hv * sa, bk.n + su * bk.hu * sa + sv * bk.hv * ca] as [number, number]);
-      const g = Math.min(...ring.map(([e, n]) => backdropAt(e, n)));
-      return { id: `area-${i}`, ring, base: g - 0.6, top: g + Math.max(2.8, bk.top - bk.g), storeys: 1, area: bk.hu * bk.hv * 4, centreInside: false };
-    });
-    const blockFits = blockBuildings.map((bb) => ({ kind: 'flat' as const, eave: bb.top, peak: bb.top, angle: 0, bright: 0.7, ground: bb.base + 0.6, measured: true }));
-    const areaHouses = buildHouses(frame, blockBuildings, blockFits, buildings, { groundAt: backdropAt, roads: [] });
-    for (const m of areaHouses.meshes) scene.add(m);
-    disposables.push(areaHouses);
-    const areaFoliage = buildAreaFoliage(data.areaFoliage, frame, backdropAt, foliageMaterial(atlas), foliageDepthMaterial(atlas));
-    scene.add(areaFoliage);
-    disposables.push(areaFoliage.geometry);
-    foliage = buildFoliage(data, frame, atlas, lite ? [60, 170] : [95, 260]);
-    scene.add(foliage.group);
-    const utility = buildUtility(wires, frame, groundAt, t.concrete);
-    scene.add(utility.group);
-    disposables.push(utility);
-    grass = buildGrass(frame, data.cover, t, { bounds: data.meta.bounds, groundAt, roads: dataset.manifest.roads, buildings: dataset.manifest.buildings, pads: houses.pads, ...(lite ? { radius: 10, cell: 0.3 } : {}) });
-    scene.add(grass.mesh);
-    disposables.push(grass);
-    const trunks = buildTrunks(data, frame, t.bark);
-    scene.add(trunks.mesh);
-    disposables.push(foliage, trunks);
+  const t = Object.fromEntries(names.map((n, i) => [n, sets[i]!])) as Record<TextureName, PbrSet>;
+  const ground = groundMaterial(frame, data.cover, data.meta.bounds, t);
+  const areaGround = groundMaterial(frame, data.areaCover, { minE: 263500, maxE: 265000, minN: 1491250, maxN: 1493000 }, t);
+  areaGround.customProgramCacheKey = () => 'pr-ground-area';
+  // Far apron: canopy-toned and plain; it sits in haze beyond the lidar backdrop.
+  const outside = new MeshStandardMaterial({ vertexColors: true, color: '#5d6d45', roughness: 1 });
+  // Vertex colours carry the street's crown, wheel-track, shoulder and gutter shading; the
+  // scale lifts them back to the measured asphalt albedo.
+  const asphalt = worldMaterial(t.asphalt, { scale: 3.2, tint: '#f6f0e4', vertexColors: true, vertexScale: 2.0, wear: true, road: 'asphalt', roughness: 1, key: 'asphalt', normalStrength: 0.8 });
+  const kerb = worldMaterial(t.concrete, { scale: 1.6, tint: '#ffffff', vertexColors: true, vertexScale: 0.62, wear: true, road: 'kerb', key: 'kerb' });
+  const buildings = buildingMaterial(t.plaster, t.roof);
+  disposables.push(ground, areaGround, data.areaCover, outside, asphalt, kerb, buildings, data.cover as Texture, atlas);
+  swap('ground', ground);
+  swap('backdrop', areaGround);
+  swap('edge-strip', areaGround);
+  swap('apron', outside);
+  swap('roads', asphalt);
+  swap('road-edges', kerb);
+  for (const name of ['buildings', 'building-undersides']) {
+    const o = scene.getObjectByName(name);
+    if (o) o.visible = false;
+  }
+  const blockWalls = buildingMaterial(t.plaster, t.roof, { block: true });
+  disposables.push(blockWalls);
+  const houses = buildHouses(frame, dataset.manifest.buildings, roofs, buildings, { groundAt, roads: dataset.manifest.roads, blockMaterial: blockWalls });
+  for (const m of houses.meshes) scene.add(m);
+  disposables.push(houses);
+  const cars = buildCars(frame, houses.parking);
+  scene.add(cars.group);
+  useProbe(cars.group);
+  for (const m of houses.meshes) useProbe(m, ['pr-house-glass']);
+  disposables.push(cars);
+  const props = buildProps(frame, dataset.manifest.roads, houses.pads, groundAt);
+  scene.add(props.group);
+  disposables.push(props);
+  // Lidar building blocks around the sample, on the drawn backdrop.
+  const blockBuildings = data.areaBlocks.map((bk, i) => {
+    const ca = Math.cos(bk.a), sa = Math.sin(bk.a);
+    const ring = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([su, sv]) => [bk.e + su * bk.hu * ca - sv * bk.hv * sa, bk.n + su * bk.hu * sa + sv * bk.hv * ca] as [number, number]);
+    const g = Math.min(...ring.map(([e, n]) => backdropAt(e, n)));
+    return { id: `area-${i}`, ring, base: g - 0.6, top: g + Math.max(2.8, bk.top - bk.g), storeys: 1, area: bk.hu * bk.hv * 4, centreInside: false };
+  });
+  const blockFits = blockBuildings.map((bb) => ({ kind: 'flat' as const, eave: bb.top, peak: bb.top, angle: 0, bright: 0.7, ground: bb.base + 0.6, measured: true }));
+  const areaHouses = buildHouses(frame, blockBuildings, blockFits, buildings, { groundAt: backdropAt, roads: [] });
+  for (const m of areaHouses.meshes) scene.add(m);
+  disposables.push(areaHouses);
+  const areaFoliage = buildAreaFoliage(data.areaFoliage, frame, backdropAt, foliageMaterial(atlas), foliageDepthMaterial(atlas));
+  scene.add(areaFoliage);
+  disposables.push(areaFoliage.geometry, areaFoliage.material);
+  if (areaFoliage.customDepthMaterial) disposables.push(areaFoliage.customDepthMaterial);
+  foliage = buildFoliage(data, frame, atlas, lite ? [60, 170] : [95, 260], () => {
     shadowCentre.set(Infinity, 0, 0);
     opts.onInvalidate?.();
-  })();
-  ready.catch(() => {});
+  });
+  scene.add(foliage.group);
+  const utility = buildUtility(wires, frame, groundAt, t.concrete);
+  scene.add(utility.group);
+  disposables.push(utility);
+  grass = buildGrass(frame, data.cover, t, { bounds: data.meta.bounds, groundAt, roads: dataset.manifest.roads, buildings: dataset.manifest.buildings, pads: houses.pads, ...(lite ? { radius: 10, cell: 0.3 } : {}) });
+  scene.add(grass.mesh);
+  disposables.push(grass);
+  const trunks = buildTrunks(data, frame, t.bark);
+  scene.add(trunks.mesh);
+  disposables.push(foliage, trunks);
+  shadowCentre.set(Infinity, 0, 0);
+  opts.onInvalidate?.();
 
   // --- camera-following sun shadow ----------------------------------------------------
   const camPos = new Vector3();
@@ -442,7 +458,11 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
   };
 
   return {
-    ready,
+    houseBatches: houses.meshes.filter((mesh) => mesh.geometry.groups.length > 0),
+    invalidateLighting() {
+      probeAt.set(Infinity, 0, 0);
+      shadowCentre.set(Infinity, 0, 0);
+    },
     render(camera) {
       foliage?.update(camera);
       grass?.update(camera);

@@ -213,9 +213,9 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   const photorealParam = new URLSearchParams(window.location.search).get('photoreal');
   const wantPhotoreal = !hud.software && photorealParam !== '0';
   let photoreal: PhotorealLayer | null = null;
-  let photorealLive = false;
+  const sceneryAbort = new AbortController();
   const draw = () => {
-    if (photoreal && photorealLive) photoreal.render(camera);
+    if (photoreal) photoreal.render(camera);
     else renderer.render(street.scene, camera);
   };
 
@@ -668,25 +668,32 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
   hud.layer.dataset.rendered = 'true';
   if (wantPhotoreal) {
     hud.layer.dataset.photoreal = 'loading';
-    hud.noticeText.textContent = 'Loading the photo-real street…';
+    const loadingMessage = 'Adding trees, textures and lighting…';
+    hud.noticeText.textContent = loadingMessage;
     hud.notice.hidden = false;
-    photoreal = attachPhotoreal(street.scene, renderer, dataset, { lite: quality !== 'full', onInvalidate: () => { dirty = true; } });
-    photoreal.ready.then(
-      () => {
-        if (disposed) return;
-        photorealLive = true;
+    void attachPhotoreal(street.scene, renderer, dataset, {
+      lite: quality !== 'full',
+      signal: sceneryAbort.signal,
+      onInvalidate: () => { dirty = true; },
+    }).then(
+      (layer) => {
+        if (disposed) {
+          layer.dispose();
+          return;
+        }
+        localModels.registerHouseBatches(layer.houseBatches);
+        photoreal = layer;
         hud.layer.dataset.photoreal = 'on';
-        if (hud.noticeText.textContent?.startsWith('Loading the photo-real')) dismissNotice();
+        if (hud.noticeText.textContent === loadingMessage) dismissNotice();
         resize();
       },
       (error: unknown) => {
         if (disposed) return;
         console.warn('Photoreal layer failed; keeping the standard street scene.', error);
         hud.layer.dataset.photoreal = 'failed';
-        hud.noticeText.textContent = `Photo-real view could not load on this device (${error instanceof Error ? error.message : String(error)}). Showing the plain street.`;
+        sceneryAbort.abort();
+        hud.noticeText.textContent = 'Extra scenery unavailable. You can still walk and fly.';
         hud.notice.hidden = false;
-        photoreal?.dispose();
-        photoreal = null;
         dirty = true;
       },
     );
@@ -733,6 +740,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       });
       if (!result.ok) return result;
       localModels.apply(result.model);
+      photoreal?.invalidateLighting();
       activeLocalModelBuildingIndex = result.model.buildingIndex;
       hud.layer.dataset.localModel = 'active';
       renderer.shadowMap.needsUpdate = true;
@@ -747,6 +755,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       activeLocalModelBuildingIndex = null;
       hud.layer.dataset.localModel = 'none';
       if (removed) {
+        photoreal?.invalidateLighting();
         const now = performance.now();
         renderer.shadowMap.needsUpdate = true;
         dirty = false;
@@ -781,6 +790,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       document.removeEventListener('visibilitychange', onVisibility);
       for (const fn of padCleanups) fn();
       padRun = false;
+      sceneryAbort.abort();
       localModels.dispose();
       photoreal?.dispose();
       photoreal = null;
@@ -798,7 +808,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
       for (const key of [
         'entry', 'gpu', 'gpuMode', 'mode', 'transition', 'e', 'n', 'heading', 'pitch',
         'ground', 'eye', 'altitude', 'agl', 'ceiling', 'moving', 'road', 'roadLabel',
-        'limit', 'repositioned', 'rendered', 'localModel',
+        'limit', 'repositioned', 'rendered', 'localModel', 'photoreal',
       ]) delete d[key];
       d.mode = 'walk';
     },

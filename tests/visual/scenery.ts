@@ -49,10 +49,9 @@ async function main(): Promise<void> {
   camera.rotation.set((num('pitch', -4) * Math.PI) / 180, (-num('heading', dataset.manifest.start.heading) * Math.PI) / 180, 0);
   street.sky.position.set(x, 0, z);
   const photoreal = q.get('photoreal') === '1'
-    ? attachPhotoreal(street.scene, renderer, dataset, { lite: q.get('quality') === 'lite', direct: q.get('post') === '0', tune: Object.fromEntries([...q.entries()].filter(([k]) => k.startsWith('t_')).map(([k, v]) => [k.slice(2), Number(v)])) })
+    ? await attachPhotoreal(street.scene, renderer, dataset, { lite: q.get('quality') === 'lite', direct: q.get('post') === '0', tune: Object.fromEntries([...q.entries()].filter(([k]) => k.startsWith('t_')).map(([k, v]) => [k.slice(2), Number(v)])) })
     : null;
   if (photoreal) {
-    await photoreal.ready;
     photoreal.resize(innerWidth, innerHeight, 1);
   }
   // Debug: hide named objects (comma list) to isolate artefacts.
