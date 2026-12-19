@@ -64,6 +64,10 @@ export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonl
   const positions: number[] = [];
   const uvs: number[] = [];
   const colors: number[] = [];
+  // Per vertex: signed offset from the centre line (m), half width (m), and distance to the
+  // nearest end of the road (m); 0 half width means no lane (paint). The photoreal asphalt
+  // places wheel tracks and edge dust with it.
+  const across: number[] = [];
   const step = grid.step * GROUND_STRIDE;
   const lift = { kerb: 0.05, asphalt: 0.1, paint: 0.13 }[layer];
   const uvScale = layer === 'kerb' ? 2.4 : layer === 'asphalt' ? 3.2 : 2.0;
@@ -93,12 +97,16 @@ export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonl
     return [cTmp.r, cTmp.g, cTmp.b];
   }
 
+  type Lane = { half: number; end: (e: number, n: number) => number };
+  let lane: Lane = { half: 0, end: () => 0 };
   function emit(poly: EN[], edgeRatio: (e: number, n: number) => number) {
     if (poly.length < 3) return;
     const vertices = poly.map(([e, n]) => {
+      const signed = edgeRatio(e, n);
+      const end = lane.end(e, n);
       const p = epsg8693ToLocal(e, n, drawnHeight(grid, GROUND_STRIDE, e, n) + lift, frame);
-      const col = shadeVertex(e, n, edgeRatio(e, n));
-      return { p, u: p[0] / uvScale, v: p[2] / uvScale, col };
+      const col = shadeVertex(e, n, Math.abs(signed));
+      return { p, u: p[0] / uvScale, v: p[2] / uvScale, col, a: [signed * lane.half, lane.half, end] as const };
     });
     const v0 = vertices[0]!;
     for (let i = 2; i < vertices.length; i++) {
@@ -111,10 +119,12 @@ export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonl
         positions.push(...v0.p, ...va.p, ...vb.p);
         uvs.push(v0.u, v0.v, va.u, va.v, vb.u, vb.v);
         colors.push(...v0.col, ...va.col, ...vb.col);
+        across.push(...v0.a, ...va.a, ...vb.a);
       } else {
         positions.push(...v0.p, ...vb.p, ...va.p);
         uvs.push(v0.u, v0.v, vb.u, vb.v, va.u, va.v);
         colors.push(...v0.col, ...vb.col, ...va.col);
+        across.push(...v0.a, ...vb.a, ...va.a);
       }
     }
   }
@@ -141,7 +151,7 @@ export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonl
       const ny = (x - e) / length;
       const de = nx * radius;
       const dn = ny * radius;
-      const edgeRatio = (pe: number, pn: number) => Math.abs((pe - e) * nx + (pn - n) * ny) / (radius || 1);
+      const edgeRatio = (pe: number, pn: number) => ((pe - e) * nx + (pn - n) * ny) / (radius || 1);
       drape([[e + de, n + dn], [e - de, n - dn], [x - de, y - dn], [x + de, y + dn]], edgeRatio);
     }
   }
@@ -153,20 +163,33 @@ export function roadSurface(frame: LocalOrigin, grid: HeightGrid, roads: readonl
       continue;
     }
     const radius = layer === 'kerb' ? kerbRadius(road) : road.width / 2;
+    const first = road.path[0]!;
+    const last = road.path[road.path.length - 1]!;
+    // Straight-line distance to the nearer end: close enough to arclength near the ends, where it matters.
+    const end = (e: number, n: number) => Math.min(Math.hypot(e - first[0], n - first[1]), Math.hypot(e - last[0], n - last[1]));
+    lane = { half: radius, end };
     ribbon(road.path, radius);
-    // Rounded joins and end caps also follow the mesh right up to the boundary.
-    for (const [e, n] of road.path) {
-      const edgeRatio = (pe: number, pn: number) => Math.hypot(pe - e, pn - n) / (radius || 1);
-      drape(Array.from({ length: 18 }, (_, i) => {
-        const angle = i * Math.PI / 9;
+    // Rounded joins and end caps also follow the mesh right up to the boundary. They carry the
+    // same signed offset as the ribbons around them (across the mean direction of travel), so
+    // the lane markings they overlap agree.
+    road.path.forEach(([e, n], i) => {
+      const a = road.path[Math.max(0, i - 1)]!;
+      const b = road.path[Math.min(road.path.length - 1, i + 1)]!;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const nx = (a[1] - b[1]) / len;
+      const ny = (b[0] - a[0]) / len;
+      const edgeRatio = (pe: number, pn: number) => ((pe - e) * nx + (pn - n) * ny) / (radius || 1);
+      drape(Array.from({ length: 18 }, (_, k) => {
+        const angle = k * Math.PI / 9;
         return [e + Math.cos(angle) * radius, n + Math.sin(angle) * radius];
       }), edgeRatio);
-    }
+    });
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
   geometry.setAttribute('color', new BufferAttribute(new Float32Array(colors), 3));
+  geometry.setAttribute('prRoad', new BufferAttribute(new Float32Array(across), 3));
   const normals = new Float32Array(positions.length);
   for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
   geometry.setAttribute('normal', new BufferAttribute(normals, 3));

@@ -138,7 +138,48 @@ export function groundMaterial(frame: Frame, cover: Texture, bounds: CoverBounds
   return mat;
 }
 
-/** World-mapped PBR surface for roads, kerbs and terrain outside the lidar sample. */
+
+/**
+ * Lane-aware asphalt (needs the road geometry's prRoad attribute): polished wheel tracks, an oil
+ * line down each lane, and sand and raveled aggregate along the edges. Faded out on end caps and
+ * near road ends, where overlapping roads would fight over it.
+ */
+const ROAD_GLSL = /* glsl */ `
+  {
+    float hw = vPrRoad.y;
+    float feat = step(0.5, hw) * smoothstep(hw + 0.5, hw + 3.0, vPrRoad.z);
+    float ao = abs(vPrRoad.x);
+    vec2 rp = vec2(vPrWorld.x, -vPrWorld.z);
+    float wob = (prNoise(rp * 0.12 + 4.0) - 0.5) * 0.4;
+    // Two lanes on roads over ~5 m, one centred lane otherwise.
+    float dl = hw > 2.6 ? abs(ao - hw * 0.5 + wob) : abs(vPrRoad.x + wob);
+    float track = (1.0 - smoothstep(0.1, 0.55, abs(dl - 0.78))) * feat;
+    track *= mix(0.55, 1.0, prNoise(rp * 0.6 + 2.0));
+    float oil = (1.0 - smoothstep(0.08, 0.38, dl)) * feat * smoothstep(0.35, 0.7, prFbm(rp * 0.5 + 7.0));
+    prTrackW = track;
+    diffuseColor.rgb *= 1.0 - 0.06 * track;
+    diffuseColor.rgb *= 1.0 - 0.14 * oil;
+    // Edge: wind-blown coral sand and loose aggregate, patchy, widest where the verge is bare.
+    float edge = smoothstep(hw - 1.1, hw - 0.05, ao) * step(0.5, hw);
+    float sand = edge * smoothstep(0.3, 0.75, prFbm(rp * 0.35 + 13.0) + edge * 0.3);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.32, 1.24, 1.08), sand * 0.75);
+    float grit = prHash(floor(rp * 22.0));
+    diffuseColor.rgb *= 1.0 + (grit - 0.5) * 0.35 * edge * prResolve(rp, 0.05);
+  }
+`;
+
+const KERB_GLSL = /* glsl */ `
+  {
+    float hw = vPrRoad.y;
+    float ao = abs(vPrRoad.x);
+    vec2 rp = vec2(vPrWorld.x, -vPrWorld.z);
+    // Lawn creeping over the kerb's back edge, and soil caught along its foot.
+    float creep = smoothstep(hw - 0.35, hw - 0.02, ao + (prFbm(rp * 1.7) - 0.5) * 0.3) * step(0.5, hw);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.2, 0.07), creep * 0.85);
+    diffuseColor.rgb *= mix(1.0, 0.8, smoothstep(0.45, 0.8, prFbm(rp * 0.9 + 3.0)));
+  }
+`;
+
 /** Asphalt wear: patch repairs, crack networks, oil and water stains (world-space, needs NOISE_GLSL). */
 const WEAR_GLSL = /* glsl */ `
   {
@@ -171,23 +212,33 @@ const WEAR_GLSL = /* glsl */ `
   }
 `;
 
-export function worldMaterial(set: PbrSet, opts: { scale: number; tint?: string; normalStrength?: number; vertexColors?: boolean; vertexScale?: number; wear?: boolean; roughness?: number; key: string }): MeshStandardMaterial {
+/** World-mapped PBR surface for roads, kerbs and terrain outside the lidar sample. */
+
+export function worldMaterial(set: PbrSet, opts: { scale: number; tint?: string; normalStrength?: number; vertexColors?: boolean; vertexScale?: number; wear?: boolean; road?: 'asphalt' | 'kerb'; roughness?: number; key: string }): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({ color: opts.tint ?? '#ffffff', roughness: opts.roughness ?? 1, metalness: 0, vertexColors: opts.vertexColors ?? false });
   if (opts.vertexScale) mat.color.multiplyScalar(opts.vertexScale);
   const uniforms = { tCol: { value: set.color }, tNrm: { value: set.normal }, tRgh: { value: set.rough } };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     addWorldVarying(shader);
+    if (opts.road) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 prRoad;\nvarying vec3 vPrRoad;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPrRoad = prRoad;');
+    }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tCol, tNrm, tRgh;')
+      .replace('#include <common>', `#include <common>\nuniform sampler2D tCol, tNrm, tRgh;${opts.road ? '\nvarying vec3 vPrRoad;' : ''}`)
       .replace('#include <map_fragment>', `
         vec2 wuv = vec2(vPrWorld.x, -vPrWorld.z) / ${opts.scale.toFixed(2)};
+        float prTrackW = 0.0;
         diffuseColor.rgb *= prTex(tCol, wuv).rgb * mix(0.9, 1.1, prFbm(wuv * 0.3));
         ${opts.wear ? WEAR_GLSL : ''}
+        ${opts.road === 'asphalt' ? ROAD_GLSL : opts.road === 'kerb' ? KERB_GLSL : ''}
       `)
       .replace('#include <roughnessmap_fragment>', `
         // Dry outdoor surfaces stay rough: the scan's roughness only modulates the top of the range.
-        float roughnessFactor = roughness * mix(0.82, 1.0, prTex(tRgh, wuv).g);
+        // Wheel tracks are polished a little smoother.
+        float roughnessFactor = roughness * mix(0.82, 1.0, prTex(tRgh, wuv).g) * (1.0 - 0.18 * prTrackW);
       `)
       .replace('#include <normal_fragment_maps>', `
         {
