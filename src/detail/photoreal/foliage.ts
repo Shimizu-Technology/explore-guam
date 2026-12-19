@@ -83,7 +83,8 @@ function patchCommon(shader: WebGLProgramParametersWithUniforms): void {
       attribute vec4 instParam;
       attribute vec3 instNormal;
       varying vec3 vTint;
-      varying vec4 vFlower;`)
+      varying vec4 vFlower;
+      varying float vPrSil;`)
     .replace('#include <begin_vertex>', BILLBOARD_VERTEX)
     .replace('#include <uv_vertex>', `#include <uv_vertex>\n${ATLAS_UV}`);
 }
@@ -125,12 +126,16 @@ export function foliageMaterial(atlas: Texture): MeshStandardMaterial {
         float fp = fract(sin(dot(floor(instPos.xz / 9.0), vec2(269.5, 183.3))) * 43758.5453);
         float fc = fract(fp * 91.7);
         vFlower = vec4(0.0);
+        // Cards on the crown's outline (normal across the view) thin out, so sky shows between
+        // the outer twigs instead of a solid edge.
+        vPrSil = length(instNormal) > 0.1 ? 1.0 - abs(dot(normalize(instNormal), normalize(cameraPosition - instPos))) : 0.3;
         if (fp < 0.06 && h2 < 0.75) vFlower = fc < 0.55 ? vec4(0.5, 0.03, 0.2, 0.52) : vec4(0.55, 0.1, 0.02, 0.6);
       `);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vTint;\nvarying vec4 vFlower;\nuniform vec3 prSunView;\n${NOISE_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vTint;\nvarying vec4 vFlower;\nvarying float vPrSil;\nuniform vec3 prSunView;\n${NOISE_GLSL}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         diffuseColor.rgb *= vTint;
+        diffuseColor.a *= 1.0 - 0.7 * vPrSil * vPrSil;
         #ifdef USE_MAP
         if (vFlower.w > 0.0) {
           // Blossom clusters over the leaves, shaded by the leaf texture's own light and dark.
