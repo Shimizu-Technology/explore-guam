@@ -36,11 +36,14 @@ function addWorldVarying(shader: WebGLProgramParametersWithUniforms): void {
  * Ground splat: grass, forest-floor leaf litter, moss/dirt and smooth paving, weighted by the
  * lidar cover map (R canopy over the ground, G smooth paving, B ground tone, A shrubs).
  */
-export function groundMaterial(frame: Frame, cover: Texture, t: Record<'grass' | 'grass2' | 'litter' | 'dirt' | 'concrete' | 'moss', PbrSet>): MeshStandardMaterial {
+export interface CoverBounds { minE: number; minN: number; maxE: number; maxN: number }
+
+export function groundMaterial(frame: Frame, cover: Texture, bounds: CoverBounds, t: Record<'grass' | 'grass2' | 'litter' | 'dirt' | 'concrete' | 'moss', PbrSet>): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0 });
   const uniforms = {
     prCover: { value: cover },
-    prOrigin: { value: new Vector2(frame.originE - 264000, frame.originN - 1491750) },
+    prOrigin: { value: new Vector2(frame.originE - bounds.minE, frame.originN - bounds.minN) },
+    prSize: { value: new Vector2(bounds.maxE - bounds.minE, bounds.maxN - bounds.minN) },
     tGrass: { value: t.grass.color }, tGrass2: { value: t.grass2.color }, tLitter: { value: t.litter.color },
     tDirt: { value: t.dirt.color }, tConc: { value: t.concrete.color }, tMoss: { value: t.moss.color },
     nGrass: { value: t.grass.normal }, nLitter: { value: t.litter.normal }, nConc: { value: t.concrete.normal },
@@ -51,11 +54,11 @@ export function groundMaterial(frame: Frame, cover: Texture, t: Record<'grass' |
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D prCover, tGrass, tGrass2, tLitter, tDirt, tConc, tMoss, nGrass, nLitter, nConc;
-        uniform vec2 prOrigin;
+        uniform vec2 prOrigin, prSize;
         float prWCanopy, prWPave, prWShrub;`)
       .replace('#include <map_fragment>', `
         vec2 sampleEN = vec2(vPrWorld.x + prOrigin.x, prOrigin.y - vPrWorld.z);
-        vec4 cov = texture2D(prCover, sampleEN / vec2(500.0, 750.0));
+        vec4 cov = texture2D(prCover, sampleEN / prSize);
         vec2 wuv = vec2(vPrWorld.x, -vPrWorld.z);
         float macro = prFbm(wuv * 0.045);
         float macro2 = prFbm(wuv * 0.21 + 17.0);
@@ -91,6 +94,7 @@ export function groundMaterial(frame: Frame, cover: Texture, t: Record<'grass' |
       `);
   };
   mat.customProgramCacheKey = () => 'pr-ground';
+  void frame;
   return mat;
 }
 
@@ -137,10 +141,10 @@ export function buildingMaterial(plaster: PbrSet, roof: PbrSet): MeshStandardMat
     Object.assign(shader.uniforms, uniforms);
     addWorldVarying(shader);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPrNormalW;')
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvPrNormalW = normalize((modelMatrix * vec4(objectNormal, 0.0)).xyz);');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPrNormalW;\nattribute float prHag;\nvarying float vPrHag;\nattribute float prBelow;\nvarying float vPrBelow;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvPrNormalW = normalize((modelMatrix * vec4(objectNormal, 0.0)).xyz);\nvPrHag = prHag;\nvPrBelow = prBelow;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tWall, nWall, tRoof, nRoof;\nvarying vec3 vPrNormalW;\nfloat prRoofW;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tWall, nWall, tRoof, nRoof;\nvarying vec3 vPrNormalW;\nvarying float vPrHag;\nvarying float vPrBelow;\nfloat prRoofW;')
       .replace('#include <map_fragment>', `
         vec3 an = abs(vPrNormalW);
         prRoofW = smoothstep(0.55, 0.8, an.y);
@@ -153,8 +157,18 @@ export function buildingMaterial(plaster: PbrSet, roof: PbrSet): MeshStandardMat
         // Rain streaks and grime: darker towards the base and in vertical streaks.
         float streak = prNoise(vec2(wallUv.x * 6.0, vPrWorld.y * 0.15)) * prNoise(vec2(wallUv.x * 1.3, 0.0));
         wallCol *= 1.0 - 0.18 * streak;
-        vec3 roofCol = texture2D(tRoof, roofUv).rgb * 1.25;
-        roofCol *= mix(0.85, 1.05, prFbm(roofUv * 0.9));
+        // Soil splash and mildew near the ground, typical of tropical concrete.
+        wallCol *= mix(0.62, 1.0, smoothstep(0.05, 0.9, vPrHag));
+        wallCol *= mix(vec3(0.86, 0.88, 0.82), vec3(1.0), smoothstep(0.0, 1.6, vPrHag));
+        // Mildew streaks running down from the slab edge: uneven columns that fade with depth.
+        float cols = prNoise(vec2(wallUv.x * 9.0, 0.5)) * prNoise(vec2(wallUv.x * 2.3, 7.0));
+        float run = exp(-max(vPrBelow, 0.0) / mix(0.4, 2.2, prNoise(vec2(wallUv.x * 3.1, 2.0))));
+        wallCol *= 1.0 - 0.42 * smoothstep(0.15, 0.6, cols) * run * (1.0 - prRoofW);
+        wallCol *= mix(vec3(0.92, 0.94, 0.9), vec3(1.0), 1.0 - run * 0.5);
+        float rl = dot(texture2D(tRoof, roofUv).rgb, vec3(0.333));
+        vec3 roofCol = vec3(mix(0.7, 1.08, smoothstep(0.15, 0.6, rl)));
+        // Weathered coating: dark mildew patches and ponding stains on flat slabs.
+        roofCol *= mix(0.72, 1.0, smoothstep(0.25, 0.6, prFbm(roofUv * 0.7 + 3.0)));
         diffuseColor.rgb *= mix(wallCol, roofCol, prRoofW);
       `)
       .replace('#include <normal_fragment_maps>', `

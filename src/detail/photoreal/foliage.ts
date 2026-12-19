@@ -39,6 +39,9 @@ export interface FoliageLayer {
   readonly instances: number;
 }
 
+/** Sun direction in view space, updated per frame by the pipeline (backlit leaf transmission). */
+export const FOLIAGE_UNIFORMS = { prSunView: { value: new Vector3(0, 1, 0) } };
+
 const BILLBOARD_VERTEX = /* glsl */ `
   vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
@@ -67,16 +70,18 @@ function patchCommon(shader: WebGLProgramParametersWithUniforms): void {
     .replace('#include <uv_vertex>', `#include <uv_vertex>\n${ATLAS_UV}`);
 }
 
-function foliageMaterial(atlas: Texture): MeshStandardMaterial {
+export function foliageMaterial(atlas: Texture): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({
     map: atlas,
     alphaTest: 0.42,
     side: DoubleSide,
-    roughness: 0.78,
+    roughness: 1,
     metalness: 0,
     alphaToCoverage: true,
+    envMapIntensity: 1.25,
   });
   mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, FOLIAGE_UNIFORMS);
     patchCommon(shader);
     shader.vertexShader = shader.vertexShader
       .replace('#include <beginnormal_vertex>', `
@@ -91,23 +96,27 @@ function foliageMaterial(atlas: Texture): MeshStandardMaterial {
         float h1 = fract(sin(dot(instPos.xz, vec2(12.9898, 78.233))) * 43758.5453);
         float h2 = fract(h1 * 7.13 + instPos.y * 0.37);
         float sh = instParam.y;
-        vec3 deep = vec3(0.34, 0.47, 0.24);
-        vec3 lit = vec3(0.62, 0.70, 0.36);
-        vTint = mix(deep, lit, clamp(sh * 0.75 + h1 * 0.35, 0.0, 1.0));
-        vTint *= mix(0.82, 1.12, h2);
+        vec3 deep = vec3(0.36, 0.47, 0.27);
+        vec3 lit = vec3(0.5, 0.62, 0.3);
+        vTint = mix(deep, lit, clamp(sh * 0.55 + h1 * 0.2 + 0.15, 0.0, 1.0));
+        vTint *= mix(0.9, 1.06, h2);
         // Patchwise species tint (some yellower, some bluer) at ~12 m scale.
         float patchH = fract(sin(dot(floor(instPos.xz / 12.0), vec2(127.1, 311.7))) * 43758.5453);
         vTint *= mix(vec3(0.95, 1.0, 1.08), vec3(1.08, 1.02, 0.85), patchH);
       `);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vTint;')
-      .replace('#include <map_fragment>', `#include <map_fragment>\n diffuseColor.rgb *= vTint;`);
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTint;\nuniform vec3 prSunView;')
+      .replace('#include <map_fragment>', `#include <map_fragment>\n diffuseColor.rgb *= vTint;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // Light through the leaves when looking toward the sun.
+        float prBack = pow(max(dot(normalize(vViewPosition), -prSunView), 0.0), 3.0);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(0.8, 1.0, 0.45) * (0.06 + 0.45 * prBack);`);
   };
   mat.customProgramCacheKey = () => 'pr-foliage';
   return mat;
 }
 
-function foliageDepthMaterial(atlas: Texture): MeshDepthMaterial {
+export function foliageDepthMaterial(atlas: Texture): MeshDepthMaterial {
   const mat = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, map: atlas, alphaTest: 0.42, side: DoubleSide });
   mat.onBeforeCompile = (shader) => patchCommon(shader);
   mat.customProgramCacheKey = () => 'pr-foliage-depth';
@@ -135,31 +144,36 @@ export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture):
     const view = new DataView(data.foliage, level.byteOffset, level.count * meta.foliageRecordBytes);
     let rec = 0;
     for (let t = 0; t < tileCount; t += 1) {
-      const n = level.tileCounts[t] ?? 0;
-      if (n === 0) {
-        rec += n;
-        continue;
-      }
+      const nSrc = level.tileCounts[t] ?? 0;
+      if (nSrc === 0) continue;
+      // Near level: two smaller cards per voxel for a finer, denser leaf texture.
+      const dup = li === 0 ? 2 : 1;
+      const n = nSrc * dup;
       const pos = new Float32Array(n * 3);
       const param = new Uint8Array(n * 4);
       const nrm = new Int8Array(n * 3);
       const min = new Vector3(Infinity, Infinity, Infinity);
       const max = new Vector3(-Infinity, -Infinity, -Infinity);
       let seed = (t * 7919 + li * 104729) >>> 0;
-      for (let i = 0; i < n; i += 1, rec += 1) {
+      for (let i = 0; i < n; i += 1) {
+        const copy = i % dup;
+        if (copy === 0 && i > 0) rec += 1;
         const o = rec * meta.foliageRecordBytes;
         const e = E0 + view.getUint16(o, true) / 50;
         const nn = N0 + view.getUint16(o + 2, true) / 50;
         const z = 100 + view.getUint16(o + 4, true) / 100;
         const x = e - frame.originE;
         const zz = frame.originN - nn;
-        pos[i * 3] = x;
-        pos[i * 3 + 1] = z;
-        pos[i * 3 + 2] = zz;
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        const jx = copy ? ((seed >>> 8) & 255) / 255 - 0.5 : 0;
+        const jy = copy ? ((seed >>> 16) & 255) / 255 - 0.5 : 0;
+        const jz = copy ? ((seed >>> 4) & 255) / 255 - 0.5 : 0;
+        pos[i * 3] = x + jx * 0.6;
+        pos[i * 3 + 1] = z + jy * 0.5;
+        pos[i * 3 + 2] = zz + jz * 0.6;
         min.min(new Vector3(x, z, zz));
         max.max(new Vector3(x, z, zz));
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        param[i * 4] = view.getUint8(o + 6);
+        param[i * 4] = dup > 1 ? Math.round(view.getUint8(o + 6) * (copy ? 0.62 : 0.78)) : view.getUint8(o + 6);
         param[i * 4 + 1] = view.getUint8(o + 7);
         param[i * 4 + 2] = view.getUint8(o + 11);
         param[i * 4 + 3] = seed >>> 24;
@@ -168,6 +182,7 @@ export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture):
         nrm[i * 3 + 1] = view.getInt8(o + 10);
         nrm[i * 3 + 2] = -view.getInt8(o + 9);
       }
+      rec += 1;
       const geom = new InstancedBufferGeometry();
       geom.setAttribute('position', quad.position);
       geom.setAttribute('uv', quad.uv);
@@ -248,4 +263,50 @@ export function buildTrunks(data: PhotorealData, frame: Frame, bark: PbrSet): { 
       mat.dispose();
     },
   };
+}
+
+/** Coarse cards over the backdrop canopy, set on the drawn backdrop surface. */
+export function buildAreaFoliage(buf: ArrayBuffer, frame: Frame, groundAt: (e: number, n: number) => number, mat: MeshStandardMaterial, depthMat: MeshDepthMaterial): Mesh {
+  const AE0 = 263500;
+  const AN0 = 1491250;
+  const view = new DataView(buf);
+  const n = buf.byteLength / 8;
+  const pos = new Float32Array(n * 3);
+  const param = new Uint8Array(n * 4);
+  const nrm = new Int8Array(n * 3);
+  let seed = 12345;
+  for (let i = 0; i < n; i += 1) {
+    const o = i * 8;
+    const e = AE0 + view.getUint16(o, true) / 20;
+    const nn = AN0 + view.getUint16(o + 2, true) / 20;
+    const h = view.getUint16(o + 4, true) / 100;
+    const size = view.getUint8(o + 6) / 10;
+    pos[i * 3] = e - frame.originE;
+    pos[i * 3 + 1] = groundAt(e, nn) + h;
+    pos[i * 3 + 2] = frame.originN - nn;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    param[i * 4] = Math.min(255, Math.round(size * 20));
+    param[i * 4 + 1] = view.getUint8(o + 7);
+    param[i * 4 + 2] = [0, 1, 3, 2][seed >>> 30]!;
+    param[i * 4 + 3] = (seed >>> 16) & 255;
+    nrm[i * 3 + 1] = 110;
+    nrm[i * 3] = ((seed >>> 8) & 63) - 32;
+    nrm[i * 3 + 2] = ((seed >>> 2) & 63) - 32;
+  }
+  const geom = new InstancedBufferGeometry();
+  geom.setAttribute('position', new Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
+  geom.setAttribute('uv', new Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+  geom.setAttribute('normal', new Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  geom.setIndex([0, 1, 2, 0, 2, 3]);
+  geom.setAttribute('instPos', new InstancedBufferAttribute(pos, 3));
+  geom.setAttribute('instParam', new InstancedBufferAttribute(param, 4, true));
+  geom.setAttribute('instNormal', new InstancedBufferAttribute(nrm, 3, true));
+  geom.instanceCount = n;
+  geom.boundingSphere = new Sphere(new Vector3(0, 150, 0), 1400);
+  const mesh = new Mesh(geom, mat);
+  mesh.customDepthMaterial = depthMat;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.name = 'photoreal-area-foliage';
+  return mesh;
 }

@@ -9,6 +9,9 @@ import {
   HemisphereLight,
   AmbientLight,
   Mesh,
+  MeshBasicMaterial,
+  SphereGeometry,
+  BackSide,
   PMREMGenerator,
   Scene,
   Vector2,
@@ -23,9 +26,34 @@ import { PerspectiveCamera as PerspectiveCameraCtor } from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+const GradeShader = {
+  name: 'PhotorealGrade',
+  uniforms: { tDiffuse: { value: null }, saturation: { value: 1.1 }, contrast: { value: 1.07 }, vignette: { value: 0.28 } },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float saturation, contrast, vignette; varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, saturation);
+      c = clamp((c - 0.5) * contrast + 0.5, 0.0, 1.0);
+      vec2 d = vUv - 0.5;
+      c *= 1.0 - vignette * dot(d, d) * 1.4;
+      // Ordered dither against banding in the sky.
+      c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
 import { loadLeafAtlas, loadPbr, loadPhotorealData, type PbrSet, type TextureName } from './assets';
-import { buildFoliage, buildTrunks, type FoliageLayer, type Frame } from './foliage';
+import { FOLIAGE_UNIFORMS, buildAreaFoliage, buildFoliage, buildTrunks, foliageDepthMaterial, foliageMaterial, type FoliageLayer, type Frame } from './foliage';
 import { buildingMaterial, groundMaterial, worldMaterial } from './surfaces';
+import { buildHouses, type RoofFit } from './houses';
+import { buildUtility, type WireData } from './utility';
+import { MeshStandardMaterial } from 'three';
+import { BACKDROP_SINK_M, drawnHeight, GROUND_STRIDE } from '../scenery/landscape';
+import type { DetailDataset } from '../types';
 
 /** Direction toward the sun: east-southeast, ~52° up (scene x east, y up, z south). */
 export const PR_SUN_DIR = new Vector3(0.6, 0.79, 0.15).normalize();
@@ -52,7 +80,10 @@ export interface PhotorealOptions {
  * planting, PBR materials replace flat colours, and frames render through a physically based
  * sky, image-based light, a camera-following sun shadow, GTAO and AgX tone mapping.
  */
-export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, frame: Frame, opts: PhotorealOptions = {}): PhotorealLayer {
+export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: DetailDataset, opts: PhotorealOptions = {}): PhotorealLayer {
+  const frame: Frame = { originE: dataset.manifest.origin.e, originN: dataset.manifest.origin.n };
+  const groundAt = (e: number, n: number) => drawnHeight(dataset.ground, GROUND_STRIDE, e, n);
+  const backdropAt = (e: number, n: number) => drawnHeight(dataset.backdrop, 1, e, n) - BACKDROP_SINK_M;
   const tune = (k: string, d: number) => opts.tune?.[k] ?? d;
   const disposables: { dispose(): void }[] = [];
   const replaced = new Map<Mesh, Material | Material[]>();
@@ -70,11 +101,19 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, frame: Fr
   sky.scale.setScalar(2400);
   sky.frustumCulled = false;
   const u = sky.material.uniforms;
-  u.turbidity!.value = 4.2;
-  u.rayleigh!.value = 1.35;
+  u.turbidity!.value = tune('turbidity', 2.8);
+  u.rayleigh!.value = tune('rayleigh', 1.7);
   u.mieCoefficient!.value = 0.0045;
   u.mieDirectionalG!.value = 0.82;
   u.sunPosition!.value.copy(PR_SUN_DIR).multiplyScalar(1000);
+  // Trade-wind cumulus.
+  if (u.cloudCoverage) {
+    u.cloudCoverage.value = tune('clouds', 0.42);
+    u.cloudDensity!.value = tune('cloudDensity', 0.75);
+    u.cloudScale!.value = tune('cloudScale', 0.00022);
+    u.cloudElevation!.value = tune('cloudElevation', 0.62);
+    u.time!.value = 40;
+  }
   scene.add(sky);
   scene.background = null;
   const haze = new Color('#b9c9d6');
@@ -85,10 +124,16 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, frame: Fr
   const envSky = new Sky();
   envSky.scale.setScalar(1000);
   Object.assign(envSky.material.uniforms.sunPosition!.value, PR_SUN_DIR.clone().multiplyScalar(1000));
-  for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG'] as const) {
+  for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG', 'cloudCoverage', 'cloudDensity', 'cloudScale', 'cloudElevation', 'time'] as const) {
+    if (!envSky.material.uniforms[k] || !u[k]) continue;
     envSky.material.uniforms[k]!.value = u[k]!.value;
   }
   envScene.add(envSky);
+  // Ground bounce: a warm green-grey lower hemisphere so shaded walls pick up the yards.
+  const groundDome = new Mesh(new SphereGeometry(500, 32, 16, 0, Math.PI * 2, Math.PI / 2 - 0.02, Math.PI / 2 + 0.02),
+    new MeshBasicMaterial({ color: new Color(tune('bounceR', 0.85), tune('bounceG', 0.85), tune('bounceB', 0.62)), side: BackSide }));
+  envScene.add(groundDome);
+  disposables.push(groundDome.geometry, groundDome.material);
   // Ground bounce: a warm green lower hemisphere so shadowed sides pick up the yards.
   const envRt = pmrem.fromScene(envScene, 0.02, 0.1, 1000);
   scene.environment = envRt.texture;
@@ -118,8 +163,15 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, frame: Fr
   gtao.updateGtaoMaterial({ radius: 1.4, distanceExponent: 1.5, thickness: 2.0, scale: 1.0, samples: 16, distanceFallOff: 1.0 });
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   const output = new OutputPass();
+  const ldrRt = new WebGLRenderTarget(size.x, size.y);
+  const grade = new ShaderPass(GradeShader);
+  grade.uniforms.saturation!.value = tune('saturation', 1.1);
+  grade.uniforms.contrast!.value = tune('contrast', 1.07);
+  grade.uniforms.vignette!.value = tune('vignette', 0.28);
+  grade.renderToScreen = true;
+  disposables.push(ldrRt, grade);
   renderer.toneMapping = AgXToneMapping;
-  renderer.toneMappingExposure = tune('exposure', 1.0);
+  renderer.toneMappingExposure = tune('exposure', 1.12);
   disposables.push(sceneRt, postRt, gtao, output);
 
   const shadowCentre = new Vector3(Infinity, 0, 0);
@@ -135,28 +187,55 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, frame: Fr
   };
   const names: TextureName[] = ['grass', 'grass2', 'litter', 'dirt', 'concrete', 'moss', 'asphalt', 'plaster', 'roof', 'bark'];
   const ready = (async () => {
-    const [data, atlas, ...sets] = await Promise.all([
+    const [data, atlas, roofs, wires, ...sets] = await Promise.all([
       loadPhotorealData(opts.signal),
       loadLeafAtlas(),
+      fetch('/photoreal/data/roofs.json', { signal: opts.signal }).then((r) => r.json() as Promise<(RoofFit | null)[]>),
+      fetch('/photoreal/data/wires.json', { signal: opts.signal }).then((r) => r.json() as Promise<WireData>),
       ...names.map((n) => loadPbr(n)),
     ]);
     const t = Object.fromEntries(names.map((n, i) => [n, sets[i]!])) as Record<TextureName, PbrSet>;
-    const ground = groundMaterial(frame, data.cover, t);
-    const outside = worldMaterial(t.litter, { scale: 3, vertexColors: true, key: 'outside', tint: '#b7c2a0' });
+    const ground = groundMaterial(frame, data.cover, data.meta.bounds, t);
+    const areaGround = groundMaterial(frame, data.areaCover, { minE: 263500, maxE: 265000, minN: 1491250, maxN: 1493000 }, t);
+    areaGround.customProgramCacheKey = () => 'pr-ground-area';
+    // Far apron: canopy-toned and plain; it sits in haze beyond the lidar backdrop.
+    const outside = new MeshStandardMaterial({ vertexColors: true, color: '#5d6d45', roughness: 1 });
     const asphalt = worldMaterial(t.asphalt, { scale: 3.2, tint: '#8c8c88', roughness: 1, key: 'asphalt', normalStrength: 0.8 });
-    const kerb = worldMaterial(t.concrete, { scale: 1.6, tint: '#d9d5cc', key: 'kerb' });
+    const kerb = worldMaterial(t.concrete, { scale: 1.6, tint: '#a9a59b', key: 'kerb' });
     const buildings = buildingMaterial(t.plaster, t.roof);
-    disposables.push(ground, outside, asphalt, kerb, buildings, data.cover as Texture, atlas);
+    disposables.push(ground, areaGround, data.areaCover, outside, asphalt, kerb, buildings, data.cover as Texture, atlas);
     swap('ground', ground);
-    swap('backdrop', outside);
-    swap('edge-strip', outside);
+    swap('backdrop', areaGround);
+    swap('edge-strip', areaGround);
     swap('apron', outside);
     swap('roads', asphalt);
     swap('road-edges', kerb);
-    swap('buildings', buildings);
-    swap('building-undersides', buildings);
+    for (const name of ['buildings', 'building-undersides']) {
+      const o = scene.getObjectByName(name);
+      if (o) o.visible = false;
+    }
+    const houses = buildHouses(frame, dataset.manifest.buildings, roofs, buildings, { groundAt, roads: dataset.manifest.roads });
+    for (const m of houses.meshes) scene.add(m);
+    disposables.push(houses);
+    // Lidar building blocks around the sample, on the drawn backdrop.
+    const blockBuildings = data.areaBlocks.map((bk, i) => {
+      const ca = Math.cos(bk.a), sa = Math.sin(bk.a);
+      const ring = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([su, sv]) => [bk.e + su * bk.hu * ca - sv * bk.hv * sa, bk.n + su * bk.hu * sa + sv * bk.hv * ca] as [number, number]);
+      const g = Math.min(...ring.map(([e, n]) => backdropAt(e, n)));
+      return { id: `area-${i}`, ring, base: g - 0.6, top: g + Math.max(2.8, bk.top - bk.g), storeys: 1, area: bk.hu * bk.hv * 4, centreInside: false };
+    });
+    const blockFits = blockBuildings.map((bb) => ({ kind: 'flat' as const, eave: bb.top, peak: bb.top, angle: 0, bright: 0.7, ground: bb.base + 0.6, measured: true }));
+    const areaHouses = buildHouses(frame, blockBuildings, blockFits, buildings, { groundAt: backdropAt, roads: [] });
+    for (const m of areaHouses.meshes) scene.add(m);
+    disposables.push(areaHouses);
+    const areaFoliage = buildAreaFoliage(data.areaFoliage, frame, backdropAt, foliageMaterial(atlas), foliageDepthMaterial(atlas));
+    scene.add(areaFoliage);
+    disposables.push(areaFoliage.geometry);
     foliage = buildFoliage(data, frame, atlas);
     scene.add(foliage.group);
+    const utility = buildUtility(wires, frame, groundAt, t.concrete);
+    scene.add(utility.group);
+    disposables.push(utility);
     const trunks = buildTrunks(data, frame, t.bark);
     scene.add(trunks.mesh);
     disposables.push(foliage, trunks);
@@ -198,6 +277,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, frame: Fr
       foliage?.update(camera);
       updateShadow(camera);
       sky.position.copy(camera.position);
+      FOLIAGE_UNIFORMS.prSunView.value.copy(PR_SUN_DIR).transformDirection(camera.matrixWorldInverse);
       gtao.camera = camera;
       if (opts.direct) {
         renderer.setRenderTarget(null);
@@ -207,8 +287,9 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, frame: Fr
       renderer.setRenderTarget(sceneRt);
       renderer.render(scene, camera);
       gtao.render(renderer, postRt, sceneRt, 0, false);
-      output.renderToScreen = true;
-      output.render(renderer, null as unknown as WebGLRenderTarget, postRt, 0, false);
+      output.renderToScreen = false;
+      output.render(renderer, ldrRt, postRt, 0, false);
+      grade.render(renderer, null as unknown as WebGLRenderTarget, ldrRt, 0, false);
       renderer.setRenderTarget(null);
     },
     resize(width, height, pixelRatio) {
@@ -216,6 +297,7 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, frame: Fr
       const h = Math.max(1, Math.floor(height * pixelRatio));
       sceneRt.setSize(w, h);
       postRt.setSize(w, h);
+      ldrRt.setSize(w, h);
       gtao.setSize(w, h);
     },
     dispose() {

@@ -21,6 +21,8 @@ const POSES = {
   floresS: { e: 264352, n: 1491980, heading: 285, pitch: -2 },
   aerialM: { e: 264400, n: 1492120, h: 42, heading: 195, pitch: -35 },
   aerialLow: { e: 264150, n: 1492150, h: 45, heading: 60, pitch: -25 },
+  house124: { e: 264388, n: 1492200, heading: 80, pitch: 6 },
+  houseAerial: { e: 264380, n: 1492190, h: 14, heading: 60, pitch: -20 },
   aerialHigh: { e: 264250, n: 1491600, h: 170, heading: 0, pitch: -28 },
 };
 const names = positionals[1] ? positionals[1].split(',') : Object.keys(POSES);

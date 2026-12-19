@@ -15,7 +15,9 @@ from PIL import Image, ImageDraw
 
 E0, E1, N0, N1, RES = 264000.0, 264500.0, 1491750.0, 1492500.0, 0.5
 W, H = int((E1 - E0) / RES), int((N1 - N0) / RES)
-DE, DN, DZ = 0.44, 0.18, 0.43
+# Tile→DEM frame offset (SURVEY_CHECK.md) plus the measured lidar→outline registration
+# (lidar features sit ~0.75 m east and ~0.6 m south of the USA Structures outlines).
+DE, DN, DZ = 0.44 + 0.75, 0.18 - 0.6, 0.43
 VOX = 0.7
 
 ap = argparse.ArgumentParser()
@@ -37,9 +39,6 @@ for b in man['buildings']:
     dr.polygon(ring, fill=255)
 bmask = np.asarray(bimg) > 0
 bgrow = ndimage.binary_dilation(bmask, iterations=2)
-# Lidar roofs sit 1.5 m east of the outlines (SURVEY_CHECK.md): exclude both positions.
-shift = int(round(1.5 / RES))
-bgrow = bgrow | np.roll(bgrow, shift, axis=1)
 
 def gz(e, n):
     c = np.clip(((e - E0) / RES).astype(np.int64), 0, W - 1)
@@ -119,6 +118,111 @@ nrm = -acc
 nrm[:, 2] += 1.5  # sky-facing bias
 nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-6)
 interior = n6 == 6
+# ---------------------------------------------------------------- wires and poles (voxel linearity)
+S1 = np.zeros((len(key), 3)); S2 = np.zeros((len(key), 3, 3)); NC = np.zeros(len(key))
+for dx in range(-2, 3):
+    for dy in range(-2, 3):
+        for dz in range(-2, 3):
+            hit = present(((ix + dx) * 1200 + (iy + dy)) * 400 + (iz + dz)) if (dx or dy or dz) else np.ones(len(key), bool)
+            off = np.array([dx, dy, dz], float)
+            S1[hit] += off; S2[hit] += np.outer(off, off); NC[hit] += 1
+mu = S1 / NC[:, None]
+cov = S2 / NC[:, None, None] - mu[:, :, None] * mu[:, None, :]
+ev, evec = np.linalg.eigh(cov)
+l1 = ev[:, 2]; l2 = ev[:, 1]
+lin = (l1 - l2) / np.maximum(l1, 1e-6)
+dirz = np.abs(evec[:, 2, 2])
+wire = (lin > 0.7) & (dirz < 0.5) & (NC <= 20) & (vh > 3.5)
+print('wire voxels', wire.sum())
+from skimage.transform import probabilistic_hough_line
+wimg = np.zeros((int((N1 - N0)), int((E1 - E0))), bool)
+wimg[np.clip((vn[wire] - N0).astype(int), 0, wimg.shape[0] - 1), np.clip((ve[wire] - E0).astype(int), 0, wimg.shape[1] - 1)] = True
+segs = probabilistic_hough_line(wimg, threshold=8, line_length=30, line_gap=10, rng=np.random.default_rng(3))
+# Keep long, well-supported segments; merge near-duplicates.
+lines = []
+we, wn, wh = ve[wire], vn[wire], vh[wire]
+for (x0, y0), (x1, y1) in sorted(segs, key=lambda sg: -math.hypot(sg[1][0] - sg[0][0], sg[1][1] - sg[0][1])):
+    a0 = np.array([E0 + x0 + 0.5, N0 + y0 + 0.5]); a1 = np.array([E0 + x1 + 0.5, N0 + y1 + 0.5])
+    d = a1 - a0; L = np.linalg.norm(d); u = d / L
+    rel = np.stack([we - a0[0], wn - a0[1]], 1)
+    t = rel @ u; off = np.abs(rel @ np.array([-u[1], u[0]]))
+    near = (off < 1.2) & (t > -2) & (t < L + 2)
+    if near.sum() < L * 0.35 or L < 35:
+        continue
+    ts = np.linspace(0, 1, 25)
+    se = a0[0] + d[0] * ts; sn = a0[1] + d[1] * ts
+    over = bgrow[np.clip(((sn - N0) / RES).astype(int), 0, H - 1), np.clip(((se - E0) / RES).astype(int), 0, W - 1)].mean()
+    if over > 0.25:
+        continue
+    dup = False
+    for q in lines:
+        qa, qb = np.array(q[0]), np.array(q[1])
+        qu = (qb - qa) / np.linalg.norm(qb - qa)
+        if abs(qu @ u) > 0.97:
+            # parallel: duplicate if both ends are within 3 m of the other line and overlapping
+            pd = [abs((p_ - qa) @ np.array([-qu[1], qu[0]])) for p_ in (a0, a1)]
+            if max(pd) < 3.0:
+                ta = sorted([(a0 - qa) @ qu, (a1 - qa) @ qu]); lq = np.linalg.norm(qb - qa)
+                if ta[1] > -5 and ta[0] < lq + 5:
+                    dup = True; break
+    if dup:
+        continue
+    lines.append([a0.tolist(), a1.tolist(), float(np.median(wh[near]))])
+print('wire runs', len(lines))
+# Poles along each run: ends and about every 40 m; merge poles that coincide.
+poles = []
+for a0, a1, hw in lines:
+    a0 = np.array(a0); a1 = np.array(a1); L = np.linalg.norm(a1 - a0)
+    k = max(1, round(L / 40))
+    for i in range(k + 1):
+        p_ = a0 + (a1 - a0) * i / k
+        poles.append([float(p_[0]), float(p_[1]), hw + 1.2])
+merged = []
+for p_ in poles:
+    m_ = [q for q in merged if math.hypot(p_[0] - q[0], p_[1] - q[1]) < 8]
+    if m_:
+        q = m_[0]; q[0] = (q[0] + p_[0]) / 2; q[1] = (q[1] + p_[1]) / 2; q[2] = max(q[2], p_[2])
+    else:
+        merged.append(list(p_))
+poles = merged
+# Spans follow the runs between consecutive poles near each run.
+spans = []
+for a0, a1, hw in lines:
+    a0 = np.array(a0); a1 = np.array(a1); L = np.linalg.norm(a1 - a0); u = (a1 - a0) / L
+    on = []
+    for i, p_ in enumerate(poles):
+        rel = np.array(p_[:2]) - a0
+        if abs(rel @ np.array([-u[1], u[0]])) < 6 and -6 < rel @ u < L + 6:
+            on.append((rel @ u, i))
+    on.sort()
+    for (t0, i0), (t1, i1) in zip(on, on[1:]):
+        if t1 - t0 > 6 and [i0, i1] not in spans:
+            spans.append([i0, i1])
+print('poles', len(poles), 'spans', len(spans))
+json.dump(dict(poles=[[round(p_[0] - E0, 2), round(p_[1] - N0, 2), round(p_[2], 2)] for p_ in poles], spans=spans),
+          open(os.path.join(a.out, 'wires.json'), 'w'))
+# Remove wire voxels and anything thin hugging the detected runs at wire height.
+strip = wire.copy()
+for a0, a1, hw in lines:
+    a0 = np.array(a0); a1 = np.array(a1); L = np.linalg.norm(a1 - a0); u = (a1 - a0) / L
+    rel = np.stack([ve - a0[0], vn - a0[1]], 1)
+    t = rel @ u; off = np.abs(rel @ np.array([-u[1], u[0]]))
+    strip |= (off < 1.3) & (t > -3) & (t < L + 3) & (vh > hw - 3.2) & (vh < hw + 2.0) & (NC <= 34)
+print('stripped near wires', strip.sum())
+interior = interior | strip
+# Floating debris: small connected clusters (1.4 m grid) that never come within 3 m of the ground.
+keepv = ~interior
+cx = ((ve - E0) / 1.4).astype(int); cy = ((vn - N0) / 1.4).astype(int); cz = ((vz - 100) / 1.4).astype(int)
+grid = np.zeros((cx.max() + 2, cy.max() + 2, cz.max() + 2), bool)
+grid[cx[keepv], cy[keepv], cz[keepv]] = True
+lab3, nl = ndimage.label(grid, structure=np.ones((3, 3, 3)))
+sizes = np.bincount(lab3.ravel())
+vl = lab3[cx, cy, cz]
+minh = np.full(nl + 1, 99.0)
+np.minimum.at(minh, vl[keepv], vh[keepv])
+debris = keepv & (sizes[vl] < 40) & (minh[vl] > 3.0)
+print('floating debris voxels', debris.sum())
+interior = interior | debris
 print('interior voxels', interior.sum(), 'of', len(key))
 keep0 = ~interior
 # Shade: brighter leaves where intensity is high (sunlit, healthy) relative to height band.
@@ -182,11 +286,21 @@ cx = np.clip(((ve - E0)).astype(int), 0, W // 2 - 1); cy = np.clip(((vn - N0)).a
 np.maximum.at(chm, (cy, cx), vh)
 sm = ndimage.gaussian_filter(chm, 1.2)
 mx = ndimage.maximum_filter(sm, size=5)
-peaks = (sm == mx) & (sm > 3.0) & (chm > 3.5)
+# Crown support: plenty of foliage around the peak (poles and wires carry very little).
+dens = ndimage.uniform_filter(np.zeros_like(chm) + 0, 1)
+occ2 = np.zeros_like(chm)
+np.add.at(occ2, (cy, cx), 1.0)
+dens = ndimage.uniform_filter(occ2, size=5) * 25
+peaks = (sm == mx) & (sm > 3.0) & (chm > 3.5) & (dens > 40)
 py, px = np.nonzero(peaks)
 th = chm[py, px]
 te = E0 + px + 0.5; tn = N0 + py + 0.5
 tg, _, _ = gz(te, tn)
+if poles:
+    P = np.array([[p_[0], p_[1]] for p_ in poles])
+    dmin = np.min(np.hypot(te[:, None] - P[None, :, 0], tn[:, None] - P[None, :, 1]), axis=1)
+    okt = dmin > 3.0
+    te, tn, th, tg = te[okt], tn[okt], th[okt], tg[okt]
 tr = np.zeros(len(te), dtype=[('e', '<f4'), ('n', '<f4'), ('g', '<f4'), ('h', '<f4'), ('r', '<f4')])
 tr['e'] = te - E0; tr['n'] = tn - N0; tr['g'] = tg; tr['h'] = th * rng.uniform(0.55, 0.75, len(te)); tr['r'] = 0.05 + th * rng.uniform(0.009, 0.016, len(te))
 tr.tofile(os.path.join(a.out, 'trunks.bin'))
@@ -214,3 +328,68 @@ meta = dict(version=1, bounds=dict(minE=E0, maxE=E1, minN=N0, maxN=N1), res=RES,
             foliageRecordBytes=12, foliage=fol_meta, trunks=int(len(te)),
             source='NOAA 2020 Guam topobathy lidar (InPort 64811), tiles 20200123_264000e_1492000n / 1492500n; offsets 0.44 E 0.18 N 0.43 Z')
 json.dump(meta, open(os.path.join(a.out, 'meta.json'), 'w'), indent=1)
+
+# ---------------------------------------------------------------- roofs per building
+dsm = R['dsm']; tint = R['tint']
+tlo, thi = np.percentile(tint, [5, 95])
+roofs = []
+for bi, b in enumerate(man['buildings']):
+    ring = np.array(b['ring'])
+    im1 = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(im1).polygon([((e - E0) / RES, (n - N0) / RES) for e, n in ring], fill=255)
+    inner = ndimage.binary_erosion(np.asarray(im1) > 0, iterations=1)
+    rr, cc = np.nonzero(inner)
+    if len(rr) < 8:
+        roofs.append(None); continue
+    z = dsm[rr, cc]; g = ground[rr, cc]
+    hag = z - g
+    vegf = R['multi'][rr, cc] / np.maximum(R['hits'][rr, cc], 1)
+    # Solid roof cells: raised, mostly single returns (overhanging foliage returns several).
+    ok = (hag > 1.8) & (vegf < 0.3)
+    if ok.sum() < 8:
+        roofs.append(dict(kind='flat', eave=float(np.median(g) + 3.0), peak=float(np.median(g) + 3.4), angle=0.0, bright=0.5, ground=float(np.median(g)), measured=False)); continue
+    e = E0 + (cc[ok] + 0.5) * RES; n = N0 + (rr[ok] + 0.5) * RES; z = z[ok]
+    # Oriented frame from the outline's longest edge.
+    d = np.diff(np.vstack([ring, ring[:1]]), axis=0)
+    k = np.argmax(np.hypot(d[:, 0], d[:, 1]))
+    ang = math.atan2(d[k, 1], d[k, 0])
+    ca, sa = math.cos(ang), math.sin(ang)
+    ce, cn = e.mean(), n.mean()
+    u = (e - ce) * ca + (n - cn) * sa; v = -(e - ce) * sa + (n - cn) * ca
+    uc = (u.max() + u.min()) / 2; vc = (v.max() + v.min()) / 2
+    au = np.abs(u - uc); av = np.abs(v - vc)
+    hu = (u.max() - u.min()) / 2; hv = (v.max() - v.min()) / 2
+    zs = np.sort(z)
+    peak = float(np.percentile(z, 97))
+    def fit(x):
+        A = np.vstack([np.ones_like(x), x]).T
+        coef, *_ = np.linalg.lstsq(A, z, rcond=None)
+        res = z - A @ coef
+        return coef, float(np.median(np.abs(res)))
+    flat_res = float(np.median(np.abs(z - np.median(z))))
+    cg_v, gv_res = fit(av)            # gable, ridge along u
+    cg_u, gu_res = fit(au)            # gable, ridge along v
+    hipd = np.maximum(av, au - (hu - hv) if hu > hv else au)
+    if hv > hu:
+        hipd = np.maximum(au, av - (hv - hu))
+    ch, hip_res = fit(hipd)
+    cands = [('flat', flat_res, 0.0, 0.0), ('gable', gv_res, cg_v[1], ang), ('gable', gu_res, cg_u[1], ang + math.pi / 2), ('hip', hip_res, ch[1], ang)]
+    kind, res, slope, rang = min(cands, key=lambda c: c[1] + (0.0 if c[0] == 'flat' else 0.04))
+    if kind != 'flat' and not (-1.2 < slope < -0.15):
+        kind, slope = 'flat', 0.0
+    gmed = float(np.median(ground[rr, cc]))
+    if kind == 'flat':
+        top = float(np.percentile(z, 60))
+        eave = top
+    else:
+        run = hv if (kind == 'gable' and rang == ang) else (hu if kind == 'gable' else min(hu, hv))
+        top = peak
+        eave = peak + slope * run
+    br = float(np.clip((np.median(tint[rr, cc][ok]) - tlo) / (thi - tlo), 0, 1))
+    roofs.append(dict(kind=kind, eave=round(eave, 2), peak=round(top, 2), angle=round(rang, 4), bright=round(br, 3),
+                      ground=round(gmed, 2), res=round(res, 3), measured=True))
+kinds = {}
+for r_ in roofs:
+    if r_: kinds[r_['kind']] = kinds.get(r_['kind'], 0) + 1
+print('roof kinds', kinds)
+json.dump(roofs, open(os.path.join(a.out, 'roofs.json'), 'w'))

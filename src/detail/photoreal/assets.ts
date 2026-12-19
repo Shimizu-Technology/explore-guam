@@ -13,7 +13,12 @@ export interface PhotorealMeta {
   readonly trunks: number;
 }
 
+export interface AreaBlock { e: number; n: number; a: number; hu: number; hv: number; top: number; g: number }
+
 export interface PhotorealData {
+  readonly areaFoliage: ArrayBuffer;
+  readonly areaCover: Texture;
+  readonly areaBlocks: readonly AreaBlock[];
   readonly meta: PhotorealMeta;
   readonly foliage: ArrayBuffer;
   readonly trunks: Float32Array;
@@ -41,15 +46,18 @@ function load(url: string, srgb: boolean, repeat = true): Promise<Texture> {
 }
 
 export async function loadPhotorealData(signal?: AbortSignal): Promise<PhotorealData> {
-  const [meta, foliage, trunks, cover] = await Promise.all([
+  const [meta, foliage, trunks, cover, areaFoliage, areaCover, areaBlocks] = await Promise.all([
     fetch(`${BASE}data/meta.json`, { signal }).then((r) => r.json() as Promise<PhotorealMeta>),
     fetch(`${BASE}data/foliage.bin`, { signal }).then((r) => r.arrayBuffer()),
     fetch(`${BASE}data/trunks.bin`, { signal }).then((r) => r.arrayBuffer()),
     load(`${BASE}data/cover.png`, false, false),
+    fetch(`${BASE}data/area_foliage.bin`, { signal }).then((r) => r.arrayBuffer()),
+    load(`${BASE}data/area_cover.png`, false, false),
+    fetch(`${BASE}data/area_blocks.json`, { signal }).then((r) => r.json() as Promise<AreaBlock[]>),
   ]);
   cover.anisotropy = 4;
   cover.flipY = true;
-  return { meta, foliage, trunks: new Float32Array(trunks), cover };
+  return { meta, foliage, trunks: new Float32Array(trunks), cover, areaFoliage, areaCover, areaBlocks };
 }
 
 const pbrCache = new Map<TextureName, Promise<PbrSet>>();

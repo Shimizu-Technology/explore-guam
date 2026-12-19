@@ -10,7 +10,9 @@ from scipy import ndimage
 E0, E1, N0, N1, RES = 264000.0, 264500.0, 1491750.0, 1492500.0, 0.5
 W, H = int((E1 - E0) / RES), int((N1 - N0) / RES)
 # Measured tile offset relative to the DEM frame (docs/SURVEY_CHECK.md).
-DE, DN, DZ = 0.44, 0.18, 0.43
+# Tile→DEM frame offset (SURVEY_CHECK.md) plus the measured lidar→outline registration
+# (lidar features sit ~0.75 m east and ~0.6 m south of the USA Structures outlines).
+DE, DN, DZ = 0.44 + 0.75, 0.18 - 0.6, 0.43
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--out', required=True)

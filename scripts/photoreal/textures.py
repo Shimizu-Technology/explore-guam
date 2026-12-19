@@ -43,14 +43,21 @@ def leaves_from(aid, grid):
     return cells
 
 
-def cluster(leaves, seed, size=512, count=70, leaf_scale=(0.16, 0.26), hue=(1.0, 1.0, 1.0), fill=0.46):
+def cluster(leaves, seed, size=512, count=70, leaf_scale=(0.16, 0.26), hue=(1.0, 1.0, 1.0), fill=0.42):
     rnd = random.Random(seed)
     canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
     items = []
     for _ in range(count):
         # Points in an irregular blob, denser at the centre.
+        # Several sub-clumps (twig tips) instead of one disc: ragged, gappy silhouettes.
+        sub = rnd.randrange(5)
+        sa = sub * 1.2566 + seed
+        sx, sy = math.cos(sa) * fill * size * 0.45, math.sin(sa) * fill * size * 0.45
         ang = rnd.random() * math.tau
-        rad = (rnd.random() ** 0.6) * fill * size * (0.85 + 0.15 * math.sin(ang * 3 + seed))
+        rad = (rnd.random() ** 0.8) * fill * size * 0.55
+        ang2 = ang
+        x0, y0 = sx + math.cos(ang2) * rad, sy + math.sin(ang2) * rad
+        ang = math.atan2(y0, x0); rad = math.hypot(x0, y0)
         x = size / 2 + math.cos(ang) * rad
         y = size / 2 + math.sin(ang) * rad
         depth = rnd.random()
@@ -62,7 +69,7 @@ def cluster(leaves, seed, size=512, count=70, leaf_scale=(0.16, 0.26), hue=(1.0,
         lf = leaf.resize((max(2, int(leaf.size[0] * s)), max(2, int(leaf.size[1] * s))), Image.LANCZOS)
         lf = lf.rotate(rnd.uniform(0, 360), resample=Image.BICUBIC, expand=True)
         # Back leaves darker and bluer, front leaves lighter: self-shadowing inside the clump.
-        shade = 0.55 + 0.6 * depth
+        shade = 0.45 + 0.7 * depth
         r, g, b, a = lf.split()
         r = r.point(lambda v: min(255, int(v * shade * hue[0])))
         g = g.point(lambda v: min(255, int(v * shade * hue[1])))
@@ -83,9 +90,9 @@ broad = leaves_from('LeafSet024', (3, 3))
 fine = leaves_from('LeafSet019', (1, 3))
 # 2x2 atlas of four cluster variants: two broadleaf, one fine (tangantangan-like), one mixed.
 atlas = Image.new('RGBA', (1024, 1024))
-atlas.paste(cluster(broad, 1, count=80), (0, 0))
-atlas.paste(cluster(broad, 2, count=95, leaf_scale=(0.12, 0.2), hue=(0.92, 1.0, 0.9)), (512, 0))
-atlas.paste(cluster(fine, 3, count=55, leaf_scale=(0.3, 0.5), hue=(0.95, 1.05, 0.95)), (0, 512))
-atlas.paste(cluster(broad + fine, 4, count=85, leaf_scale=(0.14, 0.3), hue=(1.04, 1.0, 0.86)), (512, 512))
+atlas.paste(cluster(broad, 1, count=190, leaf_scale=(0.07, 0.12), hue=(0.9, 0.98, 0.86)), (0, 0))
+atlas.paste(cluster(broad, 2, count=240, leaf_scale=(0.055, 0.095), hue=(0.86, 0.96, 0.84)), (512, 0))
+atlas.paste(cluster(fine, 3, count=110, leaf_scale=(0.16, 0.26), hue=(0.9, 1.0, 0.9)), (0, 512))
+atlas.paste(cluster(broad + fine, 4, count=200, leaf_scale=(0.07, 0.15), hue=(0.95, 0.97, 0.82)), (512, 512))
 atlas.save(os.path.join(out, 'leaves_atlas.png'), optimize=True)
 print('textures written to', out, sorted(os.listdir(out)))
