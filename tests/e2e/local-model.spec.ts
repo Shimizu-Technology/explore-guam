@@ -229,7 +229,7 @@ test.describe('p1.13 local exterior model comparison', () => {
       buffer: Buffer.from(JSON.stringify(makeSyntheticModelJson()), 'utf-8'),
     });
     await expect(street).toHaveAttribute('data-local-model', 'active');
-    // UI-07: the status box reserves two lines, so a wrapped error never moves what follows it.
+    // UI-07: the status box reserves three lines, so a wrapped error never moves what follows it.
     const statusHeight = (await status.boundingBox())!.height;
 
     const badFiles: Array<{ name: string; buffer: Buffer }> = [

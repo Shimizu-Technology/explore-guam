@@ -589,9 +589,11 @@ export function mountStreetViewHost(
   const onLocalRemoveClick = () => {
     if (!isLocalModelAvailable()) return;
     const hadActive = view?.hasLocalModel() ?? false;
+    // Read focus first: some browsers move it to the page as soon as Remove is disabled.
+    const hadRemoveFocus = document.activeElement === localRemoveBtn;
     resetLocalModelState(true, hadActive ? 'Local exterior model removed.' : 'No local model loaded.');
     // Remove is now disabled, so keep keyboard focus in the section instead of losing it to the page.
-    if (localRemoveBtn?.disabled && document.activeElement === localRemoveBtn) localChooseBtn?.focus();
+    if (localRemoveBtn?.disabled && hadRemoveFocus) localChooseBtn?.focus();
   };
 
   const onPageHide = () => {

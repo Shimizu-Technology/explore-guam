@@ -73,7 +73,7 @@ function markSunShadowDirty(scene: Scene): void {
  * Integrates a validated local exterior model into an active StreetScene using
  * the named batched meshes `'buildings'` and `'building-undersides'` and their
  * per-building geometry groups. The model uses its own untextured Lambert material
- * with vertex colours, so it reads as an estimate beside the textured buildings.
+ * with vertex colours, so it reads as an estimate beside the street's buildings in every quality tier.
  */
 export function createLocalModelSceneController(scene: Scene): LocalModelSceneController {
   let active: ActiveLocalSwap | null = null;

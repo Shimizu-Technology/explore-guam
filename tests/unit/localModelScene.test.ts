@@ -48,7 +48,7 @@ function buildSyntheticModelFor(building: DetailBuilding) {
 }
 
 describe('Local exterior model scene integration', () => {
-  it('swaps a single building slice atomically, updates shadows, and restores bit-for-bit on replace and remove', () => {
+  it.each(['full', 'lite', 'software'] as const)('swaps a single building slice atomically, updates shadows, and restores bit-for-bit on replace and remove (%s)', (quality) => {
     const measuredIndices = dataset.manifest.buildings
       .map((b, i) => (b.roof?.status === 'measured' ? i : -1))
       .filter((i) => i >= 0);
@@ -56,7 +56,7 @@ describe('Local exterior model scene integration', () => {
     const idxA = measuredIndices[0]!;
     const idxB = measuredIndices[1]!;
 
-    const street = buildStreetScene(dataset, { quality: 'lite' });
+    const street = buildStreetScene(dataset, { quality });
     try {
       const buildingsMesh = street.scene.getObjectByName('buildings') as Mesh;
       const sun = street.scene.getObjectByName('sun') as DirectionalLight;
@@ -111,5 +111,5 @@ describe('Local exterior model scene integration', () => {
     } finally {
       street.dispose();
     }
-  });
+  }, 30_000);
 });
