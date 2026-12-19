@@ -55,6 +55,7 @@ import { buildHouses, type RoofFit } from './houses';
 import { buildUtility, type WireData } from './utility';
 import { buildGrass, type GrassLayer } from './grass';
 import { buildCars } from './cars';
+import { buildProps } from './props';
 import { MeshStandardMaterial } from 'three';
 import { BACKDROP_SINK_M, drawnHeight, GROUND_STRIDE } from '../scenery/landscape';
 import type { DetailDataset } from '../types';
@@ -248,6 +249,9 @@ export function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dataset: 
     const cars = buildCars(frame, houses.parking);
     scene.add(cars.group);
     disposables.push(cars);
+    const props = buildProps(frame, dataset.manifest.roads, houses.pads, groundAt);
+    scene.add(props.group);
+    disposables.push(props);
     // Lidar building blocks around the sample, on the drawn backdrop.
     const blockBuildings = data.areaBlocks.map((bk, i) => {
       const ca = Math.cos(bk.a), sa = Math.sin(bk.a);

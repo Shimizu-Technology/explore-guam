@@ -260,6 +260,29 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
     }
     return best;
   };
+  const DRIVE = new Color('#c4c0b6');
+  /** Concrete driveway from a slab's far edge (a→b, EN) straight out to the road edge, draped on the ground. */
+  const driveway = (a: EN, b: EN, oe: number, on: number) => {
+    const me = (a[0] + b[0]) / 2, mn = (a[1] + b[1]) / 2;
+    let len = -1;
+    for (let t = 0; t <= 24; t += 0.25) {
+      if (roadClearance(me + oe * t, mn + on * t) < 0.2) {
+        len = t + 0.3;
+        break;
+      }
+    }
+    if (len < 0.4) return;
+    const steps = Math.max(1, Math.ceil(len / 2));
+    for (let k = 0; k < steps; k += 1) {
+      const t0 = (len * k) / steps, t1 = (len * (k + 1)) / steps;
+      const q = (p: EN, t: number): V3 => {
+        const e = p[0] + oe * t, n = p[1] + on * t;
+        return L(e, n, opts.groundAt(e, n) + 0.05);
+      };
+      S.poly([q(a, t0), q(b, t0), q(b, t1), q(a, t1)], [0, 1, 0], DRIVE, [0, 0, 0, 0]);
+    }
+    pads.push([a, b, [b[0] + oe * len, b[1] + on * len], [a[0] + oe * len, a[1] + on * len]]);
+  };
 
   buildings.forEach((b, bi) => {
     const fit = roofs[bi];
@@ -572,9 +595,14 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           if (hash(bi, 41) < 0.6 && roadClearance(pe + ed.out.x * 2.6, pn + ed.out.y * 2.6) > 0.4) {
             parking.push({ e: pe, n: pn, g: opts.groundAt(pe, pn), dirE: -ed.out.x, dirN: -ed.out.y });
           }
-          const apron = [at(op.s0 - 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 0, gs + 0.06), at(op.s1 + 0.3, 5.5, gs + 0.06), at(op.s0 - 0.3, 5.5, gs + 0.06)];
+          // Draped on the ground (lots slope), never below the door sill.
+          const apron = [at(op.s0 - 0.3, 0, 0), at(op.s1 + 0.3, 0, 0), at(op.s1 + 0.3, 5.5, 0), at(op.s0 - 0.3, 5.5, 0)].map((v, k) => {
+            const [e, n] = toEN(v);
+            return [v[0], Math.max(opts.groundAt(e, n), k < 2 ? gs : -Infinity) + 0.06, v[2]] as V3;
+          });
           S.poly(apron, [0, 1, 0], new Color('#c9c5bb'), [0, 0, 0, 0]);
           pads.push(apron.map(toEN));
+          driveway(toEN(apron[3]!), toEN(apron[2]!), ed.out.x, ed.out.y);
         }
       }
       // Carport: the slab carried out over the driveway on square columns.
@@ -613,6 +641,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
           const padPts = [at(s0, 0, floor - 0.02), at(s0 + w, 0, floor - 0.02), at(s0 + w, depth, Math.max(gp, Math.min(gA, gB)) + 0.04), at(s0, depth, Math.max(gp, Math.min(gA, gB)) + 0.04)];
           S.poly(padPts, [0, 1, 0], pad, [0, 0, 0, 0]);
           pads.push(padPts.map(toEN));
+          driveway(toEN(padPts[3]!), toEN(padPts[2]!), ed.out.x, ed.out.y);
         }
       }
       // Split-unit AC compressor at the foot of a side wall.
