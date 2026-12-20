@@ -377,3 +377,55 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
     expect(enterMs).toBeLessThan(8_000);
   });
 });
+
+test('detailed Lirio keeps the whole street passable with compact walk and flight controls', async ({ page }, info) => {
+  test.skip(!hardware, 'The software renderer uses the standard street.');
+  test.setTimeout(240_000);
+  const blocked = await enforceLocalOnly(page);
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await activate(page.getByTestId('target-barrigada-heights'), info);
+  await activate(page.getByTestId('walk-lirio-btn'), info);
+  const street = await waitReady(page);
+  await expect(street).toHaveAttribute('data-photoreal', 'on', { timeout: 45_000 });
+  const shot = (name: string) => page.screenshot({ path: info.outputPath(name + '.png') });
+  const pad = page.locator('.street-pad');
+  const padBefore = await pad.boundingBox();
+  await shot('entry');
+  const route = roadsByLabel('Lirio Avenue')[0]!.path;
+  if (isTouch(info)) await page.locator('.pad-btn[data-move="run"]').tap();
+  else await page.keyboard.down('ShiftLeft');
+  for (const [i, p] of route.entries()) {
+    if (i === 0) continue;
+    await walkTo(page, info, p);
+    if ([3, 7, 12].includes(i)) {
+      await face(page, info, route[i + 1]!);
+      await settled(page);
+      await shot('approach-' + i);
+    }
+  }
+  if (!isTouch(info)) await page.keyboard.up('ShiftLeft');
+  await expectAtJunction(page, 's-sabana');
+  await activate(page.getByTestId('street-fly-btn'), info);
+  await waitModeSettled(page, 'fly');
+  await activate(page.locator('.pad-btn[data-move="turn-around"]'), info, false);
+  await settled(page);
+  expect(await pad.boundingBox()).toEqual(padBefore);
+  if (isTouch(info)) {
+    const metrics = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll('.street-topbar button, .street-controls-bottom button')];
+      return {
+        smallest: Math.min(...buttons.flatMap(b => [b.getBoundingClientRect().width, b.getBoundingClientRect().height])),
+        top: document.querySelector('.street-topbar')!.getBoundingClientRect().height,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    expect(metrics.smallest).toBeGreaterThanOrEqual(44);
+    expect(metrics.top).toBeLessThanOrEqual(80);
+    expect(metrics.overflow).toBeLessThanOrEqual(0);
+  }
+  await shot('flight');
+  await expect(street).toHaveAttribute('data-photoreal', 'on');
+  expect(errors).toEqual([]);
+  expect(blocked).toEqual([]);
+});

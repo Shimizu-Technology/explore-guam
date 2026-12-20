@@ -108,7 +108,7 @@ function densityCanvas(cover: Texture, o: GrassOptions): HTMLCanvasElement {
   g.lineCap = 'round';
   g.lineJoin = 'round';
   for (const r of o.roads) {
-    g.lineWidth = (r.width + 1.6) / res;
+    g.lineWidth = (r.width + (r.label === 'Lirio Avenue' ? 4 : 1.6)) / res;
     g.beginPath();
     r.path.forEach(([e, n], i) => (i ? g.lineTo(...px(e, n)) : g.moveTo(...px(e, n))));
     g.stroke();

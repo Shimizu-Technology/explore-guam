@@ -237,13 +237,19 @@ export class WalkModel {
     this.ground = dataset.ground;
     this.bounds = manifest.bounds;
     this.roads = manifest.roads;
-    this.solids = manifest.buildings.map((b) => {
-      const es = b.ring.map((p) => p[0]);
-      const ns = b.ring.map((p) => p[1]);
-      return { ring: b.ring, minE: Math.min(...es), maxE: Math.max(...es), minN: Math.min(...ns), maxN: Math.max(...ns) };
-    });
+    this.solids = [];
+    this.addBarriers(manifest.buildings.map(b => b.ring));
     this.start = { e: start.e, n: start.n, heading: wrapHeading(start.heading), pitch: WALK_DEFAULT_PITCH_DEG };
     this.pose = this.start;
+  }
+
+  /** Include solid street walls only after their detailed geometry is available. */
+  addBarriers(rings: readonly (readonly EN[])[]): void {
+    for (const ring of rings) {
+      const es = ring.map((p) => p[0]);
+      const ns = ring.map((p) => p[1]);
+      this.solids.push({ ring, minE: Math.min(...es), maxE: Math.max(...es), minN: Math.min(...ns), maxN: Math.max(...ns) });
+    }
   }
 
   getPose(): WalkPose {

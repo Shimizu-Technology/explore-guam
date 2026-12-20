@@ -46,7 +46,7 @@ function pick<T>(list: readonly T[], i: number, k: number): T {
   return list[Math.floor(hash(i, k) * list.length) % list.length]!;
 }
 
-class Builder {
+export class Builder {
   readonly starts: number[] = [];
   readonly pos: number[] = [];
   readonly nrm: number[] = [];
@@ -321,7 +321,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
     S.topY = top;
     const wall = new Color(pick(WALL_PAINTS, bi, 1));
     const trim = new Color(pick(TRIM_PAINTS, bi, 2));
-    const splash = wall.clone().multiplyScalar(0.94).lerp(new Color('#b4afa4'), 0.15);
+    const splash = wall.clone().multiplyScalar(0.83).lerp(new Color('#b4afa4'), 0.15);
     const roofBright = fit ? 0.45 + fit.bright * 0.55 : 0.75;
     // Roof coat from the lidar return brightness: white elastomeric coatings read bright, bare and
     // mildewed slabs darker; a few painted roofs.
@@ -377,7 +377,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
       const ov = 0.35 + hash(bi, 6) * 0.35;
       const outer = inset(ring, -ov);
       const th = 0.22;
-      const fascia = trim.clone().lerp(wall, 0.5);
+      const fascia = trim.clone().lerp(wall, 0.22);
       for (let i = 0; i < n; i += 1) {
         const a = outer[i]!;
         const c = outer[(i + 1) % n]!;
@@ -710,7 +710,7 @@ export function buildHouses(frame: Frame, buildings: readonly DetailBuilding[], 
     // ---- front fence: painted block wall or chain-link along the street side of the lot.
     const fenceKind = hash(bi, 60);
     const fe = edges[frontEdge];
-    if (fe && fenceKind < 0.55 && fe.len > 5) {
+    if (!b.roof && fe && fenceKind < 0.55 && fe.len > 5) {
       const midE = fe.a[0] + fe.along.x * fe.len / 2, midN = fe.a[1] + fe.along.y * fe.len / 2;
       let off = -1;
       for (let t = 2; t <= 12; t += 0.5) {

@@ -108,7 +108,7 @@ export function buildProps(frame: Frame, roads: readonly DetailRoad[], pads: rea
       de /= len;
       dn /= len;
       const back = other.width / 2 + 2.2;
-      const side = r.width / 2 + 0.9;
+      const side = r.width / 2 + (r.label === 'Lirio Avenue' ? 1.95 : 0.9);
       const e = p[0] - de * back + dn * side;
       const n = p[1] - dn * back - de * side;
       const g = groundAt(e, n);
@@ -149,6 +149,7 @@ export function buildProps(frame: Frame, roads: readonly DetailRoad[], pads: rea
   const wheelMat = new MeshStandardMaterial({ color: '#1b1b1b', roughness: 0.85 });
   disposables.push(shell, wheels, cartMat, wheelMat);
   const spots: { e: number; n: number; a: number }[] = [];
+  const lirio = roads.find(r => r.label === 'Lirio Avenue');
   pads.forEach((pad, i) => {
     if (pad.length < 4 || hash(i, 71) > 0.45) return;
     const [, b, c, d] = pad as [EN, EN, EN, EN];
@@ -158,6 +159,8 @@ export function buildProps(frame: Frame, roads: readonly DetailRoad[], pads: rea
     const al = Math.hypot(ae, an) || 1;
     const e = c[0] + (ae / al) * 0.75 - (oe / ol) * 0.7;
     const n = c[1] + (an / al) * 0.75 - (on / ol) * 0.7;
+    // Leave both sidewalks and the curb ramps free, including space for a second cart.
+    if (lirio && distToPath([e, n], lirio.path) < lirio.width / 2 + 3.1) return;
     // Face the street: the cart's handle side (-z) toward the house.
     spots.push({ e, n, a: Math.atan2(oe / ol, -on / ol) + (hash(i, 72) - 0.5) * 0.5 });
     if (hash(i, 73) < 0.4) spots.push({ e: e + (ae / al) * 0.8, n: n + (an / al) * 0.8, a: Math.atan2(oe / ol, -on / ol) + (hash(i, 74) - 0.5) * 0.6 });

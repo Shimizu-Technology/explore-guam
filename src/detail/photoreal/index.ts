@@ -75,7 +75,8 @@ import { buildCars } from './cars';
 import { buildProps } from './props';
 import { MeshStandardMaterial } from 'three';
 import { BACKDROP_SINK_M, drawnHeight, GROUND_STRIDE } from '../scenery/landscape';
-import type { DetailDataset } from '../types';
+import { buildStreetside } from './streetside';
+import type { DetailDataset, EN } from '../types';
 
 /** Direction toward the sun: east-southeast, ~52° up (scene x east, y up, z south). */
 export const PR_SUN_DIR = new Vector3(0.6, 0.79, 0.15).normalize();
@@ -84,12 +85,14 @@ export interface PhotorealLayer {
   /** Renders one frame through the HDR pipeline. */
   render(camera: PerspectiveCamera): void;
   resize(width: number, height: number, pixelRatio: number): void;
+  readonly barriers: readonly EN[][];
   readonly houseBatches: readonly Mesh[];
   invalidateLighting(): void;
   dispose(): void;
 }
 
 export interface PhotorealOptions {
+  readonly walker?: () => { e: number; n: number };
   readonly onInvalidate?: () => void;
   readonly signal?: AbortSignal;
   /** Debug: render straight to the canvas without the HDR post chain. */
@@ -170,9 +173,9 @@ export async function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dat
   // The physical sky tone-maps to a pale wash overhead; deepen and saturate it above the horizon
   // (the horizon is left as is so it still meets the fog colour).
   u.prSkyGain = { value: tune('skyGain', 0.5) };
-  u.prSkySat = { value: tune('skySat', 1.7) };
+  u.prSkySat = { value: tune('skySat', 1.15) };
   u.prSkyScale = { value: 1 };
-  u.prCloudCover = { value: tune('cumulus', 0.5) };
+  u.prCloudCover = { value: tune('cumulus', 0.4) };
   u.prCloudBright = { value: tune('cloudBright', 2.2) };
   sky.material.fragmentShader = sky.material.fragmentShader
     .replace('void main() {', `uniform float prSkyGain;\nuniform float prSkySat;\nuniform float prSkyScale;\nuniform float prCloudCover, prCloudBright;\n${NOISE_GLSL}
@@ -189,10 +192,10 @@ export async function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dat
       if (direction.y > 0.0) {
         vec2 cp = direction.xz / (direction.y + 0.05) * 1.7 + vec2(13.0, 7.0);
         float cd = prCloudField(cp);
-        float cov = smoothstep(prCloudCover, prCloudCover + 0.07, cd);
+        float cov = smoothstep(prCloudCover, prCloudCover + 0.19, cd);
         vec2 toSun = normalize(vSunDirection.xz + 1e-4);
         float cs = prCloudField(cp + toSun * 0.08);
-        float lit = clamp(0.7 - (cs - cd) * 16.0 - (cd - prCloudCover) * 1.2, 0.0, 1.0);
+        float lit = clamp(0.74 - (cs - cd) * 6.0 - (cd - prCloudCover) * 1.2, 0.0, 1.0);
         vec3 cloud = mix(vec3(0.4, 0.45, 0.54), vec3(0.97, 0.99, 1.0), lit) * prCloudBright;
         float horizon = smoothstep(0.0, 0.14, direction.y);
         texColor = mix(texColor, cloud, cov * mix(0.35, 0.97, horizon));
@@ -225,13 +228,13 @@ export async function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dat
   disposables.push(groundDome.geometry, groundDome.material);
   const envRt = pmrem.fromScene(envScene, 0.02, 0.1, 1000);
   scene.environment = envRt.texture;
-  scene.environmentIntensity = tune('envI', 0.105);
+  scene.environmentIntensity = tune('envI', 0.119);
   disposables.push(envRt, pmrem, envSky.geometry, envSky.material);
 
   const sun = scene.getObjectByName('sun') as DirectionalLight | undefined;
   if (sun) {
     sun.color.set('#fff3e0');
-    sun.intensity = tune('sunI', 4.6);
+    sun.intensity = tune('sunI', 3.6);
     sun.shadow.mapSize.setScalar(lite ? 2048 : 4096);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
@@ -355,7 +358,7 @@ export async function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dat
   const outside = new MeshStandardMaterial({ vertexColors: true, color: '#5d6d45', roughness: 1 });
   // Vertex colours carry the street's crown, wheel-track, shoulder and gutter shading; the
   // scale lifts them back to the measured asphalt albedo.
-  const asphalt = worldMaterial(t.asphalt, { scale: 3.2, tint: '#f6f0e4', vertexColors: true, vertexScale: 2.0, wear: true, road: 'asphalt', roughness: 1, key: 'asphalt', normalStrength: 0.8 });
+  const asphalt = worldMaterial(t.asphalt, { scale: 3.2, tint: '#f6f0e4', vertexColors: true, vertexScale: 2.35, wear: true, road: 'asphalt', roughness: 1, key: 'asphalt', normalStrength: 0.8 });
   const kerb = worldMaterial(t.concrete, { scale: 1.6, tint: '#ffffff', vertexColors: true, vertexScale: 0.62, wear: true, road: 'kerb', key: 'kerb' });
   const buildings = buildingMaterial(t.plaster, t.roof);
   disposables.push(ground, areaGround, data.areaCover, outside, asphalt, kerb, buildings, data.cover as Texture, atlas);
@@ -374,6 +377,17 @@ export async function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dat
   const houses = buildHouses(frame, dataset.manifest.buildings, roofs, buildings, { groundAt, roads: dataset.manifest.roads, blockMaterial: blockWalls });
   for (const m of houses.meshes) scene.add(m);
   disposables.push(houses);
+  const { paving, walls, barriers, overPath } = buildStreetside(frame, dataset.manifest.roads, houses.pads,
+    dataset.manifest.buildings, groundAt, opts.walker?.() ?? dataset.manifest.start);
+  const pavement = worldMaterial(t.concrete, { scale: 2.1, vertexColors: true, wear: true, key: 'pavement' });
+  disposables.push(pavement);
+  for (const [builder, material, name] of [[paving, pavement, 'pavement'], [walls, blockWalls, 'walls']] as const) {
+    const mesh = new Mesh(builder.geometry(), material);
+    mesh.name = 'pr-' + name;
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+    disposables.push(mesh.geometry);
+  }
   const cars = buildCars(frame, houses.parking);
   scene.add(cars.group);
   useProbe(cars.group);
@@ -400,7 +414,7 @@ export async function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dat
   foliage = buildFoliage(data, frame, atlas, lite ? [60, 170] : [95, 260], () => {
     shadowCentre.set(Infinity, 0, 0);
     opts.onInvalidate?.();
-  });
+  }, overPath);
   scene.add(foliage.group);
   const utility = buildUtility(wires, frame, groundAt, t.concrete);
   scene.add(utility.group);
@@ -458,6 +472,7 @@ export async function attachPhotoreal(scene: Scene, renderer: WebGLRenderer, dat
   };
 
   return {
+    barriers,
     houseBatches: houses.meshes.filter((mesh) => mesh.geometry.groups.length > 0),
     invalidateLighting() {
       probeAt.set(Infinity, 0, 0);
