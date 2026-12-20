@@ -77,9 +77,21 @@ export function buildStreetside(frame: Frame, roads: readonly DetailRoad[], pads
       }
     }
   }
-  const other = roads.filter(r => r !== road);
-  const junction = ([e, n]: EN, margin: number) =>
-    other.some(r => distanceToPath(e, n, r.path) < r.width / 2 + margin);
+  const other = roads.filter(r => r !== road).map(r => ({
+    road: r,
+    endsOnLirio: [r.path[0]!, r.path.at(-1)!].filter(p => distanceToPath(...p, road.path) < 0.01),
+  }));
+  const junctionClearance = ([e, n]: EN) => {
+    let gap = Infinity;
+    for (const { road: r, endsOnLirio } of other) {
+      const distance = distanceToPath(e, n, r.path);
+      // At a T, the opposite sidewalk is nearest to the endpoint on Lirio,
+      // while the turning side is nearest to the approaching road segment.
+      if (endsOnLirio.some(([x, y]) => Math.hypot(e - x, n - y) <= distance + 1e-6)) continue;
+      gap = Math.min(gap, distance - r.width / 2);
+    }
+    return gap;
+  };
   const xyz = ([e, n]: EN, lift: number): XYZ => [e - frame.originE, groundAt(e, n) + lift, frame.originN - n];
   for (const side of [-1, 1]) {
     const section = (s: number) => {
@@ -87,8 +99,9 @@ export function buildStreetside(frame: Frame, roads: readonly DetailRoad[], pads
       const at = (x: number) => anchor(side * (edge + x));
       const cut = nearPad(at(0.85), 0.28);
       const outer = at(1.68);
-      const skip = junction(at(0.8), 1.65) || nearBuilding(outer, 0.35);
-      const height = cut || junction(at(0.8), 2.8) ? 0.12 : 0.23;
+      const gap = junctionClearance(at(0.8));
+      const skip = gap < 1.65 || nearBuilding(outer, 0.35);
+      const height = cut || gap < 2.8 ? 0.12 : 0.23;
       const pos = (x: number, lift: number) => xyz(at(x), lift);
       return { at, pos, height, skip };
     };
@@ -132,7 +145,7 @@ export function buildStreetside(frame: Frame, roads: readonly DetailRoad[], pads
     const at = (s: number) => route.at(s)(side * setback);
     const paint = new Color(height >= 1.8 ? '#d8d4c8' : '#bcb9ae');
     const rail = height <= 1.4;
-    const blocked = (p: EN) => junction(p, 1.35) || nearPad(p, 0.8)
+    const blocked = (p: EN) => junctionClearance(p) < 1.35 || nearPad(p, 0.8)
       || nearBuilding(p, 1) || Math.hypot(p[0] - walker.e, p[1] - walker.n) < 1.5;
     let open = false;
     for (let s = start; s < end; s++) {

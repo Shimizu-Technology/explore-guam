@@ -76,6 +76,39 @@ it('drapes both paved edges along all three parts of Lirio and lowers them at cu
   expect(layer.walls.pos.every(Number.isFinite)).toBe(true);
 });
 
+it('keeps the east sidewalk continuous opposite both west turns while leaving the roads open', () => {
+  const loop = roads.find(r => r.label === 'Flores Rosa Loop')!;
+  // Isolate the junction ramps from legitimate driveway cuts on the same stretch.
+  const noDriveways = buildStreetside(frame, roads, [], buildings, groundAt, start);
+  // Sample the drawn slab triangles, not the road or foliage masks.
+  const paved = (e: number, n: number, { pos, nrm } = layer.paving) => {
+    const x = e - frame.originE, z = frame.originN - n;
+    for (let i = 0; i < pos.length; i += 9) {
+      if (nrm[i + 1] !== 1 || Math.abs(pos[i + 2]! - z) > 3) continue;
+      const triangle = [i, i + 3, i + 6].map((j): EN => [pos[j]!, pos[j + 2]!]);
+      if (pointInRing(x, z, triangle)) {
+        return pos[i + 1]! - groundAt(frame.originE + pos[i]!, frame.originN - pos[i + 2]!);
+      }
+    }
+    return undefined;
+  };
+  const offset = route.width / 2 + 1;
+  for (const [e, n] of [loop.path[0]!, loop.path.at(-1)!]) {
+    const i = route.path.findIndex(p => p[0] === e && p[1] === n);
+    const [x, y] = route.path[i + 1]!;
+    const length = Math.hypot(x - e, y - n);
+    const de = (x - e) / length, dn = (y - n) / length;
+    for (let s = -3; s <= 3; s += 0.5) {
+      const east: EN = [e + s * de - offset * dn, n + s * dn + offset * de];
+      expect(paved(...east)).toBeDefined();
+      expect(paved(...east, noDriveways.paving)).toBeCloseTo(0.23, 3);
+      expect(paved(e + s * de + offset * dn, n + s * dn - offset * de)).toBeUndefined();
+    }
+  }
+  for (const [e, n] of [route.path[0]!, route.path.at(-1)!]) {
+    for (const side of [-1, 1]) expect(paved(e + side * offset, n)).toBeUndefined();
+  }
+});
 
 it('shades diagonal curb faces perpendicular to the street on both sides', () => {
   const { pos, nrm } = layer.paving;
