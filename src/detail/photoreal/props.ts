@@ -13,7 +13,7 @@ import {
   SRGBColorSpace,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { DetailRoad, EN } from '../types';
+import { LIRIO_ROAD_LABEL, type DetailRoad, type EN } from '../types';
 import type { Frame } from './foliage';
 
 /**
@@ -108,7 +108,7 @@ export function buildProps(frame: Frame, roads: readonly DetailRoad[], pads: rea
       de /= len;
       dn /= len;
       const back = other.width / 2 + 2.2;
-      const side = r.width / 2 + (r.label === 'Lirio Avenue' ? 1.95 : 0.9);
+      const side = r.width / 2 + (r.label === LIRIO_ROAD_LABEL ? 1.95 : 0.9);
       const e = p[0] - de * back + dn * side;
       const n = p[1] - dn * back - de * side;
       const g = groundAt(e, n);
@@ -149,7 +149,7 @@ export function buildProps(frame: Frame, roads: readonly DetailRoad[], pads: rea
   const wheelMat = new MeshStandardMaterial({ color: '#1b1b1b', roughness: 0.85 });
   disposables.push(shell, wheels, cartMat, wheelMat);
   const spots: { e: number; n: number; a: number }[] = [];
-  const lirio = roads.find(r => r.label === 'Lirio Avenue');
+  const lirio = roads.find(r => r.label === LIRIO_ROAD_LABEL);
   pads.forEach((pad, i) => {
     if (pad.length < 4 || hash(i, 71) > 0.45) return;
     const [, b, c, d] = pad as [EN, EN, EN, EN];

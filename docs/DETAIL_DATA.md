@@ -130,7 +130,7 @@ Landing and walking share the same building solids. Off-road walkers can pass th
 
 ### Detailed Lirio street edges
 
-The optional hardware renderer uses the same road centreline and terrain as the standard view. It adds a curb and walking surface on either side of Lirio, leaving junctions clear. The sidewalk width, gutters, slab joints, curb cuts, gates and finishes are illustrative. The cuts follow the generated driveways. These are visual estimates, not a map of pedestrian access.
+The optional hardware renderer uses the same road centreline and terrain as the standard view. It adds a curb and walking surface on either side of Lirio, leaving junctions clear. The sidewalk width, gutters, slab joints, curb cuts, railings and finishes are illustrative. The cuts follow the generated driveways. These are visual estimates, not a map of pedestrian access.
 
 To regenerate the candidate wall runs from the same two public NOAA point tiles used for the detailed scenery, run the following with NumPy, SciPy and laspy with LAZ support. Keep all raw files and the raster outside Git.
 

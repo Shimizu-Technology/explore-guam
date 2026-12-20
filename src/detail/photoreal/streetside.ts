@@ -1,6 +1,6 @@
 import { Color } from 'three';
-import type { DetailRoad, EN } from '../types';
-import { distanceToPath, distanceToSegment, pointInRing } from '../walkModel';
+import { LIRIO_ROAD_LABEL, type DetailRoad, type EN } from '../types';
+import { distanceToPath, makeSolid, nearSolid } from '../walkModel';
 import type { Frame } from './foliage';
 import runs from './frontages.json';
 import { Builder } from './houses';
@@ -41,14 +41,8 @@ function stations(path: readonly EN[]) {
 
 // Reject distant plots by bounds before computing the distance to each individual edge.
 function proximity(rings: readonly (readonly EN[])[]) {
-  const boxes = rings.map(ring => {
-    const x = ring.map(p => p[0]), y = ring.map(p => p[1]);
-    return { ring, west: Math.min(...x), east: Math.max(...x), south: Math.min(...y), north: Math.max(...y) };
-  });
-  return ([e, n]: EN, margin: number) => boxes.some(b =>
-    e >= b.west - margin && e <= b.east + margin && n >= b.south - margin && n <= b.north + margin
-    && (pointInRing(e, n, b.ring) || b.ring.some((p, i) =>
-      distanceToSegment(e, n, p, b.ring[(i + 1) % b.ring.length]!) < margin)));
+  const solids = rings.map(makeSolid);
+  return ([e, n]: EN, margin: number) => solids.some(s => nearSolid(s, e, n, margin));
 }
 
 /** The pavement profile is illustrative. Low survey returns guide walls, never lot boundaries. */
@@ -66,7 +60,7 @@ export function buildStreetside(frame: Frame, roads: readonly DetailRoad[], pads
     clearance.set(id, Math.max(clearance.get(id) ?? 0, groundAt(x, y) + lift));
   };
   const overPath = (e: number, n: number, z: number) => z < (clearance.get(key(e, n)) ?? 0);
-  const road = roads.find(r => r.label === 'Lirio Avenue');
+  const road = roads.find(r => r.label === LIRIO_ROAD_LABEL);
   if (!road) return { paving, walls, barriers, overPath };
   const route = stations(road.path);
   const edge = road.width / 2;
@@ -110,9 +104,9 @@ export function buildStreetside(frame: Frame, roads: readonly DetailRoad[], pads
       }
       if (!a.skip && !b.skip) {
         for (let d = -0.75; d <= 2.5; d += 0.5) clear(b.at(d));
-        const [e, n] = route.at(s)(0);
-        const [x, y] = route.at(s - 0.5)(0);
-        const outward: XYZ = [side * (y - n), 0, side * (e - x)];
+        // In the scene, increasing northing points along negative Z.
+        const [e, n] = b.at(1.68), [x, y] = a.at(1.68);
+        const outward: XYZ = [side * (y - n), 0, side * (x - e)];
         const inward: XYZ = [-outward[0], 0, -outward[2]];
         // Dark rain channel, raised curb with a chamfer, concrete panels and a shaded outer edge.
         const strip = (l: number, r: number, h0: number, h1: number, color: Color) =>

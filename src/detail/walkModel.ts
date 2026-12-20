@@ -81,6 +81,20 @@ export function distanceToSegment(e: number, n: number, a: EN, b: EN): number {
   return Math.hypot(e - ce, n - cn);
 }
 
+export function makeSolid(ring: readonly EN[]): Solid {
+  const es = ring.map(p => p[0]), ns = ring.map(p => p[1]);
+  return { ring, minE: Math.min(...es), maxE: Math.max(...es), minN: Math.min(...ns), maxN: Math.max(...ns) };
+}
+
+export function nearSolid(s: Solid, e: number, n: number, margin: number): boolean {
+  if (e < s.minE - margin || e > s.maxE + margin || n < s.minN - margin || n > s.maxN + margin) return false;
+  if (pointInRing(e, n, s.ring)) return true;
+  for (let i = 0, j = s.ring.length - 1; i < s.ring.length; j = i, i += 1) {
+    if (distanceToSegment(e, n, s.ring[j]!, s.ring[i]!) < margin) return true;
+  }
+  return false;
+}
+
 export function distanceToPath(e: number, n: number, path: readonly EN[]): number {
   let best = Infinity;
   for (let i = 1; i < path.length; i += 1) best = Math.min(best, distanceToSegment(e, n, path[i - 1]!, path[i]!));
@@ -245,11 +259,7 @@ export class WalkModel {
 
   /** Include solid street walls only after their detailed geometry is available. */
   addBarriers(rings: readonly (readonly EN[])[]): void {
-    for (const ring of rings) {
-      const es = ring.map((p) => p[0]);
-      const ns = ring.map((p) => p[1]);
-      this.solids.push({ ring, minE: Math.min(...es), maxE: Math.max(...es), minN: Math.min(...ns), maxN: Math.max(...ns) });
-    }
+    for (const ring of rings) this.solids.push(makeSolid(ring));
   }
 
   getPose(): WalkPose {
@@ -299,15 +309,10 @@ export class WalkModel {
       && n >= b.minN + EDGE_MARGIN_M - 1e-9 && n <= b.maxN - EDGE_MARGIN_M + 1e-9;
   }
 
-  /** True when a walker-sized circle at (e, n) touches no building. */
+  /** True when a walker-sized circle at (e, n) touches no building or street wall. */
   isFree(e: number, n: number): boolean {
-    const r = WALKER_RADIUS_M;
-    for (const s of this.solids) {
-      if (e < s.minE - r || e > s.maxE + r || n < s.minN - r || n > s.maxN + r) continue;
-      if (pointInRing(e, n, s.ring)) return false;
-      for (let i = 0, j = s.ring.length - 1; i < s.ring.length; j = i, i += 1) {
-        if (distanceToSegment(e, n, s.ring[j]!, s.ring[i]!) < r) return false;
-      }
+    for (const solid of this.solids) {
+      if (nearSolid(solid, e, n, WALKER_RADIUS_M)) return false;
     }
     return true;
   }

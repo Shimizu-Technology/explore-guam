@@ -172,7 +172,7 @@
   transform: none;
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (width > 640px) {
   .street-mode-btn[aria-pressed='true']:hover {
     background: var(--ocean-mid);
   }
@@ -394,7 +394,7 @@
 @media (hover: hover) {
   .pad-btn:hover,
   .alt-btn:hover {
-    background: #ffffff;
+    background: var(--pad-hover, #ffffff);
   }
 }
 
@@ -536,6 +536,12 @@
     color: #ffd5bc;
   }
 
+  @media (hover: hover) {
+    .street-controls .control-btn:hover:where(:not([aria-pressed='true'], [aria-disabled='true'])) {
+      background: #255969;
+    }
+  }
+
   .street-controls .control-btn:active {
     background: #255969;
     color: white;
@@ -589,6 +595,7 @@
 
   .pad-btn,
   .alt-btn {
+    --pad-hover: #255969;
     height: 48px;
     width: 48px;
     border-radius: 50%;

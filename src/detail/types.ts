@@ -10,6 +10,8 @@ export interface GridSpec {
   readonly rows: number;
 }
 
+export const LIRIO_ROAD_LABEL = 'Lirio Avenue';
+
 export interface DetailRoad {
   readonly id: string;
   readonly label: string;
