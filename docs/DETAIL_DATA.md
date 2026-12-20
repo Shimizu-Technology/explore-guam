@@ -127,3 +127,18 @@ Landing and walking share the same building solids. Off-road walkers can pass th
 ## Corridor materials and lighting (`p1.12`)
 
 `src/detail/scenery/materials.ts` generates deterministic, tileable `DataTexture` albedo and bump maps offline in memory (zero network requests and zero DOM canvas dependency) for concrete walls/roofs, coral-aggregate asphalt, poured concrete kerbs, tropical turf/soil, overlapping foliage leaf clusters and fissured bark. Desktop hardware (`full`) uses PBR bump relief, bark texture and `4096²` static sun shadows; touch hardware (`lite`) keeps the five core albedo textures on `MeshLambertMaterial` without bump relief or bark texture (`2048²` static shadows); software rendering (`software`) skips pixel generation, textures and baked foliage clusters to draw plain vertex-coloured `MeshLambertMaterial` surfaces (`2048²` static shadows). Inside the 30 m Lirio corridor, the 33 buildings keep neutral finishes with subtle vertical weathering and no invented colors, gates, tanks or solar panels; outside the corridor, the 147 buildings sample a constant flat texel so they remain illustrative in the same single batched draw call (`buildings` / `building-undersides`, 180 manifest-order groups preserved), and the backdrop/apron terrain remains untextured illustrative. Measured corridor crowns add multi-tier inward-sculpted foliage silhouettes and, on hardware graphics, baked leaf-cluster tufts strictly inside occupied 1 m cells and below measured heights.
+
+### Detailed Lirio street edges
+
+The optional hardware renderer uses the same road centreline and terrain as the standard view. It adds a curb and walking surface on either side of Lirio, leaving junctions clear. The sidewalk width, gutters, slab joints, curb cuts, railings and finishes are illustrative. The cuts follow the generated driveways. These are visual estimates, not a map of pedestrian access.
+
+To regenerate the candidate wall runs from the same two public NOAA point tiles used for the detailed scenery, run the following with NumPy, SciPy and laspy with LAZ support. Keep all raw files and the raster outside Git.
+
+```sh
+python3 scripts/photoreal/rasters.py --out "$WORK/rasters.npz" "$TILE_NORTH" "$TILE_SOUTH"
+python3 scripts/photoreal/frontages.py "$WORK/rasters.npz"
+```
+
+The second command samples half-metre terrain and first-return heights in bands parallel to Lirio. It selects 31 stretches of consistent low returns. A hedge, parked vehicle or older structure can resemble a wall in the 2020 survey. Short gaps can merge and newer changes will be missing. The renderer leaves openings around buildings, roads, generated driveways and anyone already walking there when the layer appears. It trims foliage over pavement and walls, which can also remove real branches. The wall outlines block walking only while the detailed layer is active. Neither the detail manifest nor the flight height grid changes.
+
+On a Metal-capable Mac, build first and run `GUAM_METAL=1 npx playwright test tests/e2e/streetscape.spec.ts -g 'detailed Lirio'` for a north-to-south walk, street and flight captures, and touch control checks.

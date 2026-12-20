@@ -674,6 +674,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
     void attachPhotoreal(street.scene, renderer, dataset, {
       lite: quality !== 'full',
       signal: sceneryAbort.signal,
+      walker: () => walk.getPose(),
       onInvalidate: () => { dirty = true; },
     }).then(
       (layer) => {
@@ -682,6 +683,7 @@ export function createStreetView(viewport: HTMLElement, dataset: DetailDataset, 
           return;
         }
         localModels.registerHouseBatches(layer.houseBatches);
+        walk.addBarriers(layer.barriers);
         photoreal = layer;
         hud.layer.dataset.photoreal = 'on';
         if (hud.noticeText.textContent === loadingMessage) dismissNotice();

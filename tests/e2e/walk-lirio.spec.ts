@@ -291,3 +291,42 @@ test.describe('p1.08 Walk Lirio in two actions', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test('compact controls stay legible and fixed in both walking and flight', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await enterLirio(page, info, 'marker');
+  const pad = page.locator('.street-pad');
+  const before = await pad.boundingBox();
+  const fly = page.getByTestId('street-fly-btn');
+  if (!isTouch(info)) {
+    expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(true);
+    // Reproduce the temporary disabled state during a repositioned landing without racing its fade.
+    await fly.evaluate(el => el.setAttribute('aria-disabled', 'true'));
+    await fly.hover({ force: true });
+    await expect(fly).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await fly.evaluate(el => el.removeAttribute('aria-disabled'));
+  }
+  await activate(fly, info, false);
+  await waitModeSettled(page, 'fly');
+  expect(await pad.boundingBox()).toEqual(before);
+  const metrics = await page.evaluate(() => {
+    const buttons = [...document.querySelectorAll('.street-topbar button, .street-controls-bottom button')];
+    return {
+      smallest: Math.min(...buttons.flatMap(b => [b.getBoundingClientRect().width, b.getBoundingClientRect().height])),
+      top: document.querySelector('.street-topbar')!.getBoundingClientRect().height,
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    };
+  });
+  expect(metrics.smallest).toBeGreaterThanOrEqual(44);
+  expect(metrics.top).toBeLessThanOrEqual(80);
+  expect(metrics.overflow).toBeLessThanOrEqual(0);
+  if (!isTouch(info)) {
+    for (const button of [page.locator('.pad-btn[data-move="forward"]'), page.getByTestId('fly-climb-btn')]) {
+      await button.hover();
+      await expect(button).toHaveCSS('color', 'rgb(255, 255, 255)');
+      await expect(button).toHaveCSS('background-color', 'rgb(37, 89, 105)');
+    }
+  }
+});

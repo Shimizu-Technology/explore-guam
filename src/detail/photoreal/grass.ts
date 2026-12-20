@@ -17,7 +17,7 @@ import {
   type Camera,
   type Texture,
 } from 'three';
-import type { DetailBuilding, DetailRoad, EN } from '../types';
+import { LIRIO_ROAD_LABEL, type DetailBuilding, type DetailRoad, type EN } from '../types';
 import type { PbrSet } from './assets';
 import type { Frame } from './foliage';
 import { LAWN_GLSL, NOISE_GLSL } from './surfaces';
@@ -108,7 +108,7 @@ function densityCanvas(cover: Texture, o: GrassOptions): HTMLCanvasElement {
   g.lineCap = 'round';
   g.lineJoin = 'round';
   for (const r of o.roads) {
-    g.lineWidth = (r.width + 1.6) / res;
+    g.lineWidth = (r.width + (r.label === LIRIO_ROAD_LABEL ? 4 : 1.6)) / res;
     g.beginPath();
     r.path.forEach(([e, n], i) => (i ? g.lineTo(...px(e, n)) : g.moveTo(...px(e, n))));
     g.stroke();

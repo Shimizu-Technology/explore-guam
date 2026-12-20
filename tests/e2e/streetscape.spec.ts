@@ -377,3 +377,39 @@ test.describe('p1.05 Barrigada Heights streetscape', () => {
     expect(enterMs).toBeLessThan(8_000);
   });
 });
+
+test('detailed Lirio keeps the whole street passable with compact walk and flight controls', async ({ page }, info) => {
+  test.skip(!hardware, 'The software renderer uses the standard street.');
+  test.setTimeout(240_000);
+  const blocked = await enforceLocalOnly(page);
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await activate(page.getByTestId('target-barrigada-heights'), info);
+  await activate(page.getByTestId('walk-lirio-btn'), info);
+  const street = await waitReady(page);
+  await expect(street).toHaveAttribute('data-photoreal', 'on', { timeout: 45_000 });
+  const shot = (name: string) => page.screenshot({ path: info.outputPath(name + '.png') });
+  await shot('entry');
+  const route = roadsByLabel('Lirio Avenue')[0]!.path;
+  if (isTouch(info)) await page.locator('.pad-btn[data-move="run"]').tap();
+  else await page.keyboard.down('ShiftLeft');
+  for (const [i, p] of route.entries()) {
+    if (i === 0) continue;
+    await walkTo(page, info, p);
+    if ([3, 7, 12].includes(i)) {
+      await face(page, info, route[i + 1]!);
+      await settled(page);
+      await shot('approach-' + i);
+    }
+  }
+  if (!isTouch(info)) await page.keyboard.up('ShiftLeft');
+  await expectAtJunction(page, 's-sabana');
+  await activate(page.getByTestId('street-fly-btn'), info);
+  await waitModeSettled(page, 'fly');
+  await activate(page.locator('.pad-btn[data-move="turn-around"]'), info, false);
+  await settled(page);
+  await shot('flight');
+  await expect(street).toHaveAttribute('data-photoreal', 'on');
+  expect(errors).toEqual([]);
+  expect(blocked).toEqual([]);
+});

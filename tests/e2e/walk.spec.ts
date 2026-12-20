@@ -519,7 +519,10 @@ test.describe('p1.03 Barrigada Heights street view', () => {
       else await page.mouse.up();
     }
     await expect(forward).not.toHaveClass(/pad-btn--held/);
-    await expect(forward.locator('svg')).toHaveCSS('stroke', 'rgb(20, 38, 48)');
+    // Compact controls keep a white arrow and switch from coral back to dark teal on release.
+    const compact = page.viewportSize()!.width <= 640;
+    await expect(forward.locator('svg')).toHaveCSS('stroke', compact ? 'rgb(255, 255, 255)' : 'rgb(20, 38, 48)');
+    if (compact) await expect(forward).toHaveCSS('background-color', 'rgba(6, 36, 49, 0.78)');
     await settled(page);
     for (let i = 0; i < 2; i++) {
       const before = (await pose(page)).e;

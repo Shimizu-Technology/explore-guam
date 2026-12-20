@@ -146,9 +146,9 @@ export function mountStreetViewHost(
     <div class="street-bottom">
       <p class="street-hints" data-testid="street-hints">
         <span class="hints-walk hints-keys">W or ↑ walk · S or ↓ back · ← → turn · A D step · R F look · Shift run · drag to look · Esc island</span>
-        <span class="hints-walk hints-touch">Hold an arrow to walk · drag the view to look</span>
+        <span class="hints-walk hints-touch">Hold arrows to walk · Drag to look</span>
         <span class="hints-fly hints-keys">W or ↑ fly · S or ↓ back · ← → turn · A D strafe · Space / PgUp climb · C / PgDn descend · R F look · Shift fast · drag to look · Esc island</span>
-        <span class="hints-fly hints-touch">Hold left up/down buttons for height · right arrows to steer · drag the view to look</span>
+        <span class="hints-fly hints-touch">Left controls height · Right steers · Drag to look</span>
       </p>
       <div class="street-controls-bottom">
         <div class="street-altitude" data-testid="street-altitude" role="group" aria-label="Flight altitude" hidden>

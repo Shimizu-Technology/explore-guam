@@ -129,7 +129,7 @@ export function foliageMaterial(atlas: Texture): MeshStandardMaterial {
         // Cards on the crown's outline (normal across the view) thin out, so sky shows between
         // the outer twigs instead of a solid edge.
         vPrSil = length(instNormal) > 0.1 ? 1.0 - abs(dot(normalize(instNormal), normalize(cameraPosition - instPos))) : 0.3;
-        if (fp < 0.06 && h2 < 0.75) vFlower = fc < 0.55 ? vec4(0.5, 0.03, 0.2, 0.52) : vec4(0.55, 0.1, 0.02, 0.6);
+        if (fp < 0.021 && h2 < 0.42) vFlower = fc < 0.55 ? vec4(0.38, 0.05, 0.16, 0.38) : vec4(0.42, 0.09, 0.025, 0.4);
       `);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vTint;\nvarying vec4 vFlower;\nvarying float vPrSil;\nuniform vec3 prSunView;\n${NOISE_GLSL}`)
@@ -186,7 +186,8 @@ export function foliageDepthMaterial(atlas: Texture): MeshDepthMaterial {
 
 /** Instanced leaf-cluster cards at every lidar foliage voxel, tiled with three levels of detail. */
 /** `lodAt`: distances (m) where tiles switch to the middle and far level of detail. */
-export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, lodAt: readonly [number, number] = [95, 260], onRefine?: () => void): FoliageLayer {
+export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, lodAt: readonly [number, number] = [95, 260], onRefine?: () => void,
+  overPath?: (e: number, n: number, z: number) => boolean): FoliageLayer {
   const { meta } = data;
   const group = new Group();
   group.name = 'photoreal-foliage';
@@ -213,6 +214,7 @@ export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, 
     const nrm = new Int8Array(n * 3);
     const min = new Vector3(Infinity, Infinity, Infinity);
     const max = new Vector3(-Infinity, -Infinity, -Infinity);
+    let count = 0;
     let seed = (t * 7919 + li * 104729) >>> 0;
     for (let i = 0; i < n; i += 1) {
       const copy = i % dup;
@@ -226,20 +228,23 @@ export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, 
       const jx = copy ? ((seed >>> 8) & 255) / 255 - 0.5 : 0;
       const jy = copy ? ((seed >>> 16) & 255) / 255 - 0.5 : 0;
       const jz = copy ? ((seed >>> 4) & 255) / 255 - 0.5 : 0;
-      pos[i * 3] = x + jx * 0.6;
-      pos[i * 3 + 1] = z + jy * 0.5;
-      pos[i * 3 + 2] = zz + jz * 0.6;
+      if (overPath?.(e, nn, z)) continue;
+      pos[count * 3] = x + jx * 0.6;
+      pos[count * 3 + 1] = z + jy * 0.5;
+      pos[count * 3 + 2] = zz + jz * 0.6;
       min.min(new Vector3(x, z, zz));
       max.max(new Vector3(x, z, zz));
-      param[i * 4] = dup > 1 ? Math.round(view.getUint8(o + 6) * (copy ? 0.62 : 0.78)) : view.getUint8(o + 6);
-      param[i * 4 + 1] = view.getUint8(o + 7);
-      param[i * 4 + 2] = view.getUint8(o + 11);
-      param[i * 4 + 3] = seed >>> 24;
+      param[count * 4] = dup > 1 ? Math.round(view.getUint8(o + 6) * (copy ? 0.62 : 0.78)) : view.getUint8(o + 6);
+      param[count * 4 + 1] = view.getUint8(o + 7);
+      param[count * 4 + 2] = view.getUint8(o + 11);
+      param[count * 4 + 3] = seed >>> 24;
       // Stored (east, north, up) → scene (x, y, z) = (east, up, −north).
-      nrm[i * 3] = view.getInt8(o + 8);
-      nrm[i * 3 + 1] = view.getInt8(o + 10);
-      nrm[i * 3 + 2] = -view.getInt8(o + 9);
+      nrm[count * 3] = view.getInt8(o + 8);
+      nrm[count * 3 + 1] = view.getInt8(o + 10);
+      nrm[count * 3 + 2] = -view.getInt8(o + 9);
+      count++;
     }
+    if (!count) return;
     const geom = new InstancedBufferGeometry();
     geom.setAttribute('position', quad.position);
     geom.setAttribute('uv', quad.uv);
@@ -248,7 +253,7 @@ export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, 
     geom.setAttribute('instPos', new InstancedBufferAttribute(pos, 3));
     geom.setAttribute('instParam', new InstancedBufferAttribute(param, 4, true));
     geom.setAttribute('instNormal', new InstancedBufferAttribute(nrm, 3, true));
-    geom.instanceCount = n;
+    geom.instanceCount = count;
     const centre = min.clone().add(max).multiplyScalar(0.5);
     geom.boundingSphere = new Sphere(centre, min.distanceTo(max) / 2 + level.size * 2);
     const mesh = new Mesh(geom, mat);
@@ -259,7 +264,7 @@ export function buildFoliage(data: PhotorealData, frame: Frame, atlas: Texture, 
     mesh.name = `foliage-l${li}-t${t}`;
     group.add(mesh);
     tiles[t]![li] = { mesh, centre };
-    instances += n;
+    instances += count;
   };
 
   const base = data.nearTile ? meta.foliage[1]!.byteOffset : 0;
